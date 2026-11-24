@@ -1,6 +1,6 @@
 #pragma once
 
-#include "krosc/moveit/planner_manager.hpp"
+#include "krosc/moveit/planners/planner_manager.hpp"
 
 namespace krosc::moveit {
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "krosc/moveit/kinematics_base.hpp"
+#include "krosc/moveit/kinematics/kinematics_base.hpp"
 
 namespace krosc::moveit {
 

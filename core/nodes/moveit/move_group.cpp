@@ -1,4 +1,4 @@
-#include "krosc/moveit/move_group.hpp"
+#include "krosc/nodes/moveit/move_group.hpp"
 
 #include <algorithm>
 #include <chrono>

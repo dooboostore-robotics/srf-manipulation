@@ -1,4 +1,4 @@
-#include "krosc/moveit/arm_chain_kinematics.hpp"
+#include "krosc/moveit/kinematics/arm_chain_kinematics.hpp"
 
 namespace krosc::moveit {
 
