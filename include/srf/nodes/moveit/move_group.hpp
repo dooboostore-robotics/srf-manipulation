@@ -9,17 +9,17 @@
 #include <string>
 #include <vector>
 
-#include "krosc/action.hpp"
-#include "krosc/manipulation/arm_chain.hpp"
-#include "krosc/nodes/moveit/controllers/controller_manager.hpp"
-#include "krosc/nodes/moveit/kinematics/kinematics_base.hpp"
-#include "krosc/nodes/moveit/planners/planner_manager.hpp"
-#include "krosc/msgs/control_msgs.hpp"
-#include "krosc/msgs/moveit_msgs.hpp"
-#include "krosc/node.hpp"
-#include "krosc/time/timer.hpp"
+#include "srf/action.hpp"
+#include "srf/manipulation/arm_chain.hpp"
+#include "srf/nodes/moveit/controllers/controller_manager.hpp"
+#include "srf/nodes/moveit/kinematics/kinematics_base.hpp"
+#include "srf/nodes/moveit/planners/planner_manager.hpp"
+#include "srf/msgs/control_msgs.hpp"
+#include "srf/msgs/moveit_msgs.hpp"
+#include "srf/node.hpp"
+#include "srf/time/timer.hpp"
 
-namespace krosc::moveit {
+namespace srf::moveit {
 
 // MoveIt move_group의 축소판.
 //   move_action(nav2식 action) + 기존 Viz용 moveit_* 토픽을 함께 제공한다.
@@ -151,4 +151,4 @@ class MoveGroup final : public Node {
   Timer status_timer_;
 };
 
-}  // namespace krosc::moveit
+}  // namespace srf::moveit

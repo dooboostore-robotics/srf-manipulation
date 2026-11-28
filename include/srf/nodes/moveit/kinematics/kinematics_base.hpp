@@ -7,12 +7,12 @@
 #include <string>
 #include <utility>
 
-#include "krosc/manipulation/arm_chain.hpp"
-#include "krosc/node.hpp"
+#include "srf/manipulation/arm_chain.hpp"
+#include "srf/node.hpp"
 
 // MoveIt의 kinematics_base 플러그인 흉내.
 //   move_group은 URDF 체인을 만들고, IK/FK는 이 플러그인에 맡긴다.
-namespace krosc::moveit {
+namespace srf::moveit {
 
 struct KinematicsQuery {
   msgs::Vector3 target;
@@ -72,4 +72,4 @@ class KinematicsRegistry {
 
 KinematicsRegistry builtin_kinematics();
 
-}  // namespace krosc::moveit
+}  // namespace srf::moveit

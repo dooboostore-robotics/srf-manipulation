@@ -8,12 +8,12 @@
 #include <utility>
 #include <vector>
 
-#include "krosc/manipulation/arm_chain.hpp"
-#include "krosc/node.hpp"
+#include "srf/manipulation/arm_chain.hpp"
+#include "srf/node.hpp"
 
 // MoveIt의 PlannerManager 플러그인 흉내.
 //   move_group은 MotionPlanRequest(여기서는 PlanningRequest)를 플러그인에 넘기고 궤적을 받는다.
-namespace krosc::moveit {
+namespace srf::moveit {
 
 struct PlanningRequest {
   std::array<double, 4> start{};
@@ -81,4 +81,4 @@ class PlannerRegistry {
 
 PlannerRegistry builtin_planners();
 
-}  // namespace krosc::moveit
+}  // namespace srf::moveit

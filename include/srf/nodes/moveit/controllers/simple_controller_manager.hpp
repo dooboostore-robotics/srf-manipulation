@@ -1,10 +1,10 @@
 #pragma once
 
-#include "krosc/action.hpp"
-#include "krosc/nodes/moveit/controllers/controller_manager.hpp"
-#include "krosc/msgs/control_msgs.hpp"
+#include "srf/action.hpp"
+#include "srf/nodes/moveit/controllers/controller_manager.hpp"
+#include "srf/msgs/control_msgs.hpp"
 
-namespace krosc::moveit {
+namespace srf::moveit {
 
 // moveit_simple_controller_manager와 같은 역할: 정해진 액션 이름으로 궤적을 보낸다.
 class SimpleControllerManager final : public MoveItControllerManagerPlugin {
@@ -15,7 +15,7 @@ class SimpleControllerManager final : public MoveItControllerManagerPlugin {
       const msgs::control::JointTrajectory& trajectory) override;
   [[nodiscard]] bool cancel(const std::shared_ptr<FollowJointTrajectoryHandle>& handle) override;
   [[nodiscard]] std::string type() const override {
-    return "krosc_moveit/SimpleControllerManager";
+    return "srf_moveit/SimpleControllerManager";
   }
 
  private:
@@ -27,4 +27,4 @@ class SimpleControllerManager final : public MoveItControllerManagerPlugin {
       client_;
 };
 
-}  // namespace krosc::moveit
+}  // namespace srf::moveit

@@ -6,13 +6,13 @@
 #include <utility>
 #include <vector>
 
-#include "krosc/action.hpp"
-#include "krosc/msgs/control_msgs.hpp"
-#include "krosc/node.hpp"
+#include "srf/action.hpp"
+#include "srf/msgs/control_msgs.hpp"
+#include "srf/node.hpp"
 
 // MoveIt의 MoveItControllerManager 플러그인 흉내.
 //   move_group이 만든 궤적을 control 컨트롤러(JTC)의 FollowJointTrajectory 액션으로 보낸다.
-namespace krosc::moveit {
+namespace srf::moveit {
 
 using FollowJointTrajectoryHandle =
     ClientGoalHandle<msgs::control::FollowJointTrajectoryGoal,
@@ -58,4 +58,4 @@ class ControllerManagerRegistry {
 
 ControllerManagerRegistry builtin_controller_managers();
 
-}  // namespace krosc::moveit
+}  // namespace srf::moveit

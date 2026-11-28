@@ -6,12 +6,12 @@
 #include <utility>
 #include <vector>
 
-#include "krosc/msgs.hpp"
-#include "krosc/urdf.hpp"
+#include "srf/msgs.hpp"
+#include "srf/urdf.hpp"
 
 // MoveIt-lite의 핵심: URDF 체인에서 팔 링크/관절을 뽑아 FK/IK를 계산하고,
 // 관절공간/Cartesian 궤적을 시간 파라미터화한다. ROS나 MoveIt 패키지에 의존하지 않는다.
-namespace krosc::manipulation {
+namespace srf::manipulation {
 
 struct ArmChainSegment {
   std::string joint;
@@ -93,4 +93,4 @@ struct PlanOptions {
                                                         const PlanOptions& options,
                                                         std::string& error);
 
-}  // namespace krosc::manipulation
+}  // namespace srf::manipulation
