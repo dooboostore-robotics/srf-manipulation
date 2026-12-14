@@ -24,33 +24,41 @@ endif()
 option(SRF_MANIPULATION_BUILD_TESTS "Build srf_manipulation tests" ${_srf_manipulation_tests_default})
 
 # MoveIt-style arm planning (move_group, planner and executor nodes, kinematics / planner / controller-manager
-# plugins), the arm servo and the URDF arm chain (FK, IK, trajectory timing) they share.
+# plugins), the arm servo, the URDF arm chain (FK, IK, trajectory timing) they share and the move_action wire codec.
 add_library(srf_manipulation STATIC
-  src/manipulation/arm_chain.cpp
-  src/nodes/arm_servo.cpp
-  src/nodes/moveit/kinematics/arm_chain_kinematics.cpp
-  src/nodes/moveit/planners/cartesian_planner.cpp
-  src/nodes/moveit/controllers/controller_manager_plugins.cpp
-  src/nodes/moveit/planners/joint_space_planner.cpp
-  src/nodes/moveit/kinematics/kinematics_plugins.cpp
-  src/nodes/moveit/move_group.cpp
-  src/nodes/moveit/moveit_planner.cpp
-  src/nodes/moveit/moveit_executor.cpp
-  src/nodes/moveit/planners/planner_manager.cpp
-  src/nodes/moveit/planners/planner_plugins.cpp
-  src/nodes/moveit/controllers/simple_controller_manager.cpp
+  src/codecs.cpp
+  src/arm_chain.cpp
+  src/arm_servo.cpp
+  src/kinematics/arm_chain_kinematics.cpp
+  src/planners/cartesian_planner.cpp
+  src/controllers/controller_manager_plugins.cpp
+  src/planners/joint_space_planner.cpp
+  src/kinematics/kinematics_plugins.cpp
+  src/move_group.cpp
+  src/moveit_planner.cpp
+  src/moveit_executor.cpp
+  src/planners/planner_manager.cpp
+  src/planners/planner_plugins.cpp
+  src/controllers/simple_controller_manager.cpp
 )
 add_library(srf::manipulation ALIAS srf_manipulation)
 target_include_directories(srf_manipulation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(srf_manipulation PUBLIC srf::core)
+# The codec reuses srf-engine's field helpers (src/msgs/codec_util.hpp, header-only) so the bytes match the engine's.
+get_target_property(_srf_manipulation_engine_dir srf_core SOURCE_DIR)
+target_include_directories(srf_manipulation PRIVATE ${_srf_manipulation_engine_dir}/src/msgs)
 target_compile_options(srf_manipulation PRIVATE -Wall -Wextra -Wpedantic)
 
 if(SRF_MANIPULATION_BUILD_TESTS)
   get_target_property(SRF_ENGINE_SOURCE_DIR srf_core SOURCE_DIR)  # the engine's test framework (srf-engine/tests)
   enable_testing()
-  add_executable(srf_manipulation_tests tests/test_manipulation.cpp ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
+  add_executable(srf_manipulation_tests tests/test_manipulation.cpp tests/test_moveit_codecs.cpp ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
   target_include_directories(srf_manipulation_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests)
   target_link_libraries(srf_manipulation_tests PRIVATE srf::manipulation)
   target_compile_options(srf_manipulation_tests PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME srf_manipulation_tests COMMAND srf_manipulation_tests)
 endif()
+
+# Viewer plugins (optional): built only when the srf-viz targets exist (srf-viz added before srf-manipulation).
+# App viewers built elsewhere add viz/ themselves — see README "Viewer plugins".
+add_subdirectory(viz)

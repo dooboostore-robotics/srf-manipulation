@@ -128,9 +128,9 @@ The result's `trajectory` holds the planned `JointTrajectory`.
 ## Example
 
 ```cpp
-#include "srf/nodes/moveit/move_group.hpp"
+#include "srf/manipulation/move_group.hpp"
 
-auto move_group = std::make_unique<srf::moveit::MoveGroup>(
+auto move_group = std::make_unique<srf::manipulation::MoveGroup>(
     context, "move_group",
     std::map<std::string, srf::ParamValue>{
         {"base_link", std::string("base_link")},
@@ -145,16 +145,16 @@ auto move_group = std::make_unique<srf::moveit::MoveGroup>(
 Sending a goal:
 
 ```cpp
-srf::ActionClient<srf::msgs::moveit::MoveGroupGoal, srf::msgs::moveit::MoveGroupFeedback,
-                  srf::msgs::moveit::MoveGroupResult>
-    client(context, srf::msgs::moveit::MOVE_ACTION);
+srf::ActionClient<srf::manipulation::MoveGroupGoal, srf::manipulation::MoveGroupFeedback,
+                  srf::manipulation::MoveGroupResult>
+    client(context, srf::manipulation::MOVE_ACTION);
 
-srf::msgs::moveit::MoveGroupGoal goal;
+srf::manipulation::MoveGroupGoal goal;
 goal.target_pose.pose.position = {0.20, 0.0, 0.10};                     // in base_link (m)
 goal.target_pose.pose.orientation = srf::tfmath::from_rpy(0.0, -0.5, 0.0);  // only pitch is used: pitch_down = −rpy.pitch → 0.5 rad down
 goal.grip = 0.01;
 auto result = client.send_goal(goal)->result(20.0);
-auto move = std::any_cast<srf::msgs::moveit::MoveGroupResult>(result.result);
+auto move = std::any_cast<srf::manipulation::MoveGroupResult>(result.result);
 // move.error_code == MoveGroupResult::NONE ?
 ```
 
@@ -180,6 +180,6 @@ The same `Context` must contain a node that publishes `robot_description` (robot
 
 ## Source locations
 
-- [`include/srf/nodes/moveit/move_group.hpp`](../../include/srf/nodes/moveit/move_group.hpp)
-- [`src/nodes/moveit/move_group.cpp`](../../src/nodes/moveit/move_group.cpp)
-- [`include/srf/msgs/moveit_msgs.hpp`](https://github.com/dooboostore-robotics/srf-engine/blob/main/include/srf/msgs/moveit_msgs.hpp)
+- [`include/srf/manipulation/move_group.hpp`](../../include/srf/manipulation/move_group.hpp)
+- [`src/move_group.cpp`](../../src/move_group.cpp)
+- [`include/srf/manipulation/msgs.hpp`](https://github.com/dooboostore-robotics/srf-engine/blob/main/include/srf/manipulation/msgs.hpp)

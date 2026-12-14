@@ -57,20 +57,20 @@ The request's limits are filled from MoveGroup parameters (`max_joint_speed`, `m
 
 ```cpp
 // Always joint space
-srf::moveit::MoveGroup mg(context, "move_group",
+srf::manipulation::MoveGroup mg(context, "move_group",
                           {{"planner.plugin", std::string("srf_moveit/JointSpacePlanner")}});
 
 // Writing your own: wrap the default run() to slow things down
-class SlowPlanner final : public srf::moveit::MoveItPlannerPlugin {
+class SlowPlanner final : public srf::manipulation::MoveItPlannerPlugin {
  public:
-  srf::moveit::PlanningResult plan(const srf::moveit::PlanningRequest& request) override {
+  srf::manipulation::PlanningResult plan(const srf::manipulation::PlanningRequest& request) override {
     auto slow = request;
     slow.max_joint_speed *= 0.5;
     return run(slow, request.cartesian);
   }
   std::string type() const override { return "my_pkg/SlowPlanner"; }
 };
-auto planners = srf::moveit::builtin_planners();
+auto planners = srf::manipulation::builtin_planners();
 planners.add("my_pkg/SlowPlanner", [] { return std::make_unique<SlowPlanner>(); });
 // MoveGroup(context, name, params, builtin_kinematics(), planners)
 ```
@@ -92,5 +92,5 @@ planners.add("my_pkg/SlowPlanner", [] { return std::make_unique<SlowPlanner>(); 
 
 ## Source locations
 
-- [`include/srf/nodes/moveit/planners/`](../../include/srf/nodes/moveit/planners/) · [`src/nodes/moveit/planners/`](../../src/nodes/moveit/planners/)
-- [`src/manipulation/arm_chain.cpp`](../../src/manipulation/arm_chain.cpp) — `plan_trajectory`, `plan_joint`, `plan_cartesian`
+- [`include/srf/manipulation/planners/`](../../include/srf/manipulation/planners/) · [`src/planners/`](../../src/planners/)
+- [`src/arm_chain.cpp`](../../src/arm_chain.cpp) — `plan_trajectory`, `plan_joint`, `plan_cartesian`

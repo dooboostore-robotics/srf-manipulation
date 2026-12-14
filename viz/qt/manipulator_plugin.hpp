@@ -1,0 +1,81 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+
+#include <array>
+#include <memory>
+#include <string>
+
+#include "srf/action.hpp"
+#include "srf/manipulation/msgs.hpp"
+#include "srf/viz/viz_plugin.hpp"
+
+class QComboBox;
+class QDockWidget;
+class QLabel;
+class QPushButton;
+class QSlider;
+class QTimer;
+
+namespace srf::manipulation::viz {
+
+// 매니퓰레이터 수동 제어 플러그인: 관절 슬라이더, 그리퍼, Torque/STOW/HOME/E-STOP/Reset.
+// arm_joint_command는 control forward_command_controller가 활성일 때 하드웨어로 간다.
+class ManipulatorPlugin final : public QObject, public srf::viz::VizPlugin {
+  Q_OBJECT
+
+ public:
+  ManipulatorPlugin();
+  ~ManipulatorPlugin() override;
+
+  void initialize(srf::viz::VizHost& host) override;
+  void shutdown() override;
+
+ private:
+  void send_target();
+  void refresh();
+  void set_status(const QString& text);
+  void set_slider_values(const std::array<double, 5>& positions);
+  void cancel_moveit_if_executing();
+  void reset_arm();
+  void set_manual_mode(bool manual);
+  void send_move_preset(const std::string& preset);
+  [[nodiscard]] QString error_summary() const;
+
+  srf::viz::VizHost* host_ = nullptr;
+  QDockWidget* dock_ = nullptr;
+  std::array<QSlider*, 4> sliders_{};
+  std::array<QLabel*, 4> value_labels_{};
+  QSlider* gripper_ = nullptr;
+  QLabel* gripper_label_ = nullptr;
+  QLabel* status_ = nullptr;
+  QPushButton* torque_ = nullptr;
+  QComboBox* reset_target_ = nullptr;
+  QPushButton* reset_button_ = nullptr;
+  QSlider* speed_ = nullptr;
+  QLabel* speed_label_ = nullptr;
+  QTimer* send_timer_ = nullptr;
+  QTimer* refresh_timer_ = nullptr;
+  using MoveClient = srf::ActionClient<srf::manipulation::MoveGroupGoal,
+                                         srf::manipulation::MoveGroupFeedback,
+                                         srf::manipulation::MoveGroupResult>;
+  std::unique_ptr<MoveClient> move_client_;
+  std::shared_ptr<srf::ClientGoalHandle<srf::manipulation::MoveGroupGoal,
+                                          srf::manipulation::MoveGroupFeedback,
+                                          srf::manipulation::MoveGroupResult>> move_handle_;
+  bool manual_mode_ = false;
+  std::array<double, 5> target_{};
+  std::array<double, 5> output_{};
+  bool moving_ = false;
+  bool initialized_ = false;
+  bool updating_ = false;
+  bool torque_on_ = true;
+  double speed_value_ = 0.35;
+  bool active_ = false;
+};
+
+// Adds the plugin as "manipulator" (select it with --plugins …,manipulator).
+void register_qt_plugin(srf::viz::VizPluginRegistry& registry);
+
+}  // namespace srf::manipulation::viz

@@ -60,7 +60,7 @@ Registered name: `srf_moveit/SimpleControllerManager` (`builtin_controller_manag
 ## Example
 
 ```cpp
-srf::moveit::MoveGroup mg(context, "move_group",
+srf::manipulation::MoveGroup mg(context, "move_group",
     {{"controller_manager.plugin", std::string("srf_moveit/SimpleControllerManager")},
      {"controller_manager.action", std::string("arm_controller/follow_joint_trajectory")}});
 ```
@@ -85,4 +85,4 @@ If the JTC on the controller_manager side is named `arm_controller` and its `act
 
 ## Source locations
 
-- [`include/srf/nodes/moveit/controllers/`](../../include/srf/nodes/moveit/controllers/) · [`src/nodes/moveit/controllers/`](../../src/nodes/moveit/controllers/)
+- [`include/srf/manipulation/controllers/`](../../include/srf/manipulation/controllers/) · [`src/controllers/`](../../src/controllers/)

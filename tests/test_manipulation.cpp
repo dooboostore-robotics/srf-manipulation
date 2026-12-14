@@ -10,12 +10,12 @@
 
 #include "srf/action.hpp"
 #include "srf/context.hpp"
-#include "srf/nodes/moveit/move_group.hpp"
-#include "srf/nodes/moveit/moveit_executor.hpp"
-#include "srf/nodes/moveit/moveit_planner.hpp"
-#include "srf/nodes/arm_servo.hpp"
+#include "srf/manipulation/move_group.hpp"
+#include "srf/manipulation/moveit_executor.hpp"
+#include "srf/manipulation/moveit_planner.hpp"
+#include "srf/manipulation/arm_servo.hpp"
 #include "srf/msgs/control_msgs.hpp"
-#include "srf/msgs/moveit_msgs.hpp"
+#include "srf/manipulation/msgs.hpp"
 #include "srf/node.hpp"
 #include "srf/qos.hpp"
 #include "srf/time/time.hpp"
@@ -158,12 +158,12 @@ class MockArmSystem final : public srf::control::Control {
  private:
 };
 
-class FakeKinematics final : public srf::moveit::MoveItKinematicsPlugin {
+class FakeKinematics final : public srf::manipulation::MoveItKinematicsPlugin {
  public:
-  srf::moveit::KinematicsResult search_position_ik(
-      const srf::moveit::KinematicsQuery& query) const override {
+  srf::manipulation::KinematicsResult search_position_ik(
+      const srf::manipulation::KinematicsQuery& query) const override {
     (void)query;
-    srf::moveit::KinematicsResult result;
+    srf::manipulation::KinematicsResult result;
     result.success = true;
     result.solution = {0.1, 0.2, 0.3, 0.4};
     return result;
@@ -175,10 +175,10 @@ class FakeKinematics final : public srf::moveit::MoveItKinematicsPlugin {
   [[nodiscard]] std::string type() const override { return "test/FakeKinematics"; }
 };
 
-class FakePlanner final : public srf::moveit::MoveItPlannerPlugin {
+class FakePlanner final : public srf::manipulation::MoveItPlannerPlugin {
  public:
-  srf::moveit::PlanningResult plan(const srf::moveit::PlanningRequest& request) override {
-    srf::moveit::PlanningResult result;
+  srf::manipulation::PlanningResult plan(const srf::manipulation::PlanningRequest& request) override {
+    srf::manipulation::PlanningResult result;
     result.success = true;
     constexpr int kPoints = 5;
     for (int index = 0; index < kPoints; ++index) {
@@ -235,9 +235,9 @@ SRF_TEST(moveit_move_group_action_with_plugins) {
         std::vector<std::string>{"joint1", "joint2", "joint3", "joint4", "gripper_left_joint"}}},
       hardware_registry);
 
-  srf::moveit::KinematicsRegistry kinematics;
+  srf::manipulation::KinematicsRegistry kinematics;
   kinematics.add("test/FakeKinematics", [] { return std::make_unique<FakeKinematics>(); });
-  srf::moveit::PlannerRegistry planners;
+  srf::manipulation::PlannerRegistry planners;
   planners.add("test/FakePlanner", [] { return std::make_unique<FakePlanner>(); });
   const std::map<std::string, ParamValue> moveit_parameters{
       {"base_link", std::string("base_link")},
@@ -250,10 +250,10 @@ SRF_TEST(moveit_move_group_action_with_plugins) {
       {"controller_manager.plugin", std::string("srf_moveit/SimpleControllerManager")},
       {"controller_manager.action",
        std::string("joint_trajectory_controller/follow_joint_trajectory")}};
-  srf::moveit::MoveItPlanner planner(context, "moveit_planner", moveit_parameters, kinematics,
+  srf::manipulation::MoveItPlanner planner(context, "moveit_planner", moveit_parameters, kinematics,
                                      planners);
-  srf::moveit::MoveItExecutor executor(context, "moveit_executor", moveit_parameters);
-  srf::moveit::MoveGroup move(context, "move_group", moveit_parameters);
+  srf::manipulation::MoveItExecutor executor(context, "moveit_executor", moveit_parameters);
+  srf::manipulation::MoveGroup move(context, "move_group", moveit_parameters);
 
   srf::Node sim(context, "sim");
   std::atomic<int> state_messages{0};
@@ -267,30 +267,30 @@ SRF_TEST(moveit_move_group_action_with_plugins) {
   sim.publish("robot_description", srf::msgs::String{kArmUrdf}, srf::QOS_LATCHED);
   CHECK(wait_until([&] { return state_messages.load() > 0 && joint_states.load() >= 4; }, 2.0));
 
-  srf::ActionClient<srf::msgs::moveit::MoveGroupGoal, srf::msgs::moveit::MoveGroupFeedback,
-                      srf::msgs::moveit::MoveGroupResult>
-      client(context, srf::msgs::moveit::MOVE_ACTION);
-  srf::msgs::moveit::MoveGroupGoal goal;
+  srf::ActionClient<srf::manipulation::MoveGroupGoal, srf::manipulation::MoveGroupFeedback,
+                      srf::manipulation::MoveGroupResult>
+      client(context, srf::manipulation::MOVE_ACTION);
+  srf::manipulation::MoveGroupGoal goal;
   goal.joint_goal = {0.1, 0.2, 0.3, 0.4};
   goal.cartesian = false;
   const auto handle = client.send_goal(goal);
   const auto action_result = handle->result(5.0);
   CHECK(action_result.status == srf::GoalStatus::Succeeded);
   CHECK(action_result.result.has_value());
-  const auto move_result = std::any_cast<srf::msgs::moveit::MoveGroupResult>(action_result.result);
-  CHECK_EQ(srf::msgs::moveit::MoveGroupResult::NONE, move_result.error_code);
+  const auto move_result = std::any_cast<srf::manipulation::MoveGroupResult>(action_result.result);
+  CHECK_EQ(srf::manipulation::MoveGroupResult::NONE, move_result.error_code);
   CHECK_EQ(5u, move_result.trajectory.points.size());
   CHECK(wait_until([&] { return std::abs(hardware->command("joint4") - 0.4) < 1e-6; }, 2.0));
 
   // plan_only는 컨트롤러를 움직이지 않고 궤적만 돌려준다.
-  srf::msgs::moveit::MoveGroupGoal plan_only;
+  srf::manipulation::MoveGroupGoal plan_only;
   plan_only.joint_goal = {0.0, 0.0, 0.0, 0.0};
   plan_only.plan_only = true;
   const auto plan_handle = client.send_goal(plan_only);
   const auto plan_result = plan_handle->result(5.0);
   CHECK(plan_result.status == srf::GoalStatus::Succeeded);
-  CHECK_EQ(srf::msgs::moveit::MoveGroupResult::NONE,
-           std::any_cast<srf::msgs::moveit::MoveGroupResult>(plan_result.result).error_code);
+  CHECK_EQ(srf::manipulation::MoveGroupResult::NONE,
+           std::any_cast<srf::manipulation::MoveGroupResult>(plan_result.result).error_code);
 }
 
 namespace {
@@ -403,10 +403,10 @@ SRF_TEST(arm_chain_analytic_ik_roundtrip) {
 // arm_servo 의 한 걸음: 속도·가속 한계를 지키고, 넘어가지 않고 목표에 서며, 반대로 바뀐 목표에는 감속 뒤 돌아선다
 SRF_TEST(arm_servo_step_limits) {
   const double dt = 0.01, vmax = 1.0, amax = 4.0;
-  srf::nodes::ServoAxis axis;
+  srf::manipulation::ServoAxis axis;
   int steps = 0;
   for (; steps < 1000 && (axis.position != 1.0 || axis.velocity != 0.0); ++steps) {
-    const auto next = srf::nodes::servo_step(axis, 1.0, dt, vmax, amax);
+    const auto next = srf::manipulation::servo_step(axis, 1.0, dt, vmax, amax);
     CHECK(std::abs(next.velocity) <= vmax + 1e-9);
     CHECK(std::abs(next.velocity - axis.velocity) <= 2.0 * amax * dt + 1e-9);  // 마지막 붙임만 2·a·dt 까지
     CHECK(next.position <= 1.0 + 1e-12);
@@ -418,9 +418,9 @@ SRF_TEST(arm_servo_step_limits) {
 
   // 최고속으로 + 쪽에 가다가 목표가 뒤로 바뀌면: 한 걸음에 a·dt 만 줄인다
   axis = {0.0, vmax};
-  const auto turn = srf::nodes::servo_step(axis, -1.0, dt, vmax, amax);
+  const auto turn = srf::manipulation::servo_step(axis, -1.0, dt, vmax, amax);
   CHECK_NEAR(vmax - amax * dt, turn.velocity, 1e-9);
-  for (int i = 0; i < 1000; ++i) axis = srf::nodes::servo_step(axis, -1.0, dt, vmax, amax);
+  for (int i = 0; i < 1000; ++i) axis = srf::manipulation::servo_step(axis, -1.0, dt, vmax, amax);
   CHECK_NEAR(-1.0, axis.position, 0.0);
   CHECK_NEAR(0.0, axis.velocity, 0.0);
 }
@@ -431,7 +431,7 @@ SRF_TEST(arm_servo_follows_and_releases) {
   srf::Context::Options options;
   options.time_source = time_source;
   srf::Context context(options);
-  srf::nodes::ArmServo servo(context, "arm_servo");
+  srf::manipulation::ArmServo servo(context, "arm_servo");
   srf::Node io(context, "arm_servo_io");
   std::vector<srf::msgs::JointState> out;
   auto sub = io.subscribe<srf::msgs::JointState>("arm_joint_command_servo", [&](const srf::msgs::JointState& m) { out.push_back(m); });

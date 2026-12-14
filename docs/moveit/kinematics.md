@@ -49,10 +49,10 @@ There are no topics or services. The `name` passed to `initialize` is `"kinemati
 ## Example
 
 ```cpp
-class MyIk final : public srf::moveit::MoveItKinematicsPlugin {
+class MyIk final : public srf::manipulation::MoveItKinematicsPlugin {
  public:
-  srf::moveit::KinematicsResult search_position_ik(const srf::moveit::KinematicsQuery& q) const override {
-    srf::moveit::KinematicsResult r;
+  srf::manipulation::KinematicsResult search_position_ik(const srf::manipulation::KinematicsQuery& q) const override {
+    srf::manipulation::KinematicsResult r;
     // analytic IK using chain_ (const ArmChain*) …
     r.success = chain_->ik(q.target, q.pitch_down, q.seed, r.solution, r.error, q.fast);
     return r;
@@ -61,9 +61,9 @@ class MyIk final : public srf::moveit::MoveItKinematicsPlugin {
   std::string type() const override { return "my_pkg/MyIk"; }
 };
 
-auto kinematics = srf::moveit::builtin_kinematics();
+auto kinematics = srf::manipulation::builtin_kinematics();
 kinematics.add("my_pkg/MyIk", [] { return std::make_unique<MyIk>(); });
-srf::moveit::MoveGroup mg(context, "move_group", {{"kinematics.plugin", std::string("my_pkg/MyIk")}},
+srf::manipulation::MoveGroup mg(context, "move_group", {{"kinematics.plugin", std::string("my_pkg/MyIk")}},
                           kinematics);
 ```
 
@@ -84,5 +84,5 @@ srf::moveit::MoveGroup mg(context, "move_group", {{"kinematics.plugin", std::str
 
 ## Source locations
 
-- [`include/srf/nodes/moveit/kinematics/`](../../include/srf/nodes/moveit/kinematics/) · [`src/nodes/moveit/kinematics/`](../../src/nodes/moveit/kinematics/)
-- [`src/manipulation/arm_chain.cpp`](../../src/manipulation/arm_chain.cpp) — `ArmChain::ik` · `fk` · `from_urdf`
+- [`include/srf/manipulation/kinematics/`](../../include/srf/manipulation/kinematics/) · [`src/kinematics/`](../../src/kinematics/)
+- [`src/arm_chain.cpp`](../../src/arm_chain.cpp) — `ArmChain::ik` · `fk` · `from_urdf`
