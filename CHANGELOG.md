@@ -21,5 +21,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- One-step build: srf-engine is fetched from GitHub when it is not next to the repo (`SRF_ENGINE_GIT_TAG`, default `main`); README quick start in one command line.
 - Flat public layout: the path is the library is the namespace. Headers moved from `srf/nodes/moveit/…` and `srf/nodes/arm_servo.hpp` to `srf/manipulation/…` (`kinematics/`, `planners/`, `controllers/` kept as sub-folders), sources from `src/nodes/…` and `src/manipulation/` to `src/…`; the messages are `srf/manipulation/msgs.hpp` (was `srf/msgs/moveit_msgs.hpp` in the engine).
 - Namespaces `srf::moveit`, `srf::msgs::moveit` and `srf::nodes` (for `ArmServo`) became `srf::manipulation`. Class, message and action names are unchanged (they mirror MoveIt), and so is the wire format.
