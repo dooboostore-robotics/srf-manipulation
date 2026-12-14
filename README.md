@@ -32,42 +32,108 @@ Everything is in the `srf::manipulation` namespace under `srf/manipulation/` —
 
 Details, parameters and error codes: [docs/moveit/move_group.md](docs/moveit/move_group.md).
 
-## Quick start
+## Getting started
 
-One command line — srf-engine is taken from a checkout next to this repo (`-DSRF_ENGINE_DIR=…`) or, when there is none, fetched from GitHub on the first configure (`-DSRF_ENGINE_GIT_TAG=main`).
+Copy the blocks in order. Each one was run as written on macOS and on clean Ubuntu 24.04 and 26.04 machines.
+
+### 1. Prerequisites
+
+CMake 3.25 or newer, a C++20 compiler, git and zlib (for srf-engine) — nothing else.
+
+**macOS** — the Xcode Command Line Tools (compiler, git, zlib) and [Homebrew](https://brew.sh) for CMake:
+
+```bash
+xcode-select --install
+brew install cmake
+```
+
+**Ubuntu 24.04 / 26.04**:
+
+```bash
+sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev
+```
+
+Tested with Apple Clang 21 (Xcode 27) + CMake 3.28 on macOS, GCC 13 + CMake 3.28 (Ubuntu 24.04) and GCC 15 + CMake 4.2 (Ubuntu 26.04).
+
+### 2. Get the source
 
 ```bash
 git clone https://github.com/dooboostore-robotics/srf-manipulation.git && cd srf-manipulation
-cmake -S . -B build && cmake --build build -j && ctest --test-dir build
 ```
 
-## Requirements
+### 3. Configure
 
-- C++20, CMake ≥ 3.25, Linux or macOS
-- [srf-engine](https://github.com/dooboostore-robotics/srf-engine) (`srf::core`)
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+```
 
-## Use it in your srf project
+The library needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine). If a checkout sits next to this repo (`../srf-engine`, or `-DSRF_ENGINE_DIR=/path`) it is used; otherwise the first configure downloads it from GitHub (`-DSRF_ENGINE_GIT_TAG=main`), so it needs network access. For faster builds add `-G Ninja` (`brew install ninja` / `sudo apt install ninja-build`).
+
+`SRF_MANIPULATION_BUILD_TESTS` (default: on when this is the top-level project, otherwise the parent's `SRF_BUILD_TESTS`) turns the tests on or off.
+
+### 4. Build
+
+```bash
+cmake --build build -j
+```
+
+### 5. Test
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+You should see `100% tests passed, 0 tests failed out of 1` (`srf_manipulation_tests`: move_group with its plugins, the URDF arm chain and its IK, arm servo, the wire codec).
+
+### 6. Try it
+
+```bash
+SRF_TEST_FILTER=moveit_move_group ./build/srf_manipulation_tests
+```
+
+This brings up a whole arm in one process — a 4-joint URDF arm on mock hardware, a controller manager with the joint state broadcaster and trajectory controller, `MoveItPlanner`, `MoveItExecutor` and `MoveGroup` — and sends a `move_action` joint goal (executed until the mock joints get there) and a plan-only goal, the way an app does. You should see `[ OK ] moveit_move_group_action_with_plugins` and `all tests passed (1 ran)`. The same arm with a viewer panel runs in [srf-examples](https://github.com/dooboostore-robotics/srf-examples#getting-started).
+
+### 7. Use it in your project
 
 With CMake's FetchContent — nothing to clone by hand (srf-engine comes along unless your project already has `srf::core`):
 
 ```cmake
+cmake_minimum_required(VERSION 3.25)
+project(my_robot LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+
 include(FetchContent)
-FetchContent_Declare(srf_manipulation GIT_REPOSITORY https://github.com/dooboostore-robotics/srf-manipulation.git GIT_TAG main)
+FetchContent_Declare(srf_manipulation GIT_REPOSITORY https://github.com/dooboostore-robotics/srf-manipulation.git GIT_TAG main GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(srf_manipulation)
+
+add_executable(my_robot main.cpp)
 target_link_libraries(my_robot PRIVATE srf::manipulation)
 ```
 
-Or as a git submodule next to srf-engine (what [srf-examples](https://github.com/dooboostore-robotics/srf-examples) does):
+Or as git submodules under `libs/` (what [srf-examples](https://github.com/dooboostore-robotics/srf-examples) does), engine first:
 
 ```bash
-git submodule add https://github.com/dooboostore-robotics/srf-manipulation.git srf-manipulation
+git submodule add https://github.com/dooboostore-robotics/srf-engine.git libs/srf-engine
+git submodule add https://github.com/dooboostore-robotics/srf-manipulation.git libs/srf-manipulation
 ```
 
 ```cmake
-add_subdirectory(../srf-engine srf_engine_build)
-add_subdirectory(../srf-manipulation srf_manipulation_build)
+add_subdirectory(libs/srf-engine)
+add_subdirectory(libs/srf-manipulation)
 target_link_libraries(my_robot PRIVATE srf::manipulation)
 ```
+
+`GIT_TAG main` follows the latest commit; pin a commit hash for reproducible builds. Example code is in the next section.
+
+### 8. Troubleshooting
+
+- **`CMake 3.25 or higher is required`** — your CMake is too old (Ubuntu 22.04 ships 3.22). Install a newer one from [Kitware's APT repository](https://apt.kitware.com/) or with `pip install cmake`.
+- **The first configure hangs or fails at `srf_engine`** — it is cloning srf-engine from GitHub. Check the network/proxy, or clone it yourself next to this repo (`git clone https://github.com/dooboostore-robotics/srf-engine.git ../srf-engine`) and configure again.
+- **Strange errors after switching compilers or CMake versions** — configure into a new build directory or delete `build/`.
+
+## Use it in your srf project
+
+Add the library to your build as in [Getting started › 7](#7-use-it-in-your-project), then create the nodes:
 
 ```cpp
 #include "srf/manipulation/move_group.hpp"
@@ -101,16 +167,6 @@ target_link_libraries(my_viz_app PRIVATE srf::manipulation_viz_qt)
 ```
 
 This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`. Example: srf-examples' `default-ws/viz/qt`.
-
-## Build and test on its own
-
-```bash
-cmake -S . -B build          # srf-engine: next to this repo, -DSRF_ENGINE_DIR=/path, or fetched from GitHub (-DSRF_ENGINE_GIT_TAG=main)
-cmake --build build -j
-ctest --test-dir build       # srf_manipulation_tests
-```
-
-`SRF_MANIPULATION_BUILD_TESTS` (default: on when this is the top-level project, otherwise the parent's `SRF_BUILD_TESTS`) turns the tests on or off.
 
 ## Layout
 
