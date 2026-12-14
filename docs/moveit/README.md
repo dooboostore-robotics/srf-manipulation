@@ -116,7 +116,7 @@ Plugins are created **after** `robot_description` arrives and the chain is built
 
 ## Source locations
 
-- [`include/srf/manipulation/`](../../include/srf/manipulation/) · [`src/`](../../src/)
-- [`include/srf/manipulation/arm_chain.hpp`](../../include/srf/manipulation/arm_chain.hpp) · [`src/arm_chain.cpp`](../../src/arm_chain.cpp) — the chain, IK, and trajectory computation
-- [`include/srf/manipulation/msgs.hpp`](https://github.com/dooboostore-robotics/srf-engine/blob/main/include/srf/manipulation/msgs.hpp) — `MoveGroupGoal/Feedback/Result`, `MOVE_ACTION`
+- [`include/srf_manipulation/`](../../include/srf_manipulation/) · [`src/`](../../src/)
+- [`include/srf_manipulation/arm_chain.hpp`](../../include/srf_manipulation/arm_chain.hpp) · [`src/arm_chain.cpp`](../../src/arm_chain.cpp) — the chain, IK, and trajectory computation
+- [`include/srf_manipulation/msgs.hpp`](https://github.com/dooboostore-robotics/srf-engine/blob/main/include/srf_manipulation/msgs.hpp) — `MoveGroupGoal/Feedback/Result`, `MOVE_ACTION`
 - [`tests/test_control.cpp`](../../tests/test_manipulation.cpp) — `moveit_move_group_action_with_plugins`

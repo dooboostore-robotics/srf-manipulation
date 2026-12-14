@@ -85,7 +85,7 @@ class MoveGroup final : public srf_engine::Node {
   void apply_plan_locked(const srf_manipulation::PlanResult& plan);
 
   // 실행 action 호출. 성공하면 execute_handle_/executing_를 세팅한다.
-  [[nodiscard]] bool send_execute(const msgs::control::JointTrajectory& trajectory,
+  [[nodiscard]] bool send_execute(const srf_engine::msgs::control::JointTrajectory& trajectory,
                                   const std::string& controller, bool action_owned,
                                   std::string& error);
   void on_execute_feedback(const srf_manipulation::ExecuteFeedback& feedback);
@@ -95,23 +95,23 @@ class MoveGroup final : public srf_engine::Node {
   void publish_preview_locked(int index, bool include_planned_path = true);
   void publish_target_pose_locked();
   void publish_path_locked(const std::string& topic,
-                           const std::vector<std::pair<std::string, msgs::Transform>>& links);
+                           const std::vector<std::pair<std::string, srf_engine::msgs::Transform>>& links);
   [[nodiscard]] srf_manipulation::MoveGroupResult execute_move(
       const srf_manipulation::MoveGroupGoal& request, MoveHandle* handle);
 
-  Parameter<std::string> base_link_;
-  Parameter<std::string> tip_link_;
-  Parameter<std::vector<std::string>> joint_names_;
-  Parameter<std::vector<double>> lower_limits_;
-  Parameter<std::vector<double>> upper_limits_;
-  Parameter<std::vector<double>> gripper_limits_;  // [하한, 상한] m
+  srf_engine::Parameter<std::string> base_link_;
+  srf_engine::Parameter<std::string> tip_link_;
+  srf_engine::Parameter<std::vector<std::string>> joint_names_;
+  srf_engine::Parameter<std::vector<double>> lower_limits_;
+  srf_engine::Parameter<std::vector<double>> upper_limits_;
+  srf_engine::Parameter<std::vector<double>> gripper_limits_;  // [하한, 상한] m
   [[nodiscard]] double grip_lower() const { return gripper_limits_.value().size() == 2 ? gripper_limits_.value()[0] : 0.0; }
   [[nodiscard]] double clamp_grip(double grip) const {
     const auto& range = gripper_limits_.value();
     return range.size() == 2 ? std::clamp(grip, range[0], range[1]) : std::clamp(grip, 0.0, 0.03);
   }
-  Parameter<double> min_tcp_z_;
-  Parameter<std::string> arm_stop_topic_;
+  srf_engine::Parameter<double> min_tcp_z_;
+  srf_engine::Parameter<std::string> arm_stop_topic_;
 
   mutable std::mutex mutex_;
   std::string robot_description_;
@@ -132,8 +132,8 @@ class MoveGroup final : public srf_engine::Node {
   std::string preset_;
   std::optional<std::array<double, 4>> goal_;
   std::optional<srf_manipulation::Trajectory> trajectory_;
-  std::optional<msgs::control::JointTrajectory> plan_message_;
-  std::vector<msgs::Vector3> preview_path_;
+  std::optional<srf_engine::msgs::control::JointTrajectory> plan_message_;
+  std::vector<srf_engine::msgs::Vector3> preview_path_;
   std::array<int, 5> arm_errors_{{0, 0, 0, 0, 0}};
   bool executing_ = false;
   bool action_owned_ = false;
@@ -151,14 +151,14 @@ class MoveGroup final : public srf_engine::Node {
   std::atomic<bool> busy_{false};
   std::atomic<bool> cancel_requested_{false};
 
-  Subscription<msgs::String> robot_description_subscription_;
-  Subscription<msgs::JointState> joint_states_subscription_;
-  Subscription<msgs::String> arm_status_subscription_;
-  std::unique_ptr<ActionServer<srf_manipulation::MoveGroupGoal, srf_manipulation::MoveGroupFeedback,
+  srf_engine::Subscription<srf_engine::msgs::String> robot_description_subscription_;
+  srf_engine::Subscription<srf_engine::msgs::JointState> joint_states_subscription_;
+  srf_engine::Subscription<srf_engine::msgs::String> arm_status_subscription_;
+  std::unique_ptr<srf_engine::ActionServer<srf_manipulation::MoveGroupGoal, srf_manipulation::MoveGroupFeedback,
                                srf_manipulation::MoveGroupResult>>
       action_;
-  Timer tick_timer_;
-  Timer status_timer_;
+  srf_engine::Timer tick_timer_;
+  srf_engine::Timer status_timer_;
 };
 
 }  // namespace srf_manipulation

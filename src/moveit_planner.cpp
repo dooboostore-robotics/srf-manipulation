@@ -70,10 +70,10 @@ MoveItPlanner::MoveItPlanner(srf_engine::Context& context, std::string name,
       upper_limits_.value().size() != 4) {
     logger().error("MoveItPlanner: joint_names/lower_limits/upper_limits는 4개여야 한다");
   }
-  robot_description_subscription_ = subscribe<msgs::String>(
+  robot_description_subscription_ = subscribe<srf_engine::msgs::String>(
       "robot_description",
-      [this](const msgs::String& message) { on_robot_description(message); }, QOS_LATCHED);
-  action_ = std::make_unique<ActionServer<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback,
+      [this](const srf_engine::msgs::String& message) { on_robot_description(message); }, srf_engine::QOS_LATCHED);
+  action_ = std::make_unique<srf_engine::ActionServer<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback,
                                           srf_manipulation::PlanResult>>(
       context, srf_manipulation::PLAN_ACTION,
       [this](PlanHandle& handle) { return plan(handle.goal(), &handle); });
@@ -83,7 +83,7 @@ MoveItPlanner::MoveItPlanner(srf_engine::Context& context, std::string name,
       if (!list.empty()) list += ",";
       list += item;
     }
-    publish("moveit/planner_list", msgs::String{list}, QOS_LATCHED);
+    publish("moveit/planner_list", srf_engine::msgs::String{list}, srf_engine::QOS_LATCHED);
   }
   logger().info("MoveItPlanner: base=%s tip=%s joints=%zu kinematics=%s planner=%s",
                 base_link_.value().c_str(), tip_link_.value().c_str(),
@@ -97,7 +97,7 @@ MoveItPlanner::~MoveItPlanner() {
   }
 }
 
-void MoveItPlanner::on_robot_description(const msgs::String& message) {
+void MoveItPlanner::on_robot_description(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (message.data.empty() || message.data == robot_description_) {
     return;
@@ -113,7 +113,7 @@ void MoveItPlanner::on_robot_description(const msgs::String& message) {
 bool MoveItPlanner::rebuild_chain(std::string& error) {
   chain_ready_ = false;
   try {
-    const UrdfRobot robot = parse_urdf(robot_description_);
+    const srf_engine::UrdfRobot robot = srf_engine::parse_urdf(robot_description_);
     auto chain = srf_manipulation::ArmChain::from_urdf(robot, base_link_.value(), tip_link_.value(),
                                                    joint_names_.value(), error);
     if (!chain) {
@@ -151,7 +151,7 @@ bool MoveItPlanner::rebuild_chain(std::string& error) {
   }
 }
 
-bool MoveItPlanner::solve_ik_locked(const msgs::Vector3& target, double pitch,
+bool MoveItPlanner::solve_ik_locked(const srf_engine::msgs::Vector3& target, double pitch,
                                     const std::array<double, 4>& seed,
                                     std::array<double, 4>& goal, std::string& error) const {
   if (!kinematics_) {
@@ -202,11 +202,11 @@ bool MoveItPlanner::goal_from_request_locked(const srf_manipulation::PlanGoal& g
     error = "target z가 바닥/작업영역보다 낮다";
     return false;
   }
-  const auto rpy = tfmath::to_rpy(request.target_pose.pose.orientation);
+  const auto rpy = srf_engine::tfmath::to_rpy(request.target_pose.pose.orientation);
   // pitch_down 규약: +가 아래. orientation의 rpy.pitch와 같은 부호다.
   const double pitch = rpy.pitch;
   const double yaw = rpy.yaw;
-  const msgs::Vector3 target{request.target_pose.pose.position.x,
+  const srf_engine::msgs::Vector3 target{request.target_pose.pose.position.x,
                              request.target_pose.pose.position.y, z};
   const auto yaw_error = [this, yaw](const std::array<double, 4>& solution) {
     double difference = chain_.tool_yaw(solution) - yaw;
@@ -248,8 +248,8 @@ bool MoveItPlanner::nearest_pitch_hint_locked(const srf_manipulation::PlanGoal& 
                                               double requested_pitch,
                                               std::string& hint) const {
   const auto& position = goal.request.target_pose.pose.position;
-  const msgs::Vector3 target{position.x, position.y, position.z};
-  const double yaw = tfmath::to_rpy(goal.request.target_pose.pose.orientation).yaw;
+  const srf_engine::msgs::Vector3 target{position.x, position.y, position.z};
+  const double yaw = srf_engine::tfmath::to_rpy(goal.request.target_pose.pose.orientation).yaw;
   const double base = std::clamp(requested_pitch, -1.5, 1.5);
   const auto reachable = [this, &target, &yaw, &goal](double candidate) {
     std::array<double, 4> solution{};
@@ -359,14 +359,14 @@ srf_manipulation::PlanResult MoveItPlanner::plan(const srf_manipulation::PlanGoa
   result.cartesian = planned.trajectory.cartesian;
   result.fallback = planned.trajectory.fallback;
   result.planner_type = selected->type();
-  result.trajectory.header = msgs::Header{now(), base_link_.value()};
+  result.trajectory.header = srf_engine::msgs::Header{now(), base_link_.value()};
   result.trajectory.joint_names = joint_names_.value();
   result.trajectory.joint_names.push_back("gripper_left_joint");
   const auto& range = gripper_limits_.value();
   const double grip = range.size() == 2 ? std::clamp(goal.grip, range[0], range[1]) : std::clamp(goal.grip, 0.0, 0.03);
   result.trajectory.points.reserve(planned.trajectory.points.size());
   for (const auto& point : planned.trajectory.points) {
-    msgs::control::JointTrajectoryPoint target;
+    srf_engine::msgs::control::JointTrajectoryPoint target;
     target.positions.assign(point.position.begin(), point.position.end());
     target.positions.push_back(grip);
     target.time_from_start = point.time;

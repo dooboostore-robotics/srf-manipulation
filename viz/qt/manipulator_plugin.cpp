@@ -83,8 +83,8 @@ void ManipulatorPlugin::initialize(VizHost& host) {
       moving_ = false;
     }
     try {
-      host_->model().node().call_service<msgs::SetBoolRequest, msgs::SetBoolResponse>(
-          "arm/set_torque", msgs::SetBoolRequest{torque_on_});
+      host_->model().node().call_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>(
+          "arm/set_torque", srf_engine::msgs::SetBoolRequest{torque_on_});
     } catch (const std::exception& error) {
       set_status(QString("torque service: %1").arg(error.what()));
     }
@@ -212,9 +212,9 @@ void ManipulatorPlugin::initialize(VizHost& host) {
     cancel_moveit_if_executing();
     moving_ = false;
     try {
-      const auto response = host_->model().node().call_service<msgs::TriggerRequest,
-                                                               msgs::TriggerResponse>(
-          "arm/stop", msgs::TriggerRequest{});
+      const auto response = host_->model().node().call_service<srf_engine::msgs::TriggerRequest,
+                                                               srf_engine::msgs::TriggerResponse>(
+          "arm/stop", srf_engine::msgs::TriggerRequest{});
       set_status(QString("E-STOP: %1").arg(QString::fromStdString(response.message)));
     } catch (const std::exception& error) {
       set_status(QString("E-STOP service: %1").arg(error.what()));
@@ -332,14 +332,14 @@ void ManipulatorPlugin::send_target() {
     output_ = target_;
     moving_ = false;
   }
-  msgs::JointState command;
+  srf_engine::msgs::JointState command;
   for (int i = 0; i < 4; ++i) {
     command.name.push_back("joint" + std::to_string(i + 1));
     command.position.push_back(output_[static_cast<std::size_t>(i)]);
   }
   command.name.push_back("gripper_left_joint");
   command.position.push_back(output_[4]);
-  host_->model().node().publish("arm_joint_command", command, QOS_DEFAULT);
+  host_->model().node().publish("arm_joint_command", command, srf_engine::QOS_DEFAULT);
 }
 
 void ManipulatorPlugin::set_slider_values(const std::array<double, 5>& positions) {
@@ -440,9 +440,9 @@ void ManipulatorPlugin::reset_arm() {
   cancel_moveit_if_executing();
   moving_ = false;
   try {
-    const auto response = host_->model().node().call_service<msgs::ArmResetRequest,
-                                                             msgs::ArmResetResponse>(
-        "arm/reset", msgs::ArmResetRequest{target.toStdString()});
+    const auto response = host_->model().node().call_service<srf_engine::msgs::ArmResetRequest,
+                                                             srf_engine::msgs::ArmResetResponse>(
+        "arm/reset", srf_engine::msgs::ArmResetRequest{target.toStdString()});
     set_status(QString("reset(AR) 요청: %1 — %2")
                    .arg(target, QString::fromStdString(response.message)));
   } catch (const std::exception& error) {
@@ -461,8 +461,8 @@ void ManipulatorPlugin::reset_arm() {
     if (host_ != nullptr) {
       torque_on_ = true;
       try {
-        host_->model().node().call_service<msgs::SetBoolRequest, msgs::SetBoolResponse>(
-            "arm/set_torque", msgs::SetBoolRequest{true});
+        host_->model().node().call_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>(
+            "arm/set_torque", srf_engine::msgs::SetBoolRequest{true});
       } catch (const std::exception&) {
       }
       if (torque_ != nullptr) {

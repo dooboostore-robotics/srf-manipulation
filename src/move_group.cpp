@@ -36,8 +36,8 @@ bool parse_double(const std::string& text, double& value) {
   }
 }
 
-msgs::PoseStamped make_pose(const std::string& frame, const msgs::Transform& transform, double stamp) {
-  msgs::PoseStamped pose;
+srf_engine::msgs::PoseStamped make_pose(const std::string& frame, const srf_engine::msgs::Transform& transform, double stamp) {
+  srf_engine::msgs::PoseStamped pose;
   pose.header.stamp = stamp;
   pose.header.frame_id = frame;
   pose.pose.position = {transform.translation.x, transform.translation.y, transform.translation.z};
@@ -45,10 +45,10 @@ msgs::PoseStamped make_pose(const std::string& frame, const msgs::Transform& tra
   return pose;
 }
 
-msgs::Path make_path(const std::string& frame,
-                     const std::vector<std::pair<std::string, msgs::Transform>>& transforms,
+srf_engine::msgs::Path make_path(const std::string& frame,
+                     const std::vector<std::pair<std::string, srf_engine::msgs::Transform>>& transforms,
                      double stamp) {
-  msgs::Path path;
+  srf_engine::msgs::Path path;
   path.header.stamp = stamp;
   path.header.frame_id = frame;
   path.poses.reserve(transforms.size());
@@ -73,8 +73,8 @@ int move_error_from_plan(int code) {
 
 }  // namespace
 
-MoveGroup::MoveGroup(Context& context, std::string name,
-                     std::map<std::string, ParamValue> parameters)
+MoveGroup::MoveGroup(srf_engine::Context& context, std::string name,
+                     std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)),
       base_link_(declare_parameter<std::string>("base_link", "base_link")),
       tip_link_(declare_parameter<std::string>("tip_link", "end_effector_link")),
@@ -95,18 +95,18 @@ MoveGroup::MoveGroup(Context& context, std::string name,
   }
   plan_client_ = std::make_unique<PlanClient>(context, srf_manipulation::PLAN_ACTION);
   execute_client_ = std::make_unique<ExecuteClient>(context, srf_manipulation::EXECUTE_ACTION);
-  robot_description_subscription_ = subscribe<msgs::String>(
-      "robot_description", [this](const msgs::String& message) { on_robot_description(message); },
-      QOS_LATCHED);
-  joint_states_subscription_ = subscribe<msgs::JointState>(
-      "joint_states", [this](const msgs::JointState& message) { on_joint_states(message); },
-      QOS_DEFAULT);
-  arm_status_subscription_ = subscribe<msgs::String>(
-      "arm_status", [this](const msgs::String& message) { on_arm_status(message); }, QOS_DEFAULT);
-  create_service<msgs::String, msgs::Bool>(
+  robot_description_subscription_ = subscribe<srf_engine::msgs::String>(
+      "robot_description", [this](const srf_engine::msgs::String& message) { on_robot_description(message); },
+      srf_engine::QOS_LATCHED);
+  joint_states_subscription_ = subscribe<srf_engine::msgs::JointState>(
+      "joint_states", [this](const srf_engine::msgs::JointState& message) { on_joint_states(message); },
+      srf_engine::QOS_DEFAULT);
+  arm_status_subscription_ = subscribe<srf_engine::msgs::String>(
+      "arm_status", [this](const srf_engine::msgs::String& message) { on_arm_status(message); }, srf_engine::QOS_DEFAULT);
+  create_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(
       Node::name() + "/scrub",
-      [this](const msgs::String& message) { return msgs::Bool{on_scrub(message)}; });
-  action_ = std::make_unique<ActionServer<srf_manipulation::MoveGroupGoal,
+      [this](const srf_engine::msgs::String& message) { return srf_engine::msgs::Bool{on_scrub(message)}; });
+  action_ = std::make_unique<srf_engine::ActionServer<srf_manipulation::MoveGroupGoal,
                                           srf_manipulation::MoveGroupFeedback,
                                           srf_manipulation::MoveGroupResult>>(
       context, srf_manipulation::MOVE_ACTION,
@@ -137,7 +137,7 @@ MoveGroup::~MoveGroup() {
   }
 }
 
-void MoveGroup::on_robot_description(const msgs::String& message) {
+void MoveGroup::on_robot_description(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (message.data.empty() || message.data == robot_description_) {
     return;
@@ -156,7 +156,7 @@ void MoveGroup::on_robot_description(const msgs::String& message) {
 bool MoveGroup::rebuild_chain(std::string& error) {
   chain_ready_ = false;
   try {
-    const UrdfRobot robot = parse_urdf(robot_description_);
+    const srf_engine::UrdfRobot robot = srf_engine::parse_urdf(robot_description_);
     auto chain = srf_manipulation::ArmChain::from_urdf(robot, base_link_.value(), tip_link_.value(),
                                                    joint_names_.value(), error);
     if (!chain) {
@@ -182,7 +182,7 @@ bool MoveGroup::rebuild_chain(std::string& error) {
   }
 }
 
-void MoveGroup::on_joint_states(const msgs::JointState& message) {
+void MoveGroup::on_joint_states(const srf_engine::msgs::JointState& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   std::map<std::string, double> values;
   for (std::size_t i = 0; i < message.name.size() && i < message.position.size(); ++i) {
@@ -204,7 +204,7 @@ void MoveGroup::on_joint_states(const msgs::JointState& message) {
   }
 }
 
-void MoveGroup::on_arm_status(const msgs::String& message) {
+void MoveGroup::on_arm_status(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   const std::string& text = message.data;
   const std::size_t start = text.find("err=");
@@ -313,7 +313,7 @@ void MoveGroup::sync_request_locked(const srf_manipulation::MoveGroupGoal& reque
   target.x = position.x;
   target.y = position.y;
   target.z = position.z;
-  target.pitch = tfmath::to_rpy(request.target_pose.pose.orientation).pitch;
+  target.pitch = srf_engine::tfmath::to_rpy(request.target_pose.pose.orientation).pitch;
   target.grip = grip_of(request.grip);
   target.cartesian = request.cartesian;
   target.preview = false;
@@ -349,14 +349,14 @@ srf_manipulation::PlanResult MoveGroup::plan_request(const srf_manipulation::Mov
   }
   try {
     auto handle = plan_client_->send_goal(goal);
-    if (!handle || handle->status() == GoalStatus::Rejected) {
+    if (!handle || handle->status() == srf_engine::GoalStatus::Rejected) {
       result.error_code = srf_manipulation::PlanResult::UNKNOWN;
       result.error_msg = "planner가 goal을 거부했다";
       return result;
     }
-    const ActionResult action = handle->result(10.0);
+    const srf_engine::ActionResult action = handle->result(10.0);
     if (!action.result.has_value()) {
-      result.error_code = action.status == GoalStatus::Succeeded
+      result.error_code = action.status == srf_engine::GoalStatus::Succeeded
                               ? srf_manipulation::PlanResult::UNKNOWN
                               : srf_manipulation::PlanResult::PLANNING_FAILED;
       result.error_msg = "planner 응답이 없다";
@@ -381,15 +381,15 @@ bool MoveGroup::plan_current(bool preview, std::string& error) {
     } else if (target_) {
       request.cartesian = target_->cartesian;
       request.grip = target_->grip;
-      const msgs::Vector3 point{target_->x, target_->y, target_->z};
-      const msgs::Vector3 proximal =
-          tfmath::apply(tfmath::inverse(chain_.base_to_proximal), point);
+      const srf_engine::msgs::Vector3 point{target_->x, target_->y, target_->z};
+      const srf_engine::msgs::Vector3 proximal =
+          srf_engine::tfmath::apply(srf_engine::tfmath::inverse(chain_.base_to_proximal), point);
       const double yaw =
           std::atan2(proximal.y, proximal.x - chain_.proximal_joint_origin.translation.x);
-      request.target_pose.header = msgs::Header{now(), base_link_.value()};
+      request.target_pose.header = srf_engine::msgs::Header{now(), base_link_.value()};
       request.target_pose.pose.position = {target_->x, target_->y, target_->z};
       request.target_pose.pose.orientation =
-          tfmath::from_rpy(0.0, target_->pitch, yaw);
+          srf_engine::tfmath::from_rpy(0.0, target_->pitch, yaw);
     } else if (joint_goal_) {
       request.joint_goal.assign(joint_goal_->begin(), joint_goal_->end());
       request.cartesian = false;
@@ -434,8 +434,8 @@ void MoveGroup::apply_plan_locked(const srf_manipulation::PlanResult& plan) {
     plan_message_.reset();
     preview_path_.clear();
     if (chain_ready_ && current_) {
-      const msgs::Vector3 start_tcp = chain_.tcp(*current_);
-      const msgs::Vector3 goal_tcp = chain_.tcp(plan.goal_joints);
+      const srf_engine::msgs::Vector3 start_tcp = chain_.tcp(*current_);
+      const srf_engine::msgs::Vector3 goal_tcp = chain_.tcp(plan.goal_joints);
       constexpr int kPreviewPoints = 16;
       for (int i = 0; i <= kPreviewPoints; ++i) {
         const double t = static_cast<double>(i) / static_cast<double>(kPreviewPoints);
@@ -486,7 +486,7 @@ void MoveGroup::apply_plan_locked(const srf_manipulation::PlanResult& plan) {
 
 void MoveGroup::publish_status_locked(const std::string& text) {
   status_text_ = text;
-  publish("moveit_status", msgs::String{text}, QOS_DEFAULT);
+  publish("moveit_status", srf_engine::msgs::String{text}, srf_engine::QOS_DEFAULT);
 }
 
 void MoveGroup::publish_state_locked() {
@@ -494,7 +494,7 @@ void MoveGroup::publish_state_locked() {
   stream.precision(4);
   stream << std::fixed;
   if (chain_ready_ && current_) {
-    const msgs::Vector3 tcp = chain_.tcp(*current_);
+    const srf_engine::msgs::Vector3 tcp = chain_.tcp(*current_);
     stream << "tcp=" << tcp.x << "," << tcp.y << "," << tcp.z;
     stream << ";pitch=" << chain_.pitch_down(*current_) * 180.0 / kPi;
   } else {
@@ -507,7 +507,7 @@ void MoveGroup::publish_state_locked() {
   stream << ";executing=" << (executing_ ? 1 : 0)
          << ";has_plan=" << (trajectory_.has_value() ? 1 : 0);
   stream << ";err=" << (has_arm_error_locked() ? 1 : 0);
-  publish("moveit_state", msgs::String{stream.str()}, QOS_DEFAULT);
+  publish("moveit_state", srf_engine::msgs::String{stream.str()}, srf_engine::QOS_DEFAULT);
   last_state_ = now();
 }
 
@@ -515,24 +515,24 @@ void MoveGroup::publish_target_pose_locked() {
   if (!chain_ready_ || !target_) {
     return;
   }
-  msgs::Transform transform{};
+  srf_engine::msgs::Transform transform{};
   if (goal_) {
     transform = chain_.fk(*goal_);
   } else {
-    const msgs::Vector3 point{target_->x, target_->y, target_->z};
-    const msgs::Vector3 proximal = tfmath::apply(tfmath::inverse(chain_.base_to_proximal), point);
+    const srf_engine::msgs::Vector3 point{target_->x, target_->y, target_->z};
+    const srf_engine::msgs::Vector3 proximal = srf_engine::tfmath::apply(srf_engine::tfmath::inverse(chain_.base_to_proximal), point);
     const double yaw =
         std::atan2(proximal.y, proximal.x - chain_.proximal_joint_origin.translation.x);
     transform = {{target_->x, target_->y, target_->z},
-                 tfmath::from_rpy(0.0, target_->pitch, yaw)};
+                 srf_engine::tfmath::from_rpy(0.0, target_->pitch, yaw)};
   }
-  publish("moveit_target_pose", make_pose(base_link_.value(), transform, now()), QOS_DEFAULT);
+  publish("moveit_target_pose", make_pose(base_link_.value(), transform, now()), srf_engine::QOS_DEFAULT);
 }
 
 void MoveGroup::publish_path_locked(
     const std::string& topic,
-    const std::vector<std::pair<std::string, msgs::Transform>>& links) {
-  publish(topic, make_path(base_link_.value(), links, now()), QOS_DEFAULT);
+    const std::vector<std::pair<std::string, srf_engine::msgs::Transform>>& links) {
+  publish(topic, make_path(base_link_.value(), links, now()), srf_engine::QOS_DEFAULT);
 }
 
 void MoveGroup::publish_preview_locked(int index, bool include_planned_path) {
@@ -557,25 +557,25 @@ void MoveGroup::publish_preview_locked(int index, bool include_planned_path) {
   }
   if (trajectory_ && !trajectory_->tcp_path.empty()) {
     if (include_planned_path) {
-      std::vector<std::pair<std::string, msgs::Transform>> points;
+      std::vector<std::pair<std::string, srf_engine::msgs::Transform>> points;
       points.reserve(trajectory_->tcp_path.size());
       for (const auto& point : trajectory_->tcp_path) {
-        points.emplace_back("tcp", msgs::Transform{point, {}});
+        points.emplace_back("tcp", srf_engine::msgs::Transform{point, {}});
       }
       publish_path_locked("moveit_path", points);
     }
   } else if (!preview_path_.empty()) {
-    std::vector<std::pair<std::string, msgs::Transform>> points;
+    std::vector<std::pair<std::string, srf_engine::msgs::Transform>> points;
     points.reserve(preview_path_.size());
     for (const auto& point : preview_path_) {
-      points.emplace_back("tcp", msgs::Transform{point, {}});
+      points.emplace_back("tcp", srf_engine::msgs::Transform{point, {}});
     }
     publish_path_locked("moveit_path", points);
   }
   publish_target_pose_locked();
 }
 
-void MoveGroup::on_target(const msgs::String& message) {
+void MoveGroup::on_target(const srf_engine::msgs::String& message) {
   Target target;
   std::string error;
   if (!parse_target(message.data, target, error)) {
@@ -607,7 +607,7 @@ void MoveGroup::on_target(const msgs::String& message) {
   (void)plan_current(target.preview, error);
 }
 
-void MoveGroup::on_preset(const msgs::String& message) {
+void MoveGroup::on_preset(const srf_engine::msgs::String& message) {
   if (srf_engine::strings::trim(message.data).empty()) {  // 이름이 있는지는 planner 가 본다 (pose_names — "자세 없음: …")
     std::lock_guard<std::mutex> lock(mutex_);
     publish_status_locked("Preset 오류: 자세 이름이 없다");
@@ -636,7 +636,7 @@ void MoveGroup::on_preset(const msgs::String& message) {
   (void)plan_current(false, error);
 }
 
-void MoveGroup::on_plan(const msgs::Empty&) {
+void MoveGroup::on_plan(const srf_engine::msgs::Empty&) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (executing_ || busy_.load()) {
@@ -651,14 +651,14 @@ void MoveGroup::on_plan(const msgs::Empty&) {
   (void)plan_current(false, error);
 }
 
-bool MoveGroup::send_execute(const msgs::control::JointTrajectory& trajectory,
+bool MoveGroup::send_execute(const srf_engine::msgs::control::JointTrajectory& trajectory,
                              const std::string& controller, bool action_owned,
                              std::string& error) {
   try {
     auto handle = execute_client_->send_goal(
         srf_manipulation::ExecuteGoal{trajectory, controller},
         [this](const srf_manipulation::ExecuteFeedback& feedback) { on_execute_feedback(feedback); });
-    if (!handle || handle->status() == GoalStatus::Rejected) {
+    if (!handle || handle->status() == srf_engine::GoalStatus::Rejected) {
       error = "executor가 goal을 거부했다";
       return false;
     }
@@ -711,13 +711,13 @@ void MoveGroup::finish_execution_locked(const srf_manipulation::ExecuteResult& r
   publish_state_locked();
 }
 
-void MoveGroup::on_execute(const msgs::Empty&) {
+void MoveGroup::on_execute(const srf_engine::msgs::Empty&) {
   if (busy_.exchange(true)) {
     std::lock_guard<std::mutex> lock(mutex_);
     publish_status_locked("Execute: 이미 실행 중");
     return;
   }
-  std::optional<msgs::control::JointTrajectory> message;
+  std::optional<srf_engine::msgs::control::JointTrajectory> message;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (executing_) {
@@ -751,7 +751,7 @@ void MoveGroup::on_execute(const msgs::Empty&) {
   }
 }
 
-void MoveGroup::on_cancel(const msgs::Empty&) {
+void MoveGroup::on_cancel(const srf_engine::msgs::Empty&) {
   std::shared_ptr<ExecuteHandle> handle;
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -759,13 +759,13 @@ void MoveGroup::on_cancel(const msgs::Empty&) {
     handle = execute_handle_;
     publish_status_locked(handle ? "Cancel 요청" : "Cancel: 실행 중이 아니다");
   }
-  publish(arm_stop_topic_.value(), msgs::Empty{}, QOS_DEFAULT);
+  publish(arm_stop_topic_.value(), srf_engine::msgs::Empty{}, srf_engine::QOS_DEFAULT);
   if (handle) {
     (void)handle->cancel();
   }
 }
 
-bool MoveGroup::on_scrub(const msgs::String& message) {
+bool MoveGroup::on_scrub(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (executing_ || busy_.load()) {
     publish_status_locked("Preview: Execute 중에는 scrub할 수 없다");
@@ -799,7 +799,7 @@ void MoveGroup::tick() {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!action_owned_ && execute_handle_ &&
-        execute_handle_->status() != GoalStatus::Accepted) {
+        execute_handle_->status() != srf_engine::GoalStatus::Accepted) {
       finished = execute_handle_;
     } else if (executing_ && now() - last_state_ >= 0.5) {
       publish_state_locked();
@@ -808,7 +808,7 @@ void MoveGroup::tick() {
   if (!finished) {
     return;
   }
-  const ActionResult action = finished->result(1.0);
+  const srf_engine::ActionResult action = finished->result(1.0);
   srf_manipulation::ExecuteResult result;
   if (action.result.has_value()) {
     try {
@@ -837,7 +837,7 @@ void MoveGroup::heartbeat() {
   // (안 하면 moveit_target_pose가 발행되지 않아 Viz에서 TCP 원반이 없어 드래그를 시작할 수 없다)
   if (!target_ && !joint_goal_ && preset_.empty() && chain_ready_ && current_) {
     Target target;
-    const msgs::Vector3 tcp = chain_.tcp(*current_);
+    const srf_engine::msgs::Vector3 tcp = chain_.tcp(*current_);
     target.x = tcp.x;
     target.y = tcp.y;
     target.z = tcp.z;
@@ -944,7 +944,7 @@ srf_manipulation::MoveGroupResult MoveGroup::execute_move(const srf_manipulation
       executing = execute_handle_;
       progress = execute_progress_;
     }
-    if (!executing || executing->status() != GoalStatus::Accepted) {
+    if (!executing || executing->status() != srf_engine::GoalStatus::Accepted) {
       break;
     }
     if (handle != nullptr && now() - last_feedback >= 0.1) {
@@ -963,7 +963,7 @@ srf_manipulation::MoveGroupResult MoveGroup::execute_move(const srf_manipulation
   }
   srf_manipulation::ExecuteResult execute_result;
   if (executing) {
-    const ActionResult action = executing->result(1.0);
+    const srf_engine::ActionResult action = executing->result(1.0);
     if (action.result.has_value()) {
       try {
         execute_result = std::any_cast<srf_manipulation::ExecuteResult>(action.result);

@@ -239,7 +239,7 @@ srf_manipulation::ExecuteResult MoveItExecutor::execute(const srf_manipulation::
       result.error_msg = "취소";
       return result;
     }
-    if (follow->status() != GoalStatus::Accepted) {
+    if (follow->status() != srf_engine::GoalStatus::Accepted) {
       break;
     }
     if (handle != nullptr && now() - last_feedback >= 0.1) {
@@ -264,19 +264,19 @@ srf_manipulation::ExecuteResult MoveItExecutor::execute(const srf_manipulation::
     follow_.reset();
     busy_.store(false);
   }
-  const ActionResult action_result = follow->result(1.0);
-  int code = msgs::control::FollowJointTrajectoryResult::INVALID_GOAL;
+  const srf_engine::ActionResult action_result = follow->result(1.0);
+  int code = srf_engine::msgs::control::FollowJointTrajectoryResult::INVALID_GOAL;
   std::string message;
   if (action_result.result.has_value()) {
     try {
       const auto controller_result =
-          std::any_cast<msgs::control::FollowJointTrajectoryResult>(action_result.result);
+          std::any_cast<srf_engine::msgs::control::FollowJointTrajectoryResult>(action_result.result);
       code = controller_result.error_code;
       message = controller_result.error_string;
     } catch (const std::bad_any_cast&) {
     }
   }
-  if (code == msgs::control::FollowJointTrajectoryResult::SUCCESSFUL) {
+  if (code == srf_engine::msgs::control::FollowJointTrajectoryResult::SUCCESSFUL) {
     result.error_code = srf_manipulation::ExecuteResult::NONE;
   } else {
     result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
