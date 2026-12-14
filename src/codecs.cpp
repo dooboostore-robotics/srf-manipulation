@@ -1,29 +1,29 @@
 // Wire codec of move_group's move_action. Byte layout and name are those the codec had in srf-engine, so peers on
 // either side of the move still talk.
 
-#include "srf/manipulation/codecs.hpp"
+#include "srf_manipulation/codecs.hpp"
 
 #include <any>
 #include <cstdint>
 #include <mutex>
 #include <vector>
 
-#include "srf/manipulation/msgs.hpp"
-#include "srf/net/rpc.hpp"
-#include "srf/net/rpc_codec.hpp"
+#include "srf_manipulation/msgs.hpp"
+#include "srf_engine/net/rpc.hpp"
+#include "srf_engine/net/rpc_codec.hpp"
 
 #include "codec_util.hpp"  // srf-engine's codec field helpers (pose, joint trajectory, …), shared so the bytes stay the same
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 namespace {
 
-using namespace srf::msgs::codec;
+using namespace srf_engine::msgs::codec;
 
 void register_move_action_codec() {
-  using net::ActionCodec;
-  using net::RpcReader;
-  using net::RpcWriter;
+  using srf_engine::net::ActionCodec;
+  using srf_engine::net::RpcReader;
+  using srf_engine::net::RpcWriter;
 
   ActionCodec move_group;
   move_group.name = "move_action";
@@ -105,7 +105,7 @@ void register_move_action_codec() {
     }
     return std::any(std::move(result));
   };
-  net::register_action_codec(std::move(move_group));
+  srf_engine::net::register_action_codec(std::move(move_group));
 }
 
 }  // namespace
@@ -115,4 +115,4 @@ void register_codecs() {
   std::call_once(once, [] { register_move_action_codec(); });
 }
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

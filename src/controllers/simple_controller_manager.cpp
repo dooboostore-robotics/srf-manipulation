@@ -1,23 +1,23 @@
-#include "srf/manipulation/controllers/simple_controller_manager.hpp"
+#include "srf_manipulation/controllers/simple_controller_manager.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
-bool SimpleControllerManager::initialize(Node& node, const std::string& name,
+bool SimpleControllerManager::initialize(srf_engine::Node& node, const std::string& name,
                                          const std::vector<std::string>& joints) {
   joints_ = joints;
   action_name_ = node.declare_parameter<std::string>(
       name + ".action", "joint_trajectory_controller/follow_joint_trajectory");
-  client_ = std::make_unique<ActionClient<msgs::control::FollowJointTrajectoryGoal,
-                                          msgs::control::FollowJointTrajectoryFeedback,
-                                          msgs::control::FollowJointTrajectoryResult>>(
+  client_ = std::make_unique<srf_engine::ActionClient<srf_engine::msgs::control::FollowJointTrajectoryGoal,
+                                          srf_engine::msgs::control::FollowJointTrajectoryFeedback,
+                                          srf_engine::msgs::control::FollowJointTrajectoryResult>>(
       node.context(), action_name_.value());
   return true;
 }
 
 std::shared_ptr<FollowJointTrajectoryHandle> SimpleControllerManager::send(
-    const msgs::control::JointTrajectory& trajectory) {
+    const srf_engine::msgs::control::JointTrajectory& trajectory) {
   try {
-    msgs::control::FollowJointTrajectoryGoal goal;
+    srf_engine::msgs::control::FollowJointTrajectoryGoal goal;
     goal.trajectory = trajectory;
     goal.goal_time_tolerance = 0.5;
     return client_->send_goal(goal);
@@ -30,4 +30,4 @@ bool SimpleControllerManager::cancel(const std::shared_ptr<FollowJointTrajectory
   return handle ? handle->cancel() : false;
 }
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

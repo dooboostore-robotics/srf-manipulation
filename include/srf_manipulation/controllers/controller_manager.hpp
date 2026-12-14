@@ -6,27 +6,27 @@
 #include <utility>
 #include <vector>
 
-#include "srf/action.hpp"
-#include "srf/msgs/control_msgs.hpp"
-#include "srf/node.hpp"
+#include "srf_engine/action.hpp"
+#include "srf_engine/msgs/control_msgs.hpp"
+#include "srf_engine/node.hpp"
 
 // MoveIt의 MoveItControllerManager 플러그인 흉내.
 //   move_group이 만든 궤적을 control 컨트롤러(JTC)의 FollowJointTrajectory 액션으로 보낸다.
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 using FollowJointTrajectoryHandle =
-    ClientGoalHandle<msgs::control::FollowJointTrajectoryGoal,
-                     msgs::control::FollowJointTrajectoryFeedback,
-                     msgs::control::FollowJointTrajectoryResult>;
+    srf_engine::ClientGoalHandle<srf_engine::msgs::control::FollowJointTrajectoryGoal,
+                     srf_engine::msgs::control::FollowJointTrajectoryFeedback,
+                     srf_engine::msgs::control::FollowJointTrajectoryResult>;
 
 class MoveItControllerManagerPlugin {
  public:
   virtual ~MoveItControllerManagerPlugin() = default;
 
-  virtual bool initialize(Node& node, const std::string& name,
+  virtual bool initialize(srf_engine::Node& node, const std::string& name,
                           const std::vector<std::string>& joints) = 0;
   [[nodiscard]] virtual std::shared_ptr<FollowJointTrajectoryHandle> send(
-      const msgs::control::JointTrajectory& trajectory) = 0;
+      const srf_engine::msgs::control::JointTrajectory& trajectory) = 0;
   [[nodiscard]] virtual bool cancel(const std::shared_ptr<FollowJointTrajectoryHandle>& handle) = 0;
   [[nodiscard]] virtual std::string type() const = 0;
 };
@@ -58,4 +58,4 @@ class ControllerManagerRegistry {
 
 ControllerManagerRegistry builtin_controller_managers();
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

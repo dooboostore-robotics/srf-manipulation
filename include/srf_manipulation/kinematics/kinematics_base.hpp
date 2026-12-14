@@ -7,15 +7,15 @@
 #include <string>
 #include <utility>
 
-#include "srf/manipulation/arm_chain.hpp"
-#include "srf/node.hpp"
+#include "srf_manipulation/arm_chain.hpp"
+#include "srf_engine/node.hpp"
 
 // MoveIt의 kinematics_base 플러그인 흉내.
 //   move_group은 URDF 체인을 만들고, IK/FK는 이 플러그인에 맡긴다.
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 struct KinematicsQuery {
-  msgs::Vector3 target;
+  srf_engine::msgs::Vector3 target;
   double pitch_down = 0.0;
   std::array<double, 4> seed{};
   bool fast = false;
@@ -31,7 +31,7 @@ class MoveItKinematicsPlugin {
  public:
   virtual ~MoveItKinematicsPlugin() = default;
 
-  virtual bool initialize(Node& node, const std::string& name, const manipulation::ArmChain& chain) {
+  virtual bool initialize(srf_engine::Node& node, const std::string& name, const srf_manipulation::ArmChain& chain) {
     (void)name;
     node_ = &node;
     chain_ = &chain;
@@ -39,12 +39,12 @@ class MoveItKinematicsPlugin {
   }
 
   [[nodiscard]] virtual KinematicsResult search_position_ik(const KinematicsQuery& query) const = 0;
-  [[nodiscard]] virtual msgs::Vector3 get_position_fk(const std::array<double, 4>& joints) const = 0;
+  [[nodiscard]] virtual srf_engine::msgs::Vector3 get_position_fk(const std::array<double, 4>& joints) const = 0;
   [[nodiscard]] virtual std::string type() const = 0;
 
  protected:
-  Node* node_ = nullptr;
-  const manipulation::ArmChain* chain_ = nullptr;
+  srf_engine::Node* node_ = nullptr;
+  const srf_manipulation::ArmChain* chain_ = nullptr;
 };
 
 using KinematicsFactory = std::function<std::unique_ptr<MoveItKinematicsPlugin>()>;
@@ -72,4 +72,4 @@ class KinematicsRegistry {
 
 KinematicsRegistry builtin_kinematics();
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

@@ -4,15 +4,15 @@
 #include <string>
 #include <vector>
 
-#include "srf/msgs.hpp"
-#include "srf/msgs/control_msgs.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/msgs/control_msgs.hpp"
 
 // moveit_msgs/action/MoveGroup의 축소판. MoveIt의 실제 메시지는 MotionPlanRequest 전체를 담지만,
 // srf에서는 target_pose / joint_goal / planner_id / controller / plan_only만 쓴다.
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 struct MoveGroupGoal {
-  msgs::PoseStamped target_pose;
+  srf_engine::msgs::PoseStamped target_pose;
   std::vector<double> joint_goal;
   std::string planner_id;
   std::string controller;
@@ -41,7 +41,7 @@ struct MoveGroupResult {
 
   int error_code = NONE;
   std::string error_msg;
-  msgs::control::JointTrajectory trajectory;
+  srf_engine::msgs::control::JointTrajectory trajectory;
 };
 
 inline constexpr const char* MOVE_ACTION = "move_action";
@@ -74,7 +74,7 @@ struct PlanResult {
 
   int error_code = NONE;
   std::string error_msg;
-  msgs::control::JointTrajectory trajectory;
+  srf_engine::msgs::control::JointTrajectory trajectory;
   std::array<double, 4> goal_joints{};
   bool cartesian = false;
   bool fallback = false;
@@ -84,7 +84,7 @@ struct PlanResult {
 inline constexpr const char* PLAN_ACTION = "moveit/plan";
 
 struct ExecuteGoal {
-  msgs::control::JointTrajectory trajectory;
+  srf_engine::msgs::control::JointTrajectory trajectory;
   // controller_manager 플러그인 타입. 비우면 실행 노드 기본값.
   std::string controller;
 };
@@ -107,4 +107,4 @@ struct ExecuteResult {
 
 inline constexpr const char* EXECUTE_ACTION = "moveit/execute";
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

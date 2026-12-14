@@ -7,9 +7,9 @@
 #include <memory>
 #include <string>
 
-#include "srf/action.hpp"
-#include "srf/manipulation/msgs.hpp"
-#include "srf/viz/viz_plugin.hpp"
+#include "srf_engine/action.hpp"
+#include "srf_manipulation/msgs.hpp"
+#include "srf_viz/qt/viz_plugin.hpp"
 
 class QComboBox;
 class QDockWidget;
@@ -18,18 +18,18 @@ class QPushButton;
 class QSlider;
 class QTimer;
 
-namespace srf::manipulation::viz {
+namespace srf_manipulation::viz {
 
 // 매니퓰레이터 수동 제어 플러그인: 관절 슬라이더, 그리퍼, Torque/STOW/HOME/E-STOP/Reset.
 // arm_joint_command는 control forward_command_controller가 활성일 때 하드웨어로 간다.
-class ManipulatorPlugin final : public QObject, public srf::viz::VizPlugin {
+class ManipulatorPlugin final : public QObject, public srf_viz::qt::VizPlugin {
   Q_OBJECT
 
  public:
   ManipulatorPlugin();
   ~ManipulatorPlugin() override;
 
-  void initialize(srf::viz::VizHost& host) override;
+  void initialize(srf_viz::qt::VizHost& host) override;
   void shutdown() override;
 
  private:
@@ -43,7 +43,7 @@ class ManipulatorPlugin final : public QObject, public srf::viz::VizPlugin {
   void send_move_preset(const std::string& preset);
   [[nodiscard]] QString error_summary() const;
 
-  srf::viz::VizHost* host_ = nullptr;
+  srf_viz::qt::VizHost* host_ = nullptr;
   QDockWidget* dock_ = nullptr;
   std::array<QSlider*, 4> sliders_{};
   std::array<QLabel*, 4> value_labels_{};
@@ -57,13 +57,13 @@ class ManipulatorPlugin final : public QObject, public srf::viz::VizPlugin {
   QLabel* speed_label_ = nullptr;
   QTimer* send_timer_ = nullptr;
   QTimer* refresh_timer_ = nullptr;
-  using MoveClient = srf::ActionClient<srf::manipulation::MoveGroupGoal,
-                                         srf::manipulation::MoveGroupFeedback,
-                                         srf::manipulation::MoveGroupResult>;
+  using MoveClient = srf_engine::ActionClient<srf_manipulation::MoveGroupGoal,
+                                         srf_manipulation::MoveGroupFeedback,
+                                         srf_manipulation::MoveGroupResult>;
   std::unique_ptr<MoveClient> move_client_;
-  std::shared_ptr<srf::ClientGoalHandle<srf::manipulation::MoveGroupGoal,
-                                          srf::manipulation::MoveGroupFeedback,
-                                          srf::manipulation::MoveGroupResult>> move_handle_;
+  std::shared_ptr<srf_engine::ClientGoalHandle<srf_manipulation::MoveGroupGoal,
+                                          srf_manipulation::MoveGroupFeedback,
+                                          srf_manipulation::MoveGroupResult>> move_handle_;
   bool manual_mode_ = false;
   std::array<double, 5> target_{};
   std::array<double, 5> output_{};
@@ -76,6 +76,6 @@ class ManipulatorPlugin final : public QObject, public srf::viz::VizPlugin {
 };
 
 // Adds the plugin as "manipulator" (select it with --plugins …,manipulator).
-void register_qt_plugin(srf::viz::VizPluginRegistry& registry);
+void register_qt_plugin(srf_viz::qt::VizPluginRegistry& registry);
 
-}  // namespace srf::manipulation::viz
+}  // namespace srf_manipulation::viz

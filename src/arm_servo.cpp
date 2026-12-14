@@ -1,18 +1,18 @@
-#include "srf/manipulation/arm_servo.hpp"
+#include "srf_manipulation/arm_servo.hpp"
 
 #include <utility>
 
-#include "srf/qos.hpp"
-#include "srf/urdf.hpp"
-#include "srf/util/json.hpp"
+#include "srf_engine/qos.hpp"
+#include "srf_engine/urdf.hpp"
+#include "srf_engine/util/json.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 namespace {
 bool positive(double value) { return value > 0.0; }
 }  // namespace
 
-ArmServo::ArmServo(Context& context, std::string name, std::map<std::string, ParamValue> parameters)
+ArmServo::ArmServo(srf_engine::Context& context, std::string name, std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)),
       base_link_(declare_parameter<std::string>("base_link", "base_link")),
       tip_link_(declare_parameter<std::string>("tip_link", "end_effector_link")),
@@ -31,21 +31,21 @@ ArmServo::ArmServo(Context& context, std::string name, std::map<std::string, Par
       joint_states_topic_(declare_parameter<std::string>("joint_states_topic", "joint_states")),
       gripper_command_topic_(declare_parameter<std::string>("gripper_command_topic", "arm_joint_command")),  // mux 출력: 그리퍼 마지막 명령값
       command_topic_(declare_parameter<std::string>("command_topic", "arm_joint_command_servo")) {
-  const manipulation::ArmChain defaults;
+  const srf_manipulation::ArmChain defaults;
   for (std::size_t i = 0; i < 4; ++i) {
     lower_[i] = lower_limits_.value().size() == 4 ? lower_limits_.value()[i] : defaults.lower[i];
     upper_[i] = upper_limits_.value().size() == 4 ? upper_limits_.value()[i] : defaults.upper[i];
   }
-  robot_description_subscription_ = subscribe<msgs::String>(
-      "robot_description", [this](const msgs::String& message) { on_robot_description(message); }, QOS_LATCHED);
-  joint_states_subscription_ = subscribe<msgs::JointState>(
-      joint_states_topic_.value(), [this](const msgs::JointState& message) { on_joint_states(message); });
-  gripper_command_subscription_ = subscribe<msgs::JointState>(
-      gripper_command_topic_.value(), [this](const msgs::JointState& message) { on_gripper_command(message); }, QOS_COMMAND);
-  target_subscription_ = subscribe<msgs::String>(
-      target_topic_.value(), [this](const msgs::String& message) { on_target(message); }, QOS_COMMAND);
-  joint_target_subscription_ = subscribe<msgs::JointState>(
-      joint_target_topic_.value(), [this](const msgs::JointState& message) { on_joint_target(message); }, QOS_COMMAND);
+  robot_description_subscription_ = subscribe<srf_engine::msgs::String>(
+      "robot_description", [this](const srf_engine::msgs::String& message) { on_robot_description(message); }, srf_engine::QOS_LATCHED);
+  joint_states_subscription_ = subscribe<srf_engine::msgs::JointState>(
+      joint_states_topic_.value(), [this](const srf_engine::msgs::JointState& message) { on_joint_states(message); });
+  gripper_command_subscription_ = subscribe<srf_engine::msgs::JointState>(
+      gripper_command_topic_.value(), [this](const srf_engine::msgs::JointState& message) { on_gripper_command(message); }, srf_engine::QOS_COMMAND);
+  target_subscription_ = subscribe<srf_engine::msgs::String>(
+      target_topic_.value(), [this](const srf_engine::msgs::String& message) { on_target(message); }, srf_engine::QOS_COMMAND);
+  joint_target_subscription_ = subscribe<srf_engine::msgs::JointState>(
+      joint_target_topic_.value(), [this](const srf_engine::msgs::JointState& message) { on_joint_target(message); }, srf_engine::QOS_COMMAND);
   timer_ = create_timer(1.0 / frequency_.value(), [this] { tick(); });
   logger().info("ArmServo: target=%s joint_target=%s out=%s speed=%.2f accel=%.2f", target_topic_.value().c_str(),
                 joint_target_topic_.value().c_str(), command_topic_.value().c_str(), max_joint_speed_.value(),
@@ -56,13 +56,13 @@ ArmServo::~ArmServo() {
   shutdown();  // 타이머·구독 콜백이 멤버를 만지기 전에 멈춘다
 }
 
-void ArmServo::on_robot_description(const msgs::String& message) {
+void ArmServo::on_robot_description(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (message.data.empty() || message.data == robot_description_) return;
   robot_description_ = message.data;
   std::string error;
   try {
-    chain_ = manipulation::ArmChain::from_urdf(parse_urdf(robot_description_), base_link_.value(), tip_link_.value(),
+    chain_ = srf_manipulation::ArmChain::from_urdf(srf_engine::parse_urdf(robot_description_), base_link_.value(), tip_link_.value(),
                                                joint_names_.value(), error);
   } catch (const std::exception& exception) {
     chain_.reset();
@@ -76,7 +76,7 @@ void ArmServo::on_robot_description(const msgs::String& message) {
   chain_->upper = upper_;
 }
 
-void ArmServo::on_joint_states(const msgs::JointState& message) {
+void ArmServo::on_joint_states(const srf_engine::msgs::JointState& message) {
   std::array<double, 4> joints{};
   std::size_t found = 0;
   std::optional<double> gripper;
@@ -91,7 +91,7 @@ void ArmServo::on_joint_states(const msgs::JointState& message) {
   if (!gripper_ && gripper) gripper_ = gripper;  // 명령을 아직 못 봤으면 잰 값
 }
 
-void ArmServo::on_gripper_command(const msgs::JointState& message) {
+void ArmServo::on_gripper_command(const srf_engine::msgs::JointState& message) {
   // 잰 값이 아니라 명령값을 지킨다 — 물건을 쥔 그리퍼는 덜 닫힌 채로 재여서 잰 값을 내면 놓친다
   for (std::size_t i = 0; i < message.name.size() && i < message.position.size(); ++i) {
     if (message.name[i] != gripper_joint_.value()) continue;
@@ -117,14 +117,14 @@ void ArmServo::warn_throttled(const char* format, const std::string& text) {
   logger().warn(format, text.c_str());
 }
 
-void ArmServo::on_target(const msgs::String& message) {
-  const auto json = Json::parse(message.data);
+void ArmServo::on_target(const srf_engine::msgs::String& message) {
+  const auto json = srf_engine::Json::parse(message.data);
   if (!json || !json->is_object() || !json->contains("x") || !json->contains("y") || !json->contains("z")) {
     std::lock_guard<std::mutex> lock(mutex_);
     warn_throttled("ArmServo: target JSON 이 아니다 ({\"x\",\"y\",\"z\",\"pitch\"}): %s", message.data);
     return;
   }
-  const msgs::Vector3 point{(*json)["x"].as_double(), (*json)["y"].as_double(), (*json)["z"].as_double()};
+  const srf_engine::msgs::Vector3 point{(*json)["x"].as_double(), (*json)["y"].as_double(), (*json)["z"].as_double()};
   const double pitch = (*json)["pitch"].as_double();
   std::lock_guard<std::mutex> lock(mutex_);
   if (!measured_) return;  // joint_states 전에는 시작점을 모른다
@@ -143,7 +143,7 @@ void ArmServo::on_target(const msgs::String& message) {
   set_goal_locked(solution);
 }
 
-void ArmServo::on_joint_target(const msgs::JointState& message) {
+void ArmServo::on_joint_target(const srf_engine::msgs::JointState& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (!measured_) return;
   std::array<double, 4> goal = seed_locked();
@@ -184,7 +184,7 @@ void ArmServo::tick() {
     stopping_ = true;
   }
   bool moving = false;
-  msgs::JointState command;
+  srf_engine::msgs::JointState command;
   command.header.stamp = current;
   for (std::size_t i = 0; i < 4; ++i) {
     output_[i] = servo_step(output_[i], goal_[i], dt, max_joint_speed_.value(), accel);
@@ -199,8 +199,8 @@ void ArmServo::tick() {
     command.name.push_back(gripper_joint_.value());
     command.position.push_back(*gripper_);
   }
-  publish(command_topic_.value(), command, QOS_COMMAND);
+  publish(command_topic_.value(), command, srf_engine::QOS_COMMAND);
   if (stopping_ && !moving) active_ = stopping_ = false;  // 섰다 — 내기를 멈춰 mux 가 아래 (MoveIt) 로 넘긴다
 }
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

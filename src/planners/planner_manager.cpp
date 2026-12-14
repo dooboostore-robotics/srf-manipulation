@@ -1,6 +1,6 @@
-#include "srf/manipulation/planners/planner_manager.hpp"
+#include "srf_manipulation/planners/planner_manager.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 PlanningResult MoveItPlannerPlugin::run(const PlanningRequest& request, bool cartesian) const {
   PlanningResult result;
@@ -8,14 +8,14 @@ PlanningResult MoveItPlannerPlugin::run(const PlanningRequest& request, bool car
     result.error = "URDF 체인이 없다";
     return result;
   }
-  manipulation::PlanOptions options = options_;
+  srf_manipulation::PlanOptions options = options_;
   options.max_joint_speed = request.max_joint_speed;
   options.max_joint_accel = request.max_joint_accel;
   options.sample_time = request.sample_time;
   options.cartesian_speed = request.cartesian_speed;
   options.cartesian_accel = request.cartesian_accel;
   options.cartesian = cartesian;
-  auto trajectory = manipulation::plan_trajectory(*chain_, request.start, request.goal, options,
+  auto trajectory = srf_manipulation::plan_trajectory(*chain_, request.start, request.goal, options,
                                                   result.error);
   if (!trajectory) {
     return result;
@@ -25,4 +25,4 @@ PlanningResult MoveItPlannerPlugin::run(const PlanningRequest& request, bool car
   return result;
 }
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

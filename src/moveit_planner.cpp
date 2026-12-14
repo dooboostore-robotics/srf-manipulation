@@ -1,4 +1,4 @@
-#include "srf/manipulation/moveit_planner.hpp"
+#include "srf_manipulation/moveit_planner.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -6,19 +6,19 @@
 #include <cstdio>
 #include <utility>
 
-#include "srf/qos.hpp"
-#include "srf/tf/math.hpp"
-#include "srf/urdf.hpp"
-#include "srf/util/strings.hpp"
+#include "srf_engine/qos.hpp"
+#include "srf_engine/tf/math.hpp"
+#include "srf_engine/urdf.hpp"
+#include "srf_engine/util/strings.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
 std::string preset_key(const std::string& text) {
-  std::string mode = srf::strings::trim(text);
+  std::string mode = srf_engine::strings::trim(text);
   for (char& character : mode) {
     character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
   }
@@ -27,8 +27,8 @@ std::string preset_key(const std::string& text) {
 
 }  // namespace
 
-MoveItPlanner::MoveItPlanner(Context& context, std::string name,
-                             std::map<std::string, ParamValue> parameters,
+MoveItPlanner::MoveItPlanner(srf_engine::Context& context, std::string name,
+                             std::map<std::string, srf_engine::ParamValue> parameters,
                              KinematicsRegistry kinematics, PlannerRegistry planners)
     : Node(context, std::move(name), std::move(parameters)),
       base_link_(declare_parameter<std::string>("base_link", "base_link")),
@@ -73,9 +73,9 @@ MoveItPlanner::MoveItPlanner(Context& context, std::string name,
   robot_description_subscription_ = subscribe<msgs::String>(
       "robot_description",
       [this](const msgs::String& message) { on_robot_description(message); }, QOS_LATCHED);
-  action_ = std::make_unique<ActionServer<manipulation::PlanGoal, manipulation::PlanFeedback,
-                                          manipulation::PlanResult>>(
-      context, manipulation::PLAN_ACTION,
+  action_ = std::make_unique<ActionServer<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback,
+                                          srf_manipulation::PlanResult>>(
+      context, srf_manipulation::PLAN_ACTION,
       [this](PlanHandle& handle) { return plan(handle.goal(), &handle); });
   {
     std::string list;
@@ -114,7 +114,7 @@ bool MoveItPlanner::rebuild_chain(std::string& error) {
   chain_ready_ = false;
   try {
     const UrdfRobot robot = parse_urdf(robot_description_);
-    auto chain = manipulation::ArmChain::from_urdf(robot, base_link_.value(), tip_link_.value(),
+    auto chain = srf_manipulation::ArmChain::from_urdf(robot, base_link_.value(), tip_link_.value(),
                                                    joint_names_.value(), error);
     if (!chain) {
       return false;
@@ -172,18 +172,18 @@ bool MoveItPlanner::solve_ik_locked(const msgs::Vector3& target, double pitch,
   return true;
 }
 
-bool MoveItPlanner::goal_from_request_locked(const manipulation::PlanGoal& goal,
+bool MoveItPlanner::goal_from_request_locked(const srf_manipulation::PlanGoal& goal,
                                              std::array<double, 4>& joints,
                                              std::string& error) const {
   const auto& request = goal.request;
-  if (!srf::strings::trim(request.preset).empty()) {
+  if (!srf_engine::strings::trim(request.preset).empty()) {
     if (const auto it = poses_.find(preset_key(request.preset)); it != poses_.end()) {
       joints = it->second;
       return true;
     }
     std::string have;
     for (const auto& [name, q] : poses_) have += (have.empty() ? "" : ", ") + name;
-    error = "자세 없음: " + srf::strings::trim(request.preset) + " (있는 것: " + (have.empty() ? "없음" : have) + ")";
+    error = "자세 없음: " + srf_engine::strings::trim(request.preset) + " (있는 것: " + (have.empty() ? "없음" : have) + ")";
     return false;
   }
   if (request.joint_goal.size() == 4) {
@@ -244,7 +244,7 @@ bool MoveItPlanner::goal_from_request_locked(const manipulation::PlanGoal& goal,
   return false;
 }
 
-bool MoveItPlanner::nearest_pitch_hint_locked(const manipulation::PlanGoal& goal,
+bool MoveItPlanner::nearest_pitch_hint_locked(const srf_manipulation::PlanGoal& goal,
                                               double requested_pitch,
                                               std::string& hint) const {
   const auto& position = goal.request.target_pose.pose.position;
@@ -298,24 +298,24 @@ bool MoveItPlanner::nearest_pitch_hint_locked(const manipulation::PlanGoal& goal
 }
 
 
-manipulation::PlanResult MoveItPlanner::plan(const manipulation::PlanGoal& goal,
+srf_manipulation::PlanResult MoveItPlanner::plan(const srf_manipulation::PlanGoal& goal,
                                              PlanHandle* handle) {
   (void)handle;
-  manipulation::PlanResult result;
+  srf_manipulation::PlanResult result;
   std::lock_guard<std::mutex> lock(mutex_);
   if (!chain_ready_) {
-    result.error_code = manipulation::PlanResult::UNKNOWN;
+    result.error_code = srf_manipulation::PlanResult::UNKNOWN;
     result.error_msg = "URDF 체인 대기 중";
     return result;
   }
   if (!goal.has_start) {
-    result.error_code = manipulation::PlanResult::INVALID_GOAL;
+    result.error_code = srf_manipulation::PlanResult::INVALID_GOAL;
     result.error_msg = "시작 관절값이 없다";
     return result;
   }
   std::array<double, 4> joints{};
   if (!goal_from_request_locked(goal, joints, result.error_msg)) {
-    result.error_code = manipulation::PlanResult::INVALID_GOAL;
+    result.error_code = srf_manipulation::PlanResult::INVALID_GOAL;
     return result;
   }
   result.goal_joints = joints;
@@ -323,7 +323,7 @@ manipulation::PlanResult MoveItPlanner::plan(const manipulation::PlanGoal& goal,
     return result;
   }
   if (!planner_) {
-    result.error_code = manipulation::PlanResult::UNKNOWN;
+    result.error_code = srf_manipulation::PlanResult::UNKNOWN;
     result.error_msg = "planner 플러그인이 없다";
     return result;
   }
@@ -332,7 +332,7 @@ manipulation::PlanResult MoveItPlanner::plan(const manipulation::PlanGoal& goal,
   if (!goal.request.planner_id.empty() && goal.request.planner_id != planner_plugin_.value()) {
     selected_owned = planner_registry_.create(goal.request.planner_id);
     if (!selected_owned) {
-      result.error_code = manipulation::PlanResult::INVALID_GOAL;
+      result.error_code = srf_manipulation::PlanResult::INVALID_GOAL;
       result.error_msg = "planner를 찾을 수 없다: " + goal.request.planner_id;
       return result;
     }
@@ -352,7 +352,7 @@ manipulation::PlanResult MoveItPlanner::plan(const manipulation::PlanGoal& goal,
   request.cartesian_accel = cartesian_accel_.value() * speed;
   auto planned = selected->plan(request);
   if (!planned.success) {
-    result.error_code = manipulation::PlanResult::PLANNING_FAILED;
+    result.error_code = srf_manipulation::PlanResult::PLANNING_FAILED;
     result.error_msg = planned.error;
     return result;
   }
@@ -373,10 +373,10 @@ manipulation::PlanResult MoveItPlanner::plan(const manipulation::PlanGoal& goal,
     result.trajectory.points.push_back(std::move(target));
   }
   if (result.trajectory.points.empty()) {
-    result.error_code = manipulation::PlanResult::PLANNING_FAILED;
+    result.error_code = srf_manipulation::PlanResult::PLANNING_FAILED;
     result.error_msg = "빈 궤적";
   }
   return result;
 }
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

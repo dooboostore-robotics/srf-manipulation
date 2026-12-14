@@ -11,33 +11,33 @@
 #include <string>
 #include <vector>
 
-#include "srf/action.hpp"
-#include "srf/manipulation/arm_chain.hpp"
-#include "srf/msgs/control_msgs.hpp"
-#include "srf/manipulation/msgs.hpp"
-#include "srf/node.hpp"
-#include "srf/time/timer.hpp"
+#include "srf_engine/action.hpp"
+#include "srf_manipulation/arm_chain.hpp"
+#include "srf_engine/msgs/control_msgs.hpp"
+#include "srf_manipulation/msgs.hpp"
+#include "srf_engine/node.hpp"
+#include "srf_engine/time/timer.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 // MoveIt move_group의 축소판 (오케스트레이터).
 //   move_action(nav2식 action) + Viz용 moveit_* 토픽/서비스를 제공한다.
 //   planning은 MoveItPlanner, controller 실행은 MoveItExecutor 노드가 맡는다.
 //   여기서는 IK/플래너/컨트롤러를 직접 건드리지 않는다.
-class MoveGroup final : public Node {
+class MoveGroup final : public srf_engine::Node {
  public:
-  using MoveHandle = ServerGoalHandle<manipulation::MoveGroupGoal, manipulation::MoveGroupFeedback>;
-  using PlanClient = ActionClient<manipulation::PlanGoal, manipulation::PlanFeedback,
-                                  manipulation::PlanResult>;
-  using PlanHandle = ClientGoalHandle<manipulation::PlanGoal, manipulation::PlanFeedback,
-                                      manipulation::PlanResult>;
-  using ExecuteClient = ActionClient<manipulation::ExecuteGoal, manipulation::ExecuteFeedback,
-                                     manipulation::ExecuteResult>;
-  using ExecuteHandle = ClientGoalHandle<manipulation::ExecuteGoal, manipulation::ExecuteFeedback,
-                                         manipulation::ExecuteResult>;
+  using MoveHandle = srf_engine::ServerGoalHandle<srf_manipulation::MoveGroupGoal, srf_manipulation::MoveGroupFeedback>;
+  using PlanClient = srf_engine::ActionClient<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback,
+                                  srf_manipulation::PlanResult>;
+  using PlanHandle = srf_engine::ClientGoalHandle<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback,
+                                      srf_manipulation::PlanResult>;
+  using ExecuteClient = srf_engine::ActionClient<srf_manipulation::ExecuteGoal, srf_manipulation::ExecuteFeedback,
+                                     srf_manipulation::ExecuteResult>;
+  using ExecuteHandle = srf_engine::ClientGoalHandle<srf_manipulation::ExecuteGoal, srf_manipulation::ExecuteFeedback,
+                                         srf_manipulation::ExecuteResult>;
 
-  explicit MoveGroup(Context& context, std::string name = "move_group",
-                     std::map<std::string, ParamValue> parameters = {});
+  explicit MoveGroup(srf_engine::Context& context, std::string name = "move_group",
+                     std::map<std::string, srf_engine::ParamValue> parameters = {});
   ~MoveGroup() override;
 
   MoveGroup(const MoveGroup&) = delete;
@@ -54,15 +54,15 @@ class MoveGroup final : public Node {
     bool preview = false;
   };
 
-  void on_robot_description(const msgs::String& message);
-  void on_joint_states(const msgs::JointState& message);
-  void on_arm_status(const msgs::String& message);
-  void on_target(const msgs::String& message);
-  void on_preset(const msgs::String& message);
-  void on_plan(const msgs::Empty& message);
-  void on_execute(const msgs::Empty& message);
-  void on_cancel(const msgs::Empty& message);
-  bool on_scrub(const msgs::String& message);
+  void on_robot_description(const srf_engine::msgs::String& message);
+  void on_joint_states(const srf_engine::msgs::JointState& message);
+  void on_arm_status(const srf_engine::msgs::String& message);
+  void on_target(const srf_engine::msgs::String& message);
+  void on_preset(const srf_engine::msgs::String& message);
+  void on_plan(const srf_engine::msgs::Empty& message);
+  void on_execute(const srf_engine::msgs::Empty& message);
+  void on_cancel(const srf_engine::msgs::Empty& message);
+  bool on_scrub(const srf_engine::msgs::String& message);
   void tick();
   void heartbeat();
 
@@ -73,31 +73,31 @@ class MoveGroup final : public Node {
   [[nodiscard]] std::array<int, 5> arm_errors_locked() const;
 
   // planning 노드에 보낼 goal을 현재 상태에서 만든다 (mutex 보유 상태에서 호출).
-  void sync_request_locked(const manipulation::MoveGroupGoal& request);
-  [[nodiscard]] bool build_plan_goal_locked(const manipulation::MoveGroupGoal& request,
-                                            bool preview, manipulation::PlanGoal& goal,
+  void sync_request_locked(const srf_manipulation::MoveGroupGoal& request);
+  [[nodiscard]] bool build_plan_goal_locked(const srf_manipulation::MoveGroupGoal& request,
+                                            bool preview, srf_manipulation::PlanGoal& goal,
                                             std::string& error) const;
   // planning action 호출. mutex를 잡지 않는다.
-  [[nodiscard]] manipulation::PlanResult plan_request(const manipulation::MoveGroupGoal& request,
+  [[nodiscard]] srf_manipulation::PlanResult plan_request(const srf_manipulation::MoveGroupGoal& request,
                                                       bool preview);
   // 현재 target_/joint_goal_ 기준으로 계획하고 preview/상태를 갱신한다.
   [[nodiscard]] bool plan_current(bool preview, std::string& error);
-  void apply_plan_locked(const manipulation::PlanResult& plan);
+  void apply_plan_locked(const srf_manipulation::PlanResult& plan);
 
   // 실행 action 호출. 성공하면 execute_handle_/executing_를 세팅한다.
   [[nodiscard]] bool send_execute(const msgs::control::JointTrajectory& trajectory,
                                   const std::string& controller, bool action_owned,
                                   std::string& error);
-  void on_execute_feedback(const manipulation::ExecuteFeedback& feedback);
-  void finish_execution_locked(const manipulation::ExecuteResult& result);
+  void on_execute_feedback(const srf_manipulation::ExecuteFeedback& feedback);
+  void finish_execution_locked(const srf_manipulation::ExecuteResult& result);
   void publish_status_locked(const std::string& text);
   void publish_state_locked();
   void publish_preview_locked(int index, bool include_planned_path = true);
   void publish_target_pose_locked();
   void publish_path_locked(const std::string& topic,
                            const std::vector<std::pair<std::string, msgs::Transform>>& links);
-  [[nodiscard]] manipulation::MoveGroupResult execute_move(
-      const manipulation::MoveGroupGoal& request, MoveHandle* handle);
+  [[nodiscard]] srf_manipulation::MoveGroupResult execute_move(
+      const srf_manipulation::MoveGroupGoal& request, MoveHandle* handle);
 
   Parameter<std::string> base_link_;
   Parameter<std::string> tip_link_;
@@ -115,7 +115,7 @@ class MoveGroup final : public Node {
 
   mutable std::mutex mutex_;
   std::string robot_description_;
-  manipulation::ArmChain chain_;
+  srf_manipulation::ArmChain chain_;
   bool chain_ready_ = false;
   std::optional<std::array<double, 4>> current_;
   double gripper_ = 0.0;  // joint_states 로 잰 그리퍼 (쥔 물체가 있으면 그 폭)
@@ -131,7 +131,7 @@ class MoveGroup final : public Node {
   std::optional<std::array<double, 4>> joint_goal_;
   std::string preset_;
   std::optional<std::array<double, 4>> goal_;
-  std::optional<manipulation::Trajectory> trajectory_;
+  std::optional<srf_manipulation::Trajectory> trajectory_;
   std::optional<msgs::control::JointTrajectory> plan_message_;
   std::vector<msgs::Vector3> preview_path_;
   std::array<int, 5> arm_errors_{{0, 0, 0, 0, 0}};
@@ -154,11 +154,11 @@ class MoveGroup final : public Node {
   Subscription<msgs::String> robot_description_subscription_;
   Subscription<msgs::JointState> joint_states_subscription_;
   Subscription<msgs::String> arm_status_subscription_;
-  std::unique_ptr<ActionServer<manipulation::MoveGroupGoal, manipulation::MoveGroupFeedback,
-                               manipulation::MoveGroupResult>>
+  std::unique_ptr<ActionServer<srf_manipulation::MoveGroupGoal, srf_manipulation::MoveGroupFeedback,
+                               srf_manipulation::MoveGroupResult>>
       action_;
   Timer tick_timer_;
   Timer status_timer_;
 };
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

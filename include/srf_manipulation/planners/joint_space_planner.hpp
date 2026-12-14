@@ -1,8 +1,8 @@
 #pragma once
 
-#include "srf/manipulation/planners/planner_manager.hpp"
+#include "srf_manipulation/planners/planner_manager.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 // 관절 공간에서 시작/목표를 보간한다.
 class JointSpacePlanner final : public MoveItPlannerPlugin {
@@ -11,4 +11,4 @@ class JointSpacePlanner final : public MoveItPlannerPlugin {
   [[nodiscard]] std::string type() const override { return "srf_moveit/JointSpacePlanner"; }
 };
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

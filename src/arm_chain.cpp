@@ -1,4 +1,4 @@
-#include "srf/manipulation/arm_chain.hpp"
+#include "srf_manipulation/arm_chain.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -7,17 +7,17 @@
 #include <map>
 #include <set>
 
-#include "srf/tf/math.hpp"
+#include "srf_engine/tf/math.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kPitchWeight = 0.20;  // 1 rad 자세오차를 0.20 m 위치오차와 같은 무게로 본다.
 
-msgs::Transform make_transform(const std::array<double, 3>& xyz, const std::array<double, 3>& rpy) {
-  return {{xyz[0], xyz[1], xyz[2]}, tfmath::from_rpy(rpy[0], rpy[1], rpy[2])};
+srf_engine::msgs::Transform make_transform(const std::array<double, 3>& xyz, const std::array<double, 3>& rpy) {
+  return {{xyz[0], xyz[1], xyz[2]}, srf_engine::tfmath::from_rpy(rpy[0], rpy[1], rpy[2])};
 }
 
 double clamp_joint(double value, double lower, double upper) {
@@ -73,12 +73,12 @@ bool solve4(std::array<std::array<double, 4>, 4> a, std::array<double, 4> b, std
 }
 
 struct IkEvaluation {
-  msgs::Vector3 position{};
+  srf_engine::msgs::Vector3 position{};
   double pitch = 0.0;
   double yaw = 0.0;
 };
 
-double weighted_cost(const IkEvaluation& current, const msgs::Vector3& target, double desired_pitch) {
+double weighted_cost(const IkEvaluation& current, const srf_engine::msgs::Vector3& target, double desired_pitch) {
   const double dx = target.x - current.position.x;
   const double dy = target.y - current.position.y;
   const double dz = target.z - current.position.z;
@@ -228,7 +228,7 @@ bool plan_joint(const ArmChain& chain, const std::array<double, 4>& start, const
 }
 
 bool plan_cartesian(const ArmChain& chain, const std::array<double, 4>& start, const std::array<double, 4>& goal,
-                    const msgs::Vector3& start_tcp, const msgs::Vector3& goal_tcp, double start_pitch,
+                    const srf_engine::msgs::Vector3& start_tcp, const srf_engine::msgs::Vector3& goal_tcp, double start_pitch,
                     double goal_pitch, const PlanOptions& options, Trajectory& trajectory, std::string& error) {
   const double dx = goal_tcp.x - start_tcp.x;
   const double dy = goal_tcp.y - start_tcp.y;
@@ -263,7 +263,7 @@ bool plan_cartesian(const ArmChain& chain, const std::array<double, 4>& start, c
     for (int step = 0; step <= steps; ++step) {
       const double time = duration * static_cast<double>(step) / static_cast<double>(steps);
       const double ratio = trapezoid_progress(time, duration, effective_distance, speed, accel);
-      msgs::Vector3 target{start_tcp.x + ratio * dx, start_tcp.y + ratio * dy, start_tcp.z + ratio * dz};
+      srf_engine::msgs::Vector3 target{start_tcp.x + ratio * dx, start_tcp.y + ratio * dy, start_tcp.z + ratio * dz};
       const double pitch = start_pitch + ratio * (goal_pitch - start_pitch);
       std::array<double, 4> solution{};
       std::string ik_error;
@@ -308,7 +308,7 @@ bool plan_cartesian(const ArmChain& chain, const std::array<double, 4>& start, c
 
 }  // namespace
 
-std::optional<ArmChain> ArmChain::from_urdf(const UrdfRobot& robot, const std::string& base_link,
+std::optional<ArmChain> ArmChain::from_urdf(const srf_engine::UrdfRobot& robot, const std::string& base_link,
                                             const std::string& tip_link,
                                             const std::vector<std::string>& joint_names,
                                             std::string& error) {
@@ -324,11 +324,11 @@ std::optional<ArmChain> ArmChain::from_urdf(const UrdfRobot& robot, const std::s
     error = "tip_link를 URDF에서 찾을 수 없다: " + tip_link;
     return std::nullopt;
   }
-  std::map<std::string, const UrdfJoint*> parent_joint;
+  std::map<std::string, const srf_engine::UrdfJoint*> parent_joint;
   for (const auto& joint : robot.joints) {
     parent_joint[joint.child] = &joint;
   }
-  std::vector<const UrdfJoint*> reversed;
+  std::vector<const srf_engine::UrdfJoint*> reversed;
   std::set<std::string> visited;
   std::string current = tip_link;
   while (current != base_link) {
@@ -357,8 +357,8 @@ std::optional<ArmChain> ArmChain::from_urdf(const UrdfRobot& robot, const std::s
   std::array<bool, 4> seen{{false, false, false, false}};
   std::array<bool, 4> limit_seen{{false, false, false, false}};
   bool before_first_movable = true;
-  msgs::Transform running{};
-  for (const UrdfJoint* joint : reversed) {
+  srf_engine::msgs::Transform running{};
+  for (const srf_engine::UrdfJoint* joint : reversed) {
     ArmChainSegment segment;
     segment.joint = joint->name;
     segment.child_link = joint->child;
@@ -396,7 +396,7 @@ std::optional<ArmChain> ArmChain::from_urdf(const UrdfRobot& robot, const std::s
         before_first_movable = false;
       }
     } else {
-      running = tfmath::compose(running, segment.origin);
+      running = srf_engine::tfmath::compose(running, segment.origin);
     }
     chain.segments.push_back(std::move(segment));
   }
@@ -413,40 +413,40 @@ std::optional<ArmChain> ArmChain::from_urdf(const UrdfRobot& robot, const std::s
   return chain;
 }
 
-msgs::Transform ArmChain::fk(const std::array<double, 4>& q) const {
-  msgs::Transform transform{};
+srf_engine::msgs::Transform ArmChain::fk(const std::array<double, 4>& q) const {
+  srf_engine::msgs::Transform transform{};
   for (const auto& segment : segments) {
-    transform = tfmath::compose(transform, segment.origin);
+    transform = srf_engine::tfmath::compose(transform, segment.origin);
     if (segment.movable) {
       const double value = q[static_cast<std::size_t>(segment.joint_index)];
       if (segment.prismatic) {
-        transform = tfmath::compose(
-            transform, msgs::Transform{{segment.axis.x * value, segment.axis.y * value, segment.axis.z * value},
+        transform = srf_engine::tfmath::compose(
+            transform, srf_engine::msgs::Transform{{segment.axis.x * value, segment.axis.y * value, segment.axis.z * value},
                                        {}});
       } else {
-        transform = tfmath::compose(
-            transform, msgs::Transform{{}, tfmath::from_axis_angle(segment.axis, value)});
+        transform = srf_engine::tfmath::compose(
+            transform, srf_engine::msgs::Transform{{}, srf_engine::tfmath::from_axis_angle(segment.axis, value)});
       }
     }
   }
   return transform;
 }
 
-std::vector<std::pair<std::string, msgs::Transform>> ArmChain::link_transforms(
+std::vector<std::pair<std::string, srf_engine::msgs::Transform>> ArmChain::link_transforms(
     const std::array<double, 4>& q) const {
-  std::vector<std::pair<std::string, msgs::Transform>> out;
-  msgs::Transform transform{};
+  std::vector<std::pair<std::string, srf_engine::msgs::Transform>> out;
+  srf_engine::msgs::Transform transform{};
   for (const auto& segment : segments) {
-    transform = tfmath::compose(transform, segment.origin);
+    transform = srf_engine::tfmath::compose(transform, segment.origin);
     if (segment.movable) {
       const double value = q[static_cast<std::size_t>(segment.joint_index)];
       if (segment.prismatic) {
-        transform = tfmath::compose(
-            transform, msgs::Transform{{segment.axis.x * value, segment.axis.y * value, segment.axis.z * value},
+        transform = srf_engine::tfmath::compose(
+            transform, srf_engine::msgs::Transform{{segment.axis.x * value, segment.axis.y * value, segment.axis.z * value},
                                        {}});
       } else {
-        transform = tfmath::compose(
-            transform, msgs::Transform{{}, tfmath::from_axis_angle(segment.axis, value)});
+        transform = srf_engine::tfmath::compose(
+            transform, srf_engine::msgs::Transform{{}, srf_engine::tfmath::from_axis_angle(segment.axis, value)});
       }
     }
     out.emplace_back(segment.child_link, transform);
@@ -454,27 +454,27 @@ std::vector<std::pair<std::string, msgs::Transform>> ArmChain::link_transforms(
   return out;
 }
 
-msgs::Vector3 ArmChain::tcp(const std::array<double, 4>& q) const { return fk(q).translation; }
+srf_engine::msgs::Vector3 ArmChain::tcp(const std::array<double, 4>& q) const { return fk(q).translation; }
 
 double ArmChain::pitch_down(const std::array<double, 4>& q) const {
-  const msgs::Vector3 axis = tfmath::rotate(fk(q).rotation, {1.0, 0.0, 0.0});
+  const srf_engine::msgs::Vector3 axis = srf_engine::tfmath::rotate(fk(q).rotation, {1.0, 0.0, 0.0});
   return -std::asin(std::clamp(axis.z, -1.0, 1.0));
 }
 
 double ArmChain::tool_yaw(const std::array<double, 4>& q) const {
-  const msgs::Vector3 axis = tfmath::rotate(fk(q).rotation, {1.0, 0.0, 0.0});
+  const srf_engine::msgs::Vector3 axis = srf_engine::tfmath::rotate(fk(q).rotation, {1.0, 0.0, 0.0});
   return std::atan2(axis.y, axis.x);
 }
 
 namespace {
 
-bool identity_rotation(const msgs::Quaternion& q) {
+bool identity_rotation(const srf_engine::msgs::Quaternion& q) {
   return std::abs(q.x) < 1e-9 && std::abs(q.y) < 1e-9 && std::abs(q.z) < 1e-9 &&
          std::abs(q.w - 1.0) < 1e-9;
 }
 
 // z축 회전뿐인 쿼터니언이면 그 yaw (아니면 nullopt). joint1 원점이 돌아 있는 URDF (q1=0 이 뒤를 보게 한 팔) 용.
-std::optional<double> yaw_only(const msgs::Quaternion& q) {
+std::optional<double> yaw_only(const srf_engine::msgs::Quaternion& q) {
   if (std::abs(q.x) > 1e-9 || std::abs(q.y) > 1e-9) {
     return std::nullopt;
   }
@@ -488,7 +488,7 @@ double wrap_angle(double a) { return std::atan2(std::sin(a), std::cos(a)); }
 //   q1: base z축 yaw, q2/q3/q4: y축 pitch. pitch_down = q2+q3+q4.
 //   q2는 (x,z) 오프셋이 있는 링크, q3/q4는 x축 방향 링크.
 // 반환: 1=해 찾음, 0=적용됐지만 해 없음, -1=이 체인에 해당 없음.
-int analytic_ik(const ArmChain& chain, const msgs::Vector3& target, double desired_pitch,
+int analytic_ik(const ArmChain& chain, const srf_engine::msgs::Vector3& target, double desired_pitch,
                 const std::array<double, 4>& seed, bool fast, std::array<double, 4>& solution,
                 std::string& error) {
   (void)fast;  // 후보가 2개뿐이라 항상 둘 다 비교한다.
@@ -517,12 +517,12 @@ int analytic_ik(const ArmChain& chain, const msgs::Vector3& target, double desir
   if (chain.segments[5].movable) {
     return -1;
   }
-  const msgs::Vector3& a1 = chain.segments[1].axis;
+  const srf_engine::msgs::Vector3& a1 = chain.segments[1].axis;
   if (std::abs(a1.x) > 1e-9 || std::abs(a1.y) > 1e-9 || a1.z < 0.0) {
     return -1;
   }
   for (std::size_t i = 2; i <= 4; ++i) {
-    const msgs::Vector3& axis = chain.segments[i].axis;
+    const srf_engine::msgs::Vector3& axis = chain.segments[i].axis;
     if (std::abs(axis.x) > 1e-9 || std::abs(axis.z) > 1e-9 || axis.y < 0.0) {
       return -1;
     }
@@ -670,7 +670,7 @@ int analytic_ik(const ArmChain& chain, const msgs::Vector3& target, double desir
   }
   const auto verify = [&](const std::array<double, 4>& candidate, double position_tolerance,
                           double pitch_tolerance) {
-    const msgs::Transform tip = chain.fk(candidate);
+    const srf_engine::msgs::Transform tip = chain.fk(candidate);
     const double px = tip.translation.x - target.x;
     const double py = tip.translation.y - target.y;
     const double pz = tip.translation.z - target.z;
@@ -719,7 +719,7 @@ int analytic_ik(const ArmChain& chain, const msgs::Vector3& target, double desir
 
 }  // namespace
 
-bool ArmChain::ik(const msgs::Vector3& target, double desired_pitch, const std::array<double, 4>& seed,
+bool ArmChain::ik(const srf_engine::msgs::Vector3& target, double desired_pitch, const std::array<double, 4>& seed,
                   std::array<double, 4>& solution, std::string& error, bool fast) const {
   if (!valid()) {
     error = "URDF 체인이 준비되지 않았다";
@@ -748,16 +748,16 @@ bool ArmChain::ik(const msgs::Vector3& target, double desired_pitch, const std::
   }
 
   // q1 초기 추정: link1 평면에서 목표 방향.
-  const msgs::Vector3 in_proximal = tfmath::apply(tfmath::inverse(base_to_proximal), target);
+  const srf_engine::msgs::Vector3 in_proximal = srf_engine::tfmath::apply(srf_engine::tfmath::inverse(base_to_proximal), target);
   const double q1_guess = wrap_angle(
       std::atan2(in_proximal.y, in_proximal.x - proximal_joint_origin.translation.x) -
       yaw_only(proximal_joint_origin.rotation).value_or(0.0));
 
   const auto evaluate = [this](const std::array<double, 4>& q) {
-    const msgs::Transform tip = fk(q);
+    const srf_engine::msgs::Transform tip = fk(q);
     IkEvaluation result;
     result.position = tip.translation;
-    const msgs::Vector3 axis = tfmath::rotate(tip.rotation, {1.0, 0.0, 0.0});
+    const srf_engine::msgs::Vector3 axis = srf_engine::tfmath::rotate(tip.rotation, {1.0, 0.0, 0.0});
     result.pitch = -std::asin(std::clamp(axis.z, -1.0, 1.0));
     result.yaw = std::atan2(axis.y, axis.x);
     return result;
@@ -928,8 +928,8 @@ std::optional<Trajectory> plan_trajectory(const ArmChain& chain, const std::arra
     }
     return trajectory;
   }
-  const msgs::Vector3 start_tcp = chain.tcp(start);
-  const msgs::Vector3 goal_tcp = chain.tcp(goal);
+  const srf_engine::msgs::Vector3 start_tcp = chain.tcp(start);
+  const srf_engine::msgs::Vector3 goal_tcp = chain.tcp(goal);
   const double start_pitch = chain.pitch_down(start);
   const double goal_pitch = chain.pitch_down(goal);
   std::string cartesian_error;
@@ -946,4 +946,4 @@ std::optional<Trajectory> plan_trajectory(const ArmChain& chain, const std::arra
   return trajectory;
 }
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

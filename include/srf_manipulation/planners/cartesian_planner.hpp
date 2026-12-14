@@ -1,8 +1,8 @@
 #pragma once
 
-#include "srf/manipulation/planners/planner_manager.hpp"
+#include "srf_manipulation/planners/planner_manager.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 // TCP 직선(Cartesian) 궤적을 계획한다. 실패하면 joint-space로 자동 대체한다.
 class CartesianPlanner final : public MoveItPlannerPlugin {
@@ -11,4 +11,4 @@ class CartesianPlanner final : public MoveItPlannerPlugin {
   [[nodiscard]] std::string type() const override { return "srf_moveit/CartesianPlanner"; }
 };
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

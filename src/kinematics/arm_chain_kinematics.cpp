@@ -1,6 +1,6 @@
-#include "srf/manipulation/kinematics/arm_chain_kinematics.hpp"
+#include "srf_manipulation/kinematics/arm_chain_kinematics.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 KinematicsResult ArmChainKinematics::search_position_ik(const KinematicsQuery& query) const {
   KinematicsResult result;
@@ -13,8 +13,8 @@ KinematicsResult ArmChainKinematics::search_position_ik(const KinematicsQuery& q
   return result;
 }
 
-msgs::Vector3 ArmChainKinematics::get_position_fk(const std::array<double, 4>& joints) const {
-  return chain_ == nullptr ? msgs::Vector3{} : chain_->tcp(joints);
+srf_engine::msgs::Vector3 ArmChainKinematics::get_position_fk(const std::array<double, 4>& joints) const {
+  return chain_ == nullptr ? srf_engine::msgs::Vector3{} : chain_->tcp(joints);
 }
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

@@ -1,9 +1,9 @@
 #include <memory>
 
-#include "srf/manipulation/controllers/controller_manager.hpp"
-#include "srf/manipulation/controllers/simple_controller_manager.hpp"
+#include "srf_manipulation/controllers/controller_manager.hpp"
+#include "srf_manipulation/controllers/simple_controller_manager.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 ControllerManagerRegistry builtin_controller_managers() {
   ControllerManagerRegistry registry;
@@ -12,4 +12,4 @@ ControllerManagerRegistry builtin_controller_managers() {
   return registry;
 }
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

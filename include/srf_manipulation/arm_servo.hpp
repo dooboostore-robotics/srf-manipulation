@@ -9,14 +9,14 @@
 #include <string>
 #include <vector>
 
-#include "srf/manipulation/arm_chain.hpp"
-#include "srf/msgs.hpp"
-#include "srf/node.hpp"
-#include "srf/parameter.hpp"
-#include "srf/time/timer.hpp"
-#include "srf/topic.hpp"
+#include "srf_manipulation/arm_chain.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/node.hpp"
+#include "srf_engine/parameter.hpp"
+#include "srf_engine/time/timer.hpp"
+#include "srf_engine/topic.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 // 관절 하나의 위치·속도 (ArmServo 의 한 축).
 struct ServoAxis {
@@ -43,40 +43,40 @@ inline ServoAxis servo_step(ServoAxis axis, double target, double dt, double max
 //   arm_servo/joint_target (JointState — 이름 또는 순서로 joint1~4) → 그대로
 //   → 관절마다 속도·가속 한계로 → command_topic (joint_state_mux 입력). 그리퍼는 마지막 명령값을 그대로 낸다.
 //   입력이 input_timeout 동안 없으면 감속해 서고 내기를 멈춘다 (mux 가 MoveIt 으로 돌아간다).
-class ArmServo final : public Node {
+class ArmServo final : public srf_engine::Node {
  public:
   ~ArmServo() override;
-  explicit ArmServo(Context& context, std::string name = "arm_servo", std::map<std::string, ParamValue> parameters = {});
+  explicit ArmServo(srf_engine::Context& context, std::string name = "arm_servo", std::map<std::string, srf_engine::ParamValue> parameters = {});
 
  private:
-  void on_robot_description(const msgs::String& message);
-  void on_joint_states(const msgs::JointState& message);
-  void on_gripper_command(const msgs::JointState& message);
-  void on_target(const msgs::String& message);
-  void on_joint_target(const msgs::JointState& message);
+  void on_robot_description(const srf_engine::msgs::String& message);
+  void on_joint_states(const srf_engine::msgs::JointState& message);
+  void on_gripper_command(const srf_engine::msgs::JointState& message);
+  void on_target(const srf_engine::msgs::String& message);
+  void on_joint_target(const srf_engine::msgs::JointState& message);
   void set_goal_locked(const std::array<double, 4>& goal);
   [[nodiscard]] std::array<double, 4> seed_locked() const;
   void warn_throttled(const char* format, const std::string& text);
   void tick();
 
-  Parameter<std::string> base_link_;
-  Parameter<std::string> tip_link_;
-  Parameter<std::vector<std::string>> joint_names_;
-  Parameter<std::string> gripper_joint_;
-  Parameter<std::vector<double>> lower_limits_;
-  Parameter<std::vector<double>> upper_limits_;
-  Parameter<double> max_joint_speed_;
-  Parameter<double> max_joint_accel_;
-  Parameter<double> frequency_;
-  Parameter<double> input_timeout_;
-  Parameter<std::string> target_topic_;
-  Parameter<std::string> joint_target_topic_;
-  Parameter<std::string> joint_states_topic_;
-  Parameter<std::string> gripper_command_topic_;
-  Parameter<std::string> command_topic_;
+  srf_engine::Parameter<std::string> base_link_;
+  srf_engine::Parameter<std::string> tip_link_;
+  srf_engine::Parameter<std::vector<std::string>> joint_names_;
+  srf_engine::Parameter<std::string> gripper_joint_;
+  srf_engine::Parameter<std::vector<double>> lower_limits_;
+  srf_engine::Parameter<std::vector<double>> upper_limits_;
+  srf_engine::Parameter<double> max_joint_speed_;
+  srf_engine::Parameter<double> max_joint_accel_;
+  srf_engine::Parameter<double> frequency_;
+  srf_engine::Parameter<double> input_timeout_;
+  srf_engine::Parameter<std::string> target_topic_;
+  srf_engine::Parameter<std::string> joint_target_topic_;
+  srf_engine::Parameter<std::string> joint_states_topic_;
+  srf_engine::Parameter<std::string> gripper_command_topic_;
+  srf_engine::Parameter<std::string> command_topic_;
 
   std::mutex mutex_;
-  std::optional<manipulation::ArmChain> chain_;
+  std::optional<srf_manipulation::ArmChain> chain_;
   std::string robot_description_;
   std::array<double, 4> lower_{};
   std::array<double, 4> upper_{};
@@ -89,12 +89,12 @@ class ArmServo final : public Node {
   double last_input_ = -1e18;
   double last_tick_ = -1.0;
   double last_warn_ = -1e18;
-  Subscription<msgs::String> robot_description_subscription_;
-  Subscription<msgs::JointState> joint_states_subscription_;
-  Subscription<msgs::JointState> gripper_command_subscription_;
-  Subscription<msgs::String> target_subscription_;
-  Subscription<msgs::JointState> joint_target_subscription_;
-  Timer timer_;
+  srf_engine::Subscription<srf_engine::msgs::String> robot_description_subscription_;
+  srf_engine::Subscription<srf_engine::msgs::JointState> joint_states_subscription_;
+  srf_engine::Subscription<srf_engine::msgs::JointState> gripper_command_subscription_;
+  srf_engine::Subscription<srf_engine::msgs::String> target_subscription_;
+  srf_engine::Subscription<srf_engine::msgs::JointState> joint_target_subscription_;
+  srf_engine::Timer timer_;
 };
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

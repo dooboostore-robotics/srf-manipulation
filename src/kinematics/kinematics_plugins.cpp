@@ -1,9 +1,9 @@
 #include <memory>
 
-#include "srf/manipulation/kinematics/arm_chain_kinematics.hpp"
-#include "srf/manipulation/kinematics/kinematics_base.hpp"
+#include "srf_manipulation/kinematics/arm_chain_kinematics.hpp"
+#include "srf_manipulation/kinematics/kinematics_base.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 KinematicsRegistry builtin_kinematics() {
   KinematicsRegistry registry;
@@ -12,4 +12,4 @@ KinematicsRegistry builtin_kinematics() {
   return registry;
 }
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

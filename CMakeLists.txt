@@ -7,8 +7,8 @@ if(NOT PROJECT_IS_TOP_LEVEL AND DEFINED SRF_BUILD_TESTS)
   set(_srf_manipulation_tests_default ${SRF_BUILD_TESTS})
 endif()
 
-# srf::core comes from the parent project, or from a srf-engine checkout (default: next to this repo).
-if(NOT TARGET srf::core)
+# srf_engine::srf_engine comes from the parent project, or from a srf-engine checkout (default: next to this repo).
+if(NOT TARGET srf_engine::srf_engine)
   set(SRF_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../srf-engine" CACHE PATH "srf-engine checkout (fetched from GitHub when missing)")
   set(SRF_ENGINE_GIT_TAG "main" CACHE STRING "srf-engine branch or tag to fetch when there is no checkout")
   set(CMAKE_CXX_STANDARD 20)
@@ -45,20 +45,20 @@ add_library(srf_manipulation STATIC
   src/planners/planner_plugins.cpp
   src/controllers/simple_controller_manager.cpp
 )
-add_library(srf::manipulation ALIAS srf_manipulation)
+add_library(srf_manipulation::srf_manipulation ALIAS srf_manipulation)
 target_include_directories(srf_manipulation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(srf_manipulation PUBLIC srf::core)
+target_link_libraries(srf_manipulation PUBLIC srf_engine::srf_engine)
 # The codec reuses srf-engine's field helpers (src/msgs/codec_util.hpp, header-only) so the bytes match the engine's.
-get_target_property(_srf_manipulation_engine_dir srf_core SOURCE_DIR)
+get_target_property(_srf_manipulation_engine_dir srf_engine SOURCE_DIR)
 target_include_directories(srf_manipulation PRIVATE ${_srf_manipulation_engine_dir}/src/msgs)
 target_compile_options(srf_manipulation PRIVATE -Wall -Wextra -Wpedantic)
 
 if(SRF_MANIPULATION_BUILD_TESTS)
-  get_target_property(SRF_ENGINE_SOURCE_DIR srf_core SOURCE_DIR)  # the engine's test framework (srf-engine/tests)
+  get_target_property(SRF_ENGINE_SOURCE_DIR srf_engine SOURCE_DIR)  # the engine's test framework (srf-engine/tests)
   enable_testing()
   add_executable(srf_manipulation_tests tests/test_manipulation.cpp tests/test_moveit_codecs.cpp ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
   target_include_directories(srf_manipulation_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests)
-  target_link_libraries(srf_manipulation_tests PRIVATE srf::manipulation)
+  target_link_libraries(srf_manipulation_tests PRIVATE srf_manipulation::srf_manipulation)
   target_compile_options(srf_manipulation_tests PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME srf_manipulation_tests COMMAND srf_manipulation_tests)
 endif()

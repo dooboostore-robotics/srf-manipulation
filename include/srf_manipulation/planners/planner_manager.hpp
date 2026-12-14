@@ -8,12 +8,12 @@
 #include <utility>
 #include <vector>
 
-#include "srf/manipulation/arm_chain.hpp"
-#include "srf/node.hpp"
+#include "srf_manipulation/arm_chain.hpp"
+#include "srf_engine/node.hpp"
 
 // MoveIt의 PlannerManager 플러그인 흉내.
 //   move_group은 MotionPlanRequest(여기서는 PlanningRequest)를 플러그인에 넘기고 궤적을 받는다.
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 struct PlanningRequest {
   std::array<double, 4> start{};
@@ -28,7 +28,7 @@ struct PlanningRequest {
 
 struct PlanningResult {
   bool success = false;
-  manipulation::Trajectory trajectory;
+  srf_manipulation::Trajectory trajectory;
   std::string error;
 };
 
@@ -36,8 +36,8 @@ class MoveItPlannerPlugin {
  public:
   virtual ~MoveItPlannerPlugin() = default;
 
-  virtual bool initialize(Node& node, const std::string& name, const manipulation::ArmChain& chain,
-                          const manipulation::PlanOptions& options) {
+  virtual bool initialize(srf_engine::Node& node, const std::string& name, const srf_manipulation::ArmChain& chain,
+                          const srf_manipulation::PlanOptions& options) {
     (void)name;
     node_ = &node;
     chain_ = &chain;
@@ -51,9 +51,9 @@ class MoveItPlannerPlugin {
  protected:
   [[nodiscard]] PlanningResult run(const PlanningRequest& request, bool cartesian) const;
 
-  Node* node_ = nullptr;
-  const manipulation::ArmChain* chain_ = nullptr;
-  manipulation::PlanOptions options_;
+  srf_engine::Node* node_ = nullptr;
+  const srf_manipulation::ArmChain* chain_ = nullptr;
+  srf_manipulation::PlanOptions options_;
 };
 
 using PlannerFactory = std::function<std::unique_ptr<MoveItPlannerPlugin>()>;
@@ -81,4 +81,4 @@ class PlannerRegistry {
 
 PlannerRegistry builtin_planners();
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

@@ -8,24 +8,24 @@
 #include <thread>
 #include <vector>
 
-#include "srf/action.hpp"
-#include "srf/context.hpp"
-#include "srf/manipulation/move_group.hpp"
-#include "srf/manipulation/moveit_executor.hpp"
-#include "srf/manipulation/moveit_planner.hpp"
-#include "srf/manipulation/arm_servo.hpp"
-#include "srf/msgs/control_msgs.hpp"
-#include "srf/manipulation/msgs.hpp"
-#include "srf/node.hpp"
-#include "srf/qos.hpp"
-#include "srf/time/time.hpp"
-#include "srf/control/controller_manager.hpp"
-#include "srf/urdf.hpp"
+#include "srf_engine/action.hpp"
+#include "srf_engine/context.hpp"
+#include "srf_manipulation/move_group.hpp"
+#include "srf_manipulation/moveit_executor.hpp"
+#include "srf_manipulation/moveit_planner.hpp"
+#include "srf_manipulation/arm_servo.hpp"
+#include "srf_engine/msgs/control_msgs.hpp"
+#include "srf_manipulation/msgs.hpp"
+#include "srf_engine/node.hpp"
+#include "srf_engine/qos.hpp"
+#include "srf_engine/time/time.hpp"
+#include "srf_engine/control/controller_manager.hpp"
+#include "srf_engine/urdf.hpp"
 
 #include "test_framework.hpp"
 namespace {
 
-using srf::ParamValue;
+using srf_engine::ParamValue;
 
 const char* kArmUrdf = R"(
 <robot name="test_arm">
@@ -63,27 +63,27 @@ const std::vector<std::string>& arm_joints() {
   return joints;
 }
 
-class MockArmSystem final : public srf::control::Control {
+class MockArmSystem final : public srf_engine::control::Control {
  public:
   MockArmSystem() {
     for (const auto& joint : arm_joints()) {
-      state_[joint] = std::make_shared<srf::control::StateInterface>(joint + "/position");
-      command_[joint] = std::make_shared<srf::control::CommandInterface>(joint + "/position");
+      state_[joint] = std::make_shared<srf_engine::control::StateInterface>(joint + "/position");
+      command_[joint] = std::make_shared<srf_engine::control::CommandInterface>(joint + "/position");
     }
-    wheel_left_ = std::make_shared<srf::control::StateInterface>("wheel_left_joint/position");
-    wheel_right_ = std::make_shared<srf::control::StateInterface>("wheel_right_joint/position");
+    wheel_left_ = std::make_shared<srf_engine::control::StateInterface>("wheel_left_joint/position");
+    wheel_right_ = std::make_shared<srf_engine::control::StateInterface>("wheel_right_joint/position");
     wheel_left_velocity_ =
-        std::make_shared<srf::control::StateInterface>("wheel_left_joint/velocity");
+        std::make_shared<srf_engine::control::StateInterface>("wheel_left_joint/velocity");
     wheel_right_velocity_ =
-        std::make_shared<srf::control::StateInterface>("wheel_right_joint/velocity");
+        std::make_shared<srf_engine::control::StateInterface>("wheel_right_joint/velocity");
     wheel_left_command_ =
-        std::make_shared<srf::control::CommandInterface>("wheel_left_joint/velocity");
+        std::make_shared<srf_engine::control::CommandInterface>("wheel_left_joint/velocity");
     wheel_right_command_ =
-        std::make_shared<srf::control::CommandInterface>("wheel_right_joint/velocity");
+        std::make_shared<srf_engine::control::CommandInterface>("wheel_right_joint/velocity");
   }
 
-  std::vector<std::shared_ptr<srf::control::StateInterface>> export_state_interfaces() override {
-    std::vector<std::shared_ptr<srf::control::StateInterface>> result;
+  std::vector<std::shared_ptr<srf_engine::control::StateInterface>> export_state_interfaces() override {
+    std::vector<std::shared_ptr<srf_engine::control::StateInterface>> result;
     for (const auto& [joint, state] : state_) {
       (void)joint;
       result.push_back(state);
@@ -95,8 +95,8 @@ class MockArmSystem final : public srf::control::Control {
     return result;
   }
 
-  std::vector<std::shared_ptr<srf::control::CommandInterface>> export_command_interfaces() override {
-    std::vector<std::shared_ptr<srf::control::CommandInterface>> result;
+  std::vector<std::shared_ptr<srf_engine::control::CommandInterface>> export_command_interfaces() override {
+    std::vector<std::shared_ptr<srf_engine::control::CommandInterface>> result;
     for (const auto& [joint, command] : command_) {
       (void)joint;
       result.push_back(command);
@@ -140,14 +140,14 @@ class MockArmSystem final : public srf::control::Control {
   }
 
  private:
-  std::map<std::string, std::shared_ptr<srf::control::StateInterface>> state_;
-  std::map<std::string, std::shared_ptr<srf::control::CommandInterface>> command_;
-  std::shared_ptr<srf::control::StateInterface> wheel_left_;
-  std::shared_ptr<srf::control::StateInterface> wheel_right_;
-  std::shared_ptr<srf::control::StateInterface> wheel_left_velocity_;
-  std::shared_ptr<srf::control::StateInterface> wheel_right_velocity_;
-  std::shared_ptr<srf::control::CommandInterface> wheel_left_command_;
-  std::shared_ptr<srf::control::CommandInterface> wheel_right_command_;
+  std::map<std::string, std::shared_ptr<srf_engine::control::StateInterface>> state_;
+  std::map<std::string, std::shared_ptr<srf_engine::control::CommandInterface>> command_;
+  std::shared_ptr<srf_engine::control::StateInterface> wheel_left_;
+  std::shared_ptr<srf_engine::control::StateInterface> wheel_right_;
+  std::shared_ptr<srf_engine::control::StateInterface> wheel_left_velocity_;
+  std::shared_ptr<srf_engine::control::StateInterface> wheel_right_velocity_;
+  std::shared_ptr<srf_engine::control::CommandInterface> wheel_left_command_;
+  std::shared_ptr<srf_engine::control::CommandInterface> wheel_right_command_;
   double left_angle_ = 0.0;
   double right_angle_ = 0.0;
   long reads_ = 0;
@@ -158,32 +158,32 @@ class MockArmSystem final : public srf::control::Control {
  private:
 };
 
-class FakeKinematics final : public srf::manipulation::MoveItKinematicsPlugin {
+class FakeKinematics final : public srf_manipulation::MoveItKinematicsPlugin {
  public:
-  srf::manipulation::KinematicsResult search_position_ik(
-      const srf::manipulation::KinematicsQuery& query) const override {
+  srf_manipulation::KinematicsResult search_position_ik(
+      const srf_manipulation::KinematicsQuery& query) const override {
     (void)query;
-    srf::manipulation::KinematicsResult result;
+    srf_manipulation::KinematicsResult result;
     result.success = true;
     result.solution = {0.1, 0.2, 0.3, 0.4};
     return result;
   }
-  srf::msgs::Vector3 get_position_fk(const std::array<double, 4>& joints) const override {
+  srf_engine::msgs::Vector3 get_position_fk(const std::array<double, 4>& joints) const override {
     (void)joints;
     return {};
   }
   [[nodiscard]] std::string type() const override { return "test/FakeKinematics"; }
 };
 
-class FakePlanner final : public srf::manipulation::MoveItPlannerPlugin {
+class FakePlanner final : public srf_manipulation::MoveItPlannerPlugin {
  public:
-  srf::manipulation::PlanningResult plan(const srf::manipulation::PlanningRequest& request) override {
-    srf::manipulation::PlanningResult result;
+  srf_manipulation::PlanningResult plan(const srf_manipulation::PlanningRequest& request) override {
+    srf_manipulation::PlanningResult result;
     result.success = true;
     constexpr int kPoints = 5;
     for (int index = 0; index < kPoints; ++index) {
       const double t = static_cast<double>(index) / (kPoints - 1);
-      srf::manipulation::TrajectoryPoint point;
+      srf_manipulation::TrajectoryPoint point;
       for (std::size_t joint = 0; joint < 4; ++joint) {
         point.position[joint] = request.start[joint] + (request.goal[joint] - request.start[joint]) * t;
       }
@@ -213,15 +213,15 @@ bool wait_until(Predicate predicate, double seconds = 3.0) {
 }  // namespace
 
 SRF_TEST(moveit_move_group_action_with_plugins) {
-  srf::Context context;
+  srf_engine::Context context;
   MockArmSystem* hardware = nullptr;
-  srf::control::ControlRegistry hardware_registry;
+  srf_engine::control::ControlRegistry hardware_registry;
   hardware_registry.add("test/MockArmSystem", [&hardware] {
     auto system = std::make_unique<MockArmSystem>();
     hardware = system.get();
     return system;
   });
-  srf::control::ControllerManager manager(
+  srf_engine::control::ControllerManager manager(
       context, "controller_manager",
       {{"update_rate", 50.0},
        {"hardware.plugin", std::string("test/MockArmSystem")},
@@ -235,9 +235,9 @@ SRF_TEST(moveit_move_group_action_with_plugins) {
         std::vector<std::string>{"joint1", "joint2", "joint3", "joint4", "gripper_left_joint"}}},
       hardware_registry);
 
-  srf::manipulation::KinematicsRegistry kinematics;
+  srf_manipulation::KinematicsRegistry kinematics;
   kinematics.add("test/FakeKinematics", [] { return std::make_unique<FakeKinematics>(); });
-  srf::manipulation::PlannerRegistry planners;
+  srf_manipulation::PlannerRegistry planners;
   planners.add("test/FakePlanner", [] { return std::make_unique<FakePlanner>(); });
   const std::map<std::string, ParamValue> moveit_parameters{
       {"base_link", std::string("base_link")},
@@ -250,47 +250,47 @@ SRF_TEST(moveit_move_group_action_with_plugins) {
       {"controller_manager.plugin", std::string("srf_moveit/SimpleControllerManager")},
       {"controller_manager.action",
        std::string("joint_trajectory_controller/follow_joint_trajectory")}};
-  srf::manipulation::MoveItPlanner planner(context, "moveit_planner", moveit_parameters, kinematics,
+  srf_manipulation::MoveItPlanner planner(context, "moveit_planner", moveit_parameters, kinematics,
                                      planners);
-  srf::manipulation::MoveItExecutor executor(context, "moveit_executor", moveit_parameters);
-  srf::manipulation::MoveGroup move(context, "move_group", moveit_parameters);
+  srf_manipulation::MoveItExecutor executor(context, "moveit_executor", moveit_parameters);
+  srf_manipulation::MoveGroup move(context, "move_group", moveit_parameters);
 
-  srf::Node sim(context, "sim");
+  srf_engine::Node sim(context, "sim");
   std::atomic<int> state_messages{0};
   std::atomic<int> joint_states{0};
-  sim.subscribe<srf::msgs::String>(
-      "moveit_state", [&](const srf::msgs::String&) { state_messages.fetch_add(1); });
-  sim.subscribe<srf::msgs::JointState>(
-      "joint_states", [&](const srf::msgs::JointState& message) {
+  sim.subscribe<srf_engine::msgs::String>(
+      "moveit_state", [&](const srf_engine::msgs::String&) { state_messages.fetch_add(1); });
+  sim.subscribe<srf_engine::msgs::JointState>(
+      "joint_states", [&](const srf_engine::msgs::JointState& message) {
         joint_states.store(static_cast<int>(message.name.size()));
       });
-  sim.publish("robot_description", srf::msgs::String{kArmUrdf}, srf::QOS_LATCHED);
+  sim.publish("robot_description", srf_engine::msgs::String{kArmUrdf}, srf_engine::QOS_LATCHED);
   CHECK(wait_until([&] { return state_messages.load() > 0 && joint_states.load() >= 4; }, 2.0));
 
-  srf::ActionClient<srf::manipulation::MoveGroupGoal, srf::manipulation::MoveGroupFeedback,
-                      srf::manipulation::MoveGroupResult>
-      client(context, srf::manipulation::MOVE_ACTION);
-  srf::manipulation::MoveGroupGoal goal;
+  srf_engine::ActionClient<srf_manipulation::MoveGroupGoal, srf_manipulation::MoveGroupFeedback,
+                      srf_manipulation::MoveGroupResult>
+      client(context, srf_manipulation::MOVE_ACTION);
+  srf_manipulation::MoveGroupGoal goal;
   goal.joint_goal = {0.1, 0.2, 0.3, 0.4};
   goal.cartesian = false;
   const auto handle = client.send_goal(goal);
   const auto action_result = handle->result(5.0);
-  CHECK(action_result.status == srf::GoalStatus::Succeeded);
+  CHECK(action_result.status == srf_engine::GoalStatus::Succeeded);
   CHECK(action_result.result.has_value());
-  const auto move_result = std::any_cast<srf::manipulation::MoveGroupResult>(action_result.result);
-  CHECK_EQ(srf::manipulation::MoveGroupResult::NONE, move_result.error_code);
+  const auto move_result = std::any_cast<srf_manipulation::MoveGroupResult>(action_result.result);
+  CHECK_EQ(srf_manipulation::MoveGroupResult::NONE, move_result.error_code);
   CHECK_EQ(5u, move_result.trajectory.points.size());
   CHECK(wait_until([&] { return std::abs(hardware->command("joint4") - 0.4) < 1e-6; }, 2.0));
 
   // plan_only는 컨트롤러를 움직이지 않고 궤적만 돌려준다.
-  srf::manipulation::MoveGroupGoal plan_only;
+  srf_manipulation::MoveGroupGoal plan_only;
   plan_only.joint_goal = {0.0, 0.0, 0.0, 0.0};
   plan_only.plan_only = true;
   const auto plan_handle = client.send_goal(plan_only);
   const auto plan_result = plan_handle->result(5.0);
-  CHECK(plan_result.status == srf::GoalStatus::Succeeded);
-  CHECK_EQ(srf::manipulation::MoveGroupResult::NONE,
-           std::any_cast<srf::manipulation::MoveGroupResult>(plan_result.result).error_code);
+  CHECK(plan_result.status == srf_engine::GoalStatus::Succeeded);
+  CHECK_EQ(srf_manipulation::MoveGroupResult::NONE,
+           std::any_cast<srf_manipulation::MoveGroupResult>(plan_result.result).error_code);
 }
 
 namespace {
@@ -339,9 +339,9 @@ const char* kOpenManipulatorUrdf = R"(
 }  // namespace
 
 SRF_TEST(arm_chain_analytic_ik_roundtrip) {
-  const auto robot = srf::parse_urdf(kOpenManipulatorUrdf);
+  const auto robot = srf_engine::parse_urdf(kOpenManipulatorUrdf);
   std::string error;
-  auto chain = srf::manipulation::ArmChain::from_urdf(
+  auto chain = srf_manipulation::ArmChain::from_urdf(
       robot, "base_link", "end_effector_link", {"joint1", "joint2", "joint3", "joint4"}, error);
   CHECK(chain.has_value());
   if (!chain) {
@@ -386,7 +386,7 @@ SRF_TEST(arm_chain_analytic_ik_roundtrip) {
   CHECK(why.find("joint4") != std::string::npos);
 
   // joint3 한계를 0.4° 넘는 목표: 한계로 스냅하되 2 mm / 0.57° 안이면 받는다.
-  const srf::msgs::Vector3 edge{0.1851, 0.0594, 0.325};
+  const srf_engine::msgs::Vector3 edge{0.1851, 0.0594, 0.325};
   const double edge_pitch = -78.18 * 3.14159265358979323846 / 180.0;
   CHECK(chain->ik(edge, edge_pitch, {0.0, 0.0, 0.0, 0.0}, solution, why));
   const auto edge_tip = chain->fk(solution);
@@ -403,10 +403,10 @@ SRF_TEST(arm_chain_analytic_ik_roundtrip) {
 // arm_servo 의 한 걸음: 속도·가속 한계를 지키고, 넘어가지 않고 목표에 서며, 반대로 바뀐 목표에는 감속 뒤 돌아선다
 SRF_TEST(arm_servo_step_limits) {
   const double dt = 0.01, vmax = 1.0, amax = 4.0;
-  srf::manipulation::ServoAxis axis;
+  srf_manipulation::ServoAxis axis;
   int steps = 0;
   for (; steps < 1000 && (axis.position != 1.0 || axis.velocity != 0.0); ++steps) {
-    const auto next = srf::manipulation::servo_step(axis, 1.0, dt, vmax, amax);
+    const auto next = srf_manipulation::servo_step(axis, 1.0, dt, vmax, amax);
     CHECK(std::abs(next.velocity) <= vmax + 1e-9);
     CHECK(std::abs(next.velocity - axis.velocity) <= 2.0 * amax * dt + 1e-9);  // 마지막 붙임만 2·a·dt 까지
     CHECK(next.position <= 1.0 + 1e-12);
@@ -418,31 +418,31 @@ SRF_TEST(arm_servo_step_limits) {
 
   // 최고속으로 + 쪽에 가다가 목표가 뒤로 바뀌면: 한 걸음에 a·dt 만 줄인다
   axis = {0.0, vmax};
-  const auto turn = srf::manipulation::servo_step(axis, -1.0, dt, vmax, amax);
+  const auto turn = srf_manipulation::servo_step(axis, -1.0, dt, vmax, amax);
   CHECK_NEAR(vmax - amax * dt, turn.velocity, 1e-9);
-  for (int i = 0; i < 1000; ++i) axis = srf::manipulation::servo_step(axis, -1.0, dt, vmax, amax);
+  for (int i = 0; i < 1000; ++i) axis = srf_manipulation::servo_step(axis, -1.0, dt, vmax, amax);
   CHECK_NEAR(-1.0, axis.position, 0.0);
   CHECK_NEAR(0.0, axis.velocity, 0.0);
 }
 
 // arm_servo 노드: 잰 자세에서 시작 (튀지 않음) · 그리퍼 유지 · 끝점 목표는 IK · 입력이 끊기면 서고 내기를 멈춘다
 SRF_TEST(arm_servo_follows_and_releases) {
-  auto time_source = std::make_shared<srf::SimulatedTimeSource>();
-  srf::Context::Options options;
+  auto time_source = std::make_shared<srf_engine::SimulatedTimeSource>();
+  srf_engine::Context::Options options;
   options.time_source = time_source;
-  srf::Context context(options);
-  srf::manipulation::ArmServo servo(context, "arm_servo");
-  srf::Node io(context, "arm_servo_io");
-  std::vector<srf::msgs::JointState> out;
-  auto sub = io.subscribe<srf::msgs::JointState>("arm_joint_command_servo", [&](const srf::msgs::JointState& m) { out.push_back(m); });
-  srf::msgs::String description;
+  srf_engine::Context context(options);
+  srf_manipulation::ArmServo servo(context, "arm_servo");
+  srf_engine::Node io(context, "arm_servo_io");
+  std::vector<srf_engine::msgs::JointState> out;
+  auto sub = io.subscribe<srf_engine::msgs::JointState>("arm_joint_command_servo", [&](const srf_engine::msgs::JointState& m) { out.push_back(m); });
+  srf_engine::msgs::String description;
   description.data = kOpenManipulatorUrdf;
-  io.publish("robot_description", description, srf::QOS_LATCHED);
-  srf::msgs::JointState measured;
+  io.publish("robot_description", description, srf_engine::QOS_LATCHED);
+  srf_engine::msgs::JointState measured;
   measured.name = {"joint1", "joint2", "joint3", "joint4", "gripper_left_joint"};
   measured.position = {0.2, 0.0, 0.0, 0.0, 0.01};
   io.publish("joint_states", measured);
-  srf::msgs::JointState target;
+  srf_engine::msgs::JointState target;
   target.position = {0.7, 0.0, 0.0, 0.0};
   double t = 0.0;
   for (; t < 1.5; t += 0.01) {
@@ -462,13 +462,13 @@ SRF_TEST(arm_servo_follows_and_releases) {
 
   // 끝점 목표: FK 로 만든 점을 따라가 그 자세에 닿는다
   std::string error;
-  const auto chain = srf::manipulation::ArmChain::from_urdf(srf::parse_urdf(kOpenManipulatorUrdf), "base_link", "end_effector_link",
+  const auto chain = srf_manipulation::ArmChain::from_urdf(srf_engine::parse_urdf(kOpenManipulatorUrdf), "base_link", "end_effector_link",
                                                             {"joint1", "joint2", "joint3", "joint4"}, error);
   CHECK(chain.has_value());
   if (!chain) return;
   const std::array<double, 4> q{0.3, -0.4, 0.6, 0.5};
   const auto tip = chain->tcp(q);
-  srf::msgs::String point;
+  srf_engine::msgs::String point;
   point.data = "{\"x\":" + std::to_string(tip.x) + ",\"y\":" + std::to_string(tip.y) + ",\"z\":" + std::to_string(tip.z) +
                ",\"pitch\":" + std::to_string(q[1] + q[2] + q[3]) + "}";
   for (double end = t + 3.0; t < end; t += 0.01) {
@@ -493,8 +493,8 @@ SRF_TEST(arm_chain_ik_rotated_joint1_origin) {
   }
   urdf.replace(at, from.size(), R"(<origin xyz="0.012 0 0.017" rpy="0 0 3.141592653589793"/><axis xyz="0 0 1"/>)");
   std::string error;
-  auto chain = srf::manipulation::ArmChain::from_urdf(
-      srf::parse_urdf(urdf), "base_link", "end_effector_link", {"joint1", "joint2", "joint3", "joint4"}, error);
+  auto chain = srf_manipulation::ArmChain::from_urdf(
+      srf_engine::parse_urdf(urdf), "base_link", "end_effector_link", {"joint1", "joint2", "joint3", "joint4"}, error);
   CHECK(chain.has_value());
   if (!chain) {
     return;

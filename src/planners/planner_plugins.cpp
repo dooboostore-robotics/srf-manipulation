@@ -1,10 +1,10 @@
 #include <memory>
 
-#include "srf/manipulation/planners/cartesian_planner.hpp"
-#include "srf/manipulation/planners/joint_space_planner.hpp"
-#include "srf/manipulation/planners/planner_manager.hpp"
+#include "srf_manipulation/planners/cartesian_planner.hpp"
+#include "srf_manipulation/planners/joint_space_planner.hpp"
+#include "srf_manipulation/planners/planner_manager.hpp"
 
-namespace srf::manipulation {
+namespace srf_manipulation {
 
 PlannerRegistry builtin_planners() {
   PlannerRegistry registry;
@@ -13,4 +13,4 @@ PlannerRegistry builtin_planners() {
   return registry;
 }
 
-}  // namespace srf::manipulation
+}  // namespace srf_manipulation

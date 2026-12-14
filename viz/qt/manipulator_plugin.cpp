@@ -18,15 +18,15 @@
 #include <map>
 #include <string>
 
-#include "srf/manipulation/codecs.hpp"
-#include "srf/msgs.hpp"
-#include "srf/qos.hpp"
-#include "srf/viz/viz_model.hpp"
-#include "srf/viz/viz_window.hpp"
+#include "srf_manipulation/codecs.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/qos.hpp"
+#include "srf_viz/qt/viz_model.hpp"
+#include "srf_viz/qt/viz_window.hpp"
 
-namespace srf::manipulation::viz {
+namespace srf_manipulation::viz {
 
-using namespace srf::viz;  // the viewer API (VizHost, VizModel, SceneView, key bindings)
+using namespace srf_viz::qt;  // the viewer API (VizHost, VizModel, SceneView, key bindings)
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
@@ -225,7 +225,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   dock_->setWidget(panel);
   host.add_dock(dock_, Qt::RightDockWidgetArea);
   move_client_ = std::make_unique<MoveClient>(host.model().node().context(),
-                                              srf::manipulation::MOVE_ACTION);
+                                              srf_manipulation::MOVE_ACTION);
   send_timer_ = new QTimer(this);
   connect(send_timer_, &QTimer::timeout, this, &ManipulatorPlugin::send_target);
   send_timer_->start(50);
@@ -261,7 +261,7 @@ void ManipulatorPlugin::cancel_moveit_if_executing() {
   if (host_ == nullptr) {
     return;
   }
-  if (move_handle_ && move_handle_->status() == srf::GoalStatus::Accepted) {
+  if (move_handle_ && move_handle_->status() == srf_engine::GoalStatus::Accepted) {
     (void)move_handle_->cancel();
   }
 }
@@ -287,15 +287,15 @@ void ManipulatorPlugin::send_move_preset(const std::string& preset) {
   if (host_ == nullptr || move_client_ == nullptr) {
     return;
   }
-  if (move_handle_ && move_handle_->status() == srf::GoalStatus::Accepted) {
+  if (move_handle_ && move_handle_->status() == srf_engine::GoalStatus::Accepted) {
     return;
   }
-  srf::manipulation::MoveGroupGoal goal;
+  srf_manipulation::MoveGroupGoal goal;
   goal.preset = preset;
   goal.cartesian = false;
   goal.plan_only = false;
   move_handle_ = move_client_->send_goal(
-      goal, [this](const srf::manipulation::MoveGroupFeedback& feedback) {
+      goal, [this](const srf_manipulation::MoveGroupFeedback& feedback) {
         set_status(QString("MoveIt %1 %2%")
                        .arg(QString::fromStdString(feedback.state))
                        .arg(static_cast<int>(feedback.progress * 100.0)));
@@ -500,8 +500,8 @@ QString ManipulatorPlugin::error_summary() const {
   return errors.join(" ");
 }
 
-void register_qt_plugin(srf::viz::VizPluginRegistry& registry) {
+void register_qt_plugin(srf_viz::qt::VizPluginRegistry& registry) {
   registry.add("manipulator", [] { return std::make_unique<ManipulatorPlugin>(); });
 }
 
-}  // namespace srf::manipulation::viz
+}  // namespace srf_manipulation::viz
