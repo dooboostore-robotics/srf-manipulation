@@ -158,7 +158,7 @@ auto move = std::any_cast<srf::msgs::moveit::MoveGroupResult>(result.result);
 // move.error_code == MoveGroupResult::NONE ?
 ```
 
-The same `Context` must contain a node that publishes `robot_description` (robot_state_publisher, etc.) and a [controller_manager](../../control/README.md) with JTC and JSB active.
+The same `Context` must contain a node that publishes `robot_description` (robot_state_publisher, etc.) and a [controller_manager](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md) with JTC and JSB active.
 
 ## Compared with ROS 2 MoveIt
 
@@ -176,10 +176,10 @@ The same `Context` must contain a node that publishes `robot_description` (robot
 ## Related docs
 
 - [moveit overview](README.md) · [kinematics](kinematics.md) · [planners](planners.md) · [controllers](controllers.md)
-- [JointTrajectoryController](../../control/README.md#built-in-controllers-builtin_controllers) · [Node list](../README.md)
+- [JointTrajectoryController](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md#built-in-controllers-builtin_controllers) · [Node list](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README.md)
 
 ## Source locations
 
-- [`include/srf/nodes/moveit/move_group.hpp`](../../../include/srf/nodes/moveit/move_group.hpp)
-- [`src/nodes/moveit/move_group.cpp`](../../../src/nodes/moveit/move_group.cpp)
-- [`include/srf/msgs/moveit_msgs.hpp`](../../../include/srf/msgs/moveit_msgs.hpp)
+- [`include/srf/nodes/moveit/move_group.hpp`](../../include/srf/nodes/moveit/move_group.hpp)
+- [`src/nodes/moveit/move_group.cpp`](../../src/nodes/moveit/move_group.cpp)
+- [`include/srf/msgs/moveit_msgs.hpp`](https://github.com/dooboostore-robotics/srf-engine/blob/main/include/srf/msgs/moveit_msgs.hpp)

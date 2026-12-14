@@ -88,9 +88,9 @@ planners.add("my_pkg/SlowPlanner", [] { return std::make_unique<SlowPlanner>(); 
 ## Related docs
 
 - [moveit overview](README.md) · [move_group](move_group.md) · [kinematics](kinematics.md) · [controllers](controllers.md)
-- [Node list](../README.md)
+- [Node list](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README.md)
 
 ## Source locations
 
-- [`include/srf/nodes/moveit/planners/`](../../../include/srf/nodes/moveit/planners/) · [`src/nodes/moveit/planners/`](../../../src/nodes/moveit/planners/)
-- [`src/manipulation/arm_chain.cpp`](../../../src/manipulation/arm_chain.cpp) — `plan_trajectory`, `plan_joint`, `plan_cartesian`
+- [`include/srf/nodes/moveit/planners/`](../../include/srf/nodes/moveit/planners/) · [`src/nodes/moveit/planners/`](../../src/nodes/moveit/planners/)
+- [`src/manipulation/arm_chain.cpp`](../../src/manipulation/arm_chain.cpp) — `plan_trajectory`, `plan_joint`, `plan_cartesian`

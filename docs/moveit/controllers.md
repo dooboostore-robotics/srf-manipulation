@@ -4,7 +4,7 @@
 
 ## When to use
 
-- When a trajectory planned by MoveGroup runs on [JointTrajectoryController](../../control/README.md#built-in-controllers-builtin_controllers) (automatic).
+- When a trajectory planned by MoveGroup runs on [JointTrajectoryController](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md#built-in-controllers-builtin_controllers) (automatic).
 - To send trajectories somewhere else (directly to a simulator, a different action name, split across several controllers), replace this plugin.
 
 ## Flow diagram
@@ -80,9 +80,9 @@ If the JTC on the controller_manager side is named `arm_controller` and its `act
 ## Related docs
 
 - [moveit overview](README.md) · [move_group](move_group.md)
-- [JointTrajectoryController](../../control/README.md#built-in-controllers-builtin_controllers) · [control overview](../../control/README.md)
-- [Node list](../README.md)
+- [JointTrajectoryController](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md#built-in-controllers-builtin_controllers) · [control overview](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md)
+- [Node list](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README.md)
 
 ## Source locations
 
-- [`include/srf/nodes/moveit/controllers/`](../../../include/srf/nodes/moveit/controllers/) · [`src/nodes/moveit/controllers/`](../../../src/nodes/moveit/controllers/)
+- [`include/srf/nodes/moveit/controllers/`](../../include/srf/nodes/moveit/controllers/) · [`src/nodes/moveit/controllers/`](../../src/nodes/moveit/controllers/)

@@ -110,13 +110,13 @@ Plugins are created **after** `robot_description` arrives and the chain is built
 
 ## Related docs
 
-- [Node list](../README.md)
-- [control](../../control/README.md) — JointTrajectoryController, JointStateBroadcaster, controller_manager
-- [nav2](../nav2/README.md) — the driving stack, with the same plugin structure
+- [Node list](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README.md)
+- [control](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md) — JointTrajectoryController, JointStateBroadcaster, controller_manager
+- [nav2](https://github.com/dooboostore-robotics/srf-nav/blob/main/docs/nav2/README.md) — the driving stack, with the same plugin structure
 
 ## Source locations
 
-- [`include/srf/nodes/moveit/`](../../../include/srf/nodes/moveit/) · [`src/nodes/moveit/`](../../../src/nodes/moveit/)
-- [`include/srf/manipulation/arm_chain.hpp`](../../../include/srf/manipulation/arm_chain.hpp) · [`src/manipulation/arm_chain.cpp`](../../../src/manipulation/arm_chain.cpp) — the chain, IK, and trajectory computation
-- [`include/srf/msgs/moveit_msgs.hpp`](../../../include/srf/msgs/moveit_msgs.hpp) — `MoveGroupGoal/Feedback/Result`, `MOVE_ACTION`
-- [`tests/test_control.cpp`](../../../tests/test_control.cpp) — `moveit_move_group_action_with_plugins`
+- [`include/srf/nodes/moveit/`](../../include/srf/nodes/moveit/) · [`src/nodes/moveit/`](../../src/nodes/moveit/)
+- [`include/srf/manipulation/arm_chain.hpp`](../../include/srf/manipulation/arm_chain.hpp) · [`src/manipulation/arm_chain.cpp`](../../src/manipulation/arm_chain.cpp) — the chain, IK, and trajectory computation
+- [`include/srf/msgs/moveit_msgs.hpp`](https://github.com/dooboostore-robotics/srf-engine/blob/main/include/srf/msgs/moveit_msgs.hpp) — `MoveGroupGoal/Feedback/Result`, `MOVE_ACTION`
+- [`tests/test_control.cpp`](../../tests/test_manipulation.cpp) — `moveit_move_group_action_with_plugins`

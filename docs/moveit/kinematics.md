@@ -80,9 +80,9 @@ srf::moveit::MoveGroup mg(context, "move_group", {{"kinematics.plugin", std::str
 ## Related docs
 
 - [moveit overview](README.md) · [move_group](move_group.md) · [planners](planners.md)
-- [Node list](../README.md)
+- [Node list](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README.md)
 
 ## Source locations
 
-- [`include/srf/nodes/moveit/kinematics/`](../../../include/srf/nodes/moveit/kinematics/) · [`src/nodes/moveit/kinematics/`](../../../src/nodes/moveit/kinematics/)
-- [`src/manipulation/arm_chain.cpp`](../../../src/manipulation/arm_chain.cpp) — `ArmChain::ik` · `fk` · `from_urdf`
+- [`include/srf/nodes/moveit/kinematics/`](../../include/srf/nodes/moveit/kinematics/) · [`src/nodes/moveit/kinematics/`](../../src/nodes/moveit/kinematics/)
+- [`src/manipulation/arm_chain.cpp`](../../src/manipulation/arm_chain.cpp) — `ArmChain::ik` · `fk` · `from_urdf`
