@@ -32,15 +32,15 @@ option(SRF_MANIPULATION_BUILD_TESTS "Build srf_manipulation tests" ${_srf_manipu
 add_library(srf_manipulation STATIC
   src/codecs.cpp
   src/arm_chain.cpp
-  src/arm_servo.cpp
+  src/nodes/arm_servo.cpp
   src/kinematics/arm_chain_kinematics.cpp
   src/planners/cartesian_planner.cpp
   src/controllers/controller_manager_plugins.cpp
   src/planners/joint_space_planner.cpp
   src/kinematics/kinematics_plugins.cpp
-  src/move_group.cpp
-  src/moveit_planner.cpp
-  src/moveit_executor.cpp
+  src/nodes/move_group.cpp
+  src/nodes/moveit_planner.cpp
+  src/nodes/moveit_executor.cpp
   src/planners/planner_manager.cpp
   src/planners/planner_plugins.cpp
   src/controllers/simple_controller_manager.cpp
@@ -48,9 +48,9 @@ add_library(srf_manipulation STATIC
 add_library(srf_manipulation::srf_manipulation ALIAS srf_manipulation)
 target_include_directories(srf_manipulation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(srf_manipulation PUBLIC srf_engine::srf_engine)
-# The codec reuses srf-engine's field helpers (src/msgs/codec_util.hpp, header-only) so the bytes match the engine's.
+# The codec reuses srf-engine's field helpers (src/net/codecs/codec_util.hpp, header-only) so the bytes match the engine's.
 get_target_property(_srf_manipulation_engine_dir srf_engine SOURCE_DIR)
-target_include_directories(srf_manipulation PRIVATE ${_srf_manipulation_engine_dir}/src/msgs)
+target_include_directories(srf_manipulation PRIVATE ${_srf_manipulation_engine_dir}/src/net/codecs)
 target_compile_options(srf_manipulation PRIVATE -Wall -Wextra -Wpedantic)
 
 if(SRF_MANIPULATION_BUILD_TESTS)

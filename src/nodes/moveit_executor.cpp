@@ -1,4 +1,4 @@
-#include "srf_manipulation/moveit_executor.hpp"
+#include "srf_manipulation/nodes/moveit_executor.hpp"
 
 #include <algorithm>
 #include <chrono>

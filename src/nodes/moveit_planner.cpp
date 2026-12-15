@@ -1,4 +1,4 @@
-#include "srf_manipulation/moveit_planner.hpp"
+#include "srf_manipulation/nodes/moveit_planner.hpp"
 
 #include <algorithm>
 #include <cctype>

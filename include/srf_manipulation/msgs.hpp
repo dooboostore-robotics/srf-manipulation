@@ -107,4 +107,19 @@ struct ExecuteResult {
 
 inline constexpr const char* EXECUTE_ACTION = "moveit/execute";
 
+// arm/reset 서비스: 팔 관절 구동기를 다시 켜서 Hardware Error 를 푼다. target = "all" | 관절 이름 | "gripper".
+// 서비스는 로봇 앱이 연다 (예: OpenCR 의 AR 명령으로 DYNAMIXEL 재부팅).
+inline constexpr const char* ARM_RESET_SERVICE = "arm/reset";
+
+struct ArmResetRequest {
+  std::string target;
+};
+struct ArmResetResponse {
+  bool success = false;
+  std::string message;
+};
+
 }  // namespace srf_manipulation
+
+SRF_MESSAGE_NAME(srf_manipulation::ArmResetRequest, "srf_manipulation/srv/ArmReset_Request")
+SRF_MESSAGE_NAME(srf_manipulation::ArmResetResponse, "srf_manipulation/srv/ArmReset_Response")

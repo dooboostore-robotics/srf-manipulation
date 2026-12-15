@@ -14,7 +14,7 @@ Everything is in the `srf_manipulation::srf_manipulation` namespace under `srf_m
 | Kinematics plugins | — | `MoveItKinematicsPlugin`; built in: `srf_moveit/ArmChainKinematics` (URDF chain, IK/FK) | [kinematics.md](docs/moveit/kinematics.md) |
 | Planner plugins | — | `MoveItPlannerPlugin`; built in: `srf_moveit/CartesianPlanner` (straight line, joint-space fallback), `srf_moveit/JointSpacePlanner` | [planners.md](docs/moveit/planners.md) |
 | Controller-manager plugins | — | `MoveItControllerManagerPlugin`; built in: `srf_moveit/SimpleControllerManager` (FollowJointTrajectory) | [controllers.md](docs/moveit/controllers.md) |
-| `srf_manipulation::ArmServo` | `arm_servo` | MoveIt Servo–style: follows a changing tip or joint target at 100 Hz within speed and acceleration limits; stops publishing when input stops | [`arm_servo.hpp`](include/srf_manipulation/arm_servo.hpp) |
+| `srf_manipulation::ArmServo` | `arm_servo` | MoveIt Servo–style: follows a changing tip or joint target at 100 Hz within speed and acceleration limits; stops publishing when input stops | [`arm_servo.hpp`](include/srf_manipulation/nodes/arm_servo.hpp) |
 | `srf_manipulation::ArmChain` | (struct) | Arm links and joints extracted from a URDF: FK, IK, joint-space and Cartesian trajectory timing | [`arm_chain.hpp`](include/srf_manipulation/arm_chain.hpp) |
 
 ## Actions, topics and services
@@ -137,9 +137,9 @@ target_link_libraries(my_robot PRIVATE srf_manipulation::srf_manipulation)
 Add the library to your build as in [Getting started › 7](#7-use-it-in-your-project), then create the nodes:
 
 ```cpp
-#include "srf_manipulation/move_group.hpp"
-#include "srf_manipulation/moveit_executor.hpp"
-#include "srf_manipulation/moveit_planner.hpp"
+#include "srf_manipulation/nodes/move_group.hpp"
+#include "srf_manipulation/nodes/moveit_executor.hpp"
+#include "srf_manipulation/nodes/moveit_planner.hpp"
 
 const std::map<std::string, srf_engine::ParamValue> arm{
     {"base_link", std::string("base_link")},

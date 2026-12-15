@@ -1,4 +1,4 @@
-#include "srf_manipulation/arm_servo.hpp"
+#include "srf_manipulation/nodes/arm_servo.hpp"
 
 #include <utility>
 

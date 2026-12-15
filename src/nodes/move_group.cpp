@@ -1,4 +1,4 @@
-#include "srf_manipulation/move_group.hpp"
+#include "srf_manipulation/nodes/move_group.hpp"
 
 #include "srf_manipulation/codecs.hpp"
 

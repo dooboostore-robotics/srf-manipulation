@@ -440,9 +440,9 @@ void ManipulatorPlugin::reset_arm() {
   cancel_moveit_if_executing();
   moving_ = false;
   try {
-    const auto response = host_->model().node().call_service<srf_engine::msgs::ArmResetRequest,
-                                                             srf_engine::msgs::ArmResetResponse>(
-        "arm/reset", srf_engine::msgs::ArmResetRequest{target.toStdString()});
+    const auto response = host_->model().node().call_service<srf_manipulation::ArmResetRequest,
+                                                             srf_manipulation::ArmResetResponse>(
+        "arm/reset", srf_manipulation::ArmResetRequest{target.toStdString()});
     set_status(QString("reset(AR) 요청: %1 — %2")
                    .arg(target, QString::fromStdString(response.message)));
   } catch (const std::exception& error) {

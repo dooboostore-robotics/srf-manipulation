@@ -1,4 +1,4 @@
-// Wire codec of move_group's move_action. Byte layout and name are those the codec had in srf-engine, so peers on
+// Wire codecs of move_group's move_action and the arm/reset service. Byte layout and name are those the codec had in srf-engine, so peers on
 // either side of the move still talk.
 
 #include "srf_manipulation/codecs.hpp"
@@ -108,11 +108,36 @@ void register_move_action_codec() {
   srf_engine::net::register_action_codec(std::move(move_group));
 }
 
+void register_arm_reset_codecs() {
+  using srf_engine::net::RpcReader;
+  using srf_engine::net::RpcWriter;
+  srf_engine::net::register_rpc_codec<ArmResetRequest>(
+      "srf_manipulation/srv/ArmReset_Request", [](RpcWriter& w, const ArmResetRequest& value) { w.str(value.target); },
+      [](RpcReader& r, ArmResetRequest& value) {
+        value.target = r.str();
+        return true;
+      });
+  srf_engine::net::register_rpc_codec<ArmResetResponse>(
+      "srf_manipulation/srv/ArmReset_Response",
+      [](RpcWriter& w, const ArmResetResponse& value) {
+        w.u8(value.success ? 1U : 0U);
+        w.str(value.message);
+      },
+      [](RpcReader& r, ArmResetResponse& value) {
+        value.success = r.u8() != 0;
+        value.message = r.str();
+        return true;
+      });
+}
+
 }  // namespace
 
 void register_codecs() {
   static std::once_flag once;
-  std::call_once(once, [] { register_move_action_codec(); });
+  std::call_once(once, [] {
+    register_move_action_codec();
+    register_arm_reset_codecs();
+  });
 }
 
 }  // namespace srf_manipulation
