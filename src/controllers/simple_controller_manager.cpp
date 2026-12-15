@@ -10,7 +10,7 @@ bool SimpleControllerManager::initialize(srf_engine::Node& node, const std::stri
   client_ = std::make_unique<srf_engine::ActionClient<srf_engine::msgs::control::FollowJointTrajectoryGoal,
                                           srf_engine::msgs::control::FollowJointTrajectoryFeedback,
                                           srf_engine::msgs::control::FollowJointTrajectoryResult>>(
-      node.context(), action_name_.value());
+      node, action_name_.value());
   return true;
 }
 

@@ -60,7 +60,7 @@ Registered name: `srf_moveit/SimpleControllerManager` (`builtin_controller_manag
 ## Example
 
 ```cpp
-srf_manipulation::MoveGroup mg(context, "move_group",
+srf_manipulation::MoveGroupNode mg(context, "move_group",
     {{"controller_manager.plugin", std::string("srf_moveit/SimpleControllerManager")},
      {"controller_manager.action", std::string("arm_controller/follow_joint_trajectory")}});
 ```

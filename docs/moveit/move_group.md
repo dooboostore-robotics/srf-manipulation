@@ -128,9 +128,9 @@ The result's `trajectory` holds the planned `JointTrajectory`.
 ## Example
 
 ```cpp
-#include "srf_manipulation/nodes/move_group.hpp"
+#include "srf_manipulation/nodes/move_group_node.hpp"
 
-auto move_group = std::make_unique<srf_manipulation::MoveGroup>(
+auto move_group = std::make_unique<srf_manipulation::MoveGroupNode>(
     context, "move_group",
     std::map<std::string, srf_engine::ParamValue>{
         {"base_link", std::string("base_link")},
@@ -180,6 +180,6 @@ The same `Context` must contain a node that publishes `robot_description` (robot
 
 ## Source locations
 
-- [`include/srf_manipulation/nodes/move_group.hpp`](../../include/srf_manipulation/nodes/move_group.hpp)
-- [`src/nodes/move_group.cpp`](../../src/nodes/move_group.cpp)
+- [`include/srf_manipulation/nodes/move_group_node.hpp`](../../include/srf_manipulation/nodes/move_group_node.hpp)
+- [`src/nodes/move_group_node.cpp`](../../src/nodes/move_group_node.cpp)
 - [`include/srf_manipulation/msgs.hpp`](https://github.com/dooboostore-robotics/srf-engine/blob/main/include/srf_manipulation/msgs.hpp)

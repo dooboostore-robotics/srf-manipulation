@@ -1,4 +1,4 @@
-#include "srf_manipulation/nodes/arm_servo.hpp"
+#include "srf_manipulation/nodes/arm_servo_node.hpp"
 
 #include <utility>
 
@@ -12,7 +12,7 @@ namespace {
 bool positive(double value) { return value > 0.0; }
 }  // namespace
 
-ArmServo::ArmServo(srf_engine::Context& context, std::string name, std::map<std::string, srf_engine::ParamValue> parameters)
+ArmServoNode::ArmServoNode(srf_engine::Context& context, std::string name, std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)),
       base_link_(declare_parameter<std::string>("base_link", "base_link")),
       tip_link_(declare_parameter<std::string>("tip_link", "end_effector_link")),
@@ -52,11 +52,11 @@ ArmServo::ArmServo(srf_engine::Context& context, std::string name, std::map<std:
                 max_joint_accel_.value());
 }
 
-ArmServo::~ArmServo() {
+ArmServoNode::~ArmServoNode() {
   shutdown();  // 타이머·구독 콜백이 멤버를 만지기 전에 멈춘다
 }
 
-void ArmServo::on_robot_description(const srf_engine::msgs::String& message) {
+void ArmServoNode::on_robot_description(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (message.data.empty() || message.data == robot_description_) return;
   robot_description_ = message.data;
@@ -76,7 +76,7 @@ void ArmServo::on_robot_description(const srf_engine::msgs::String& message) {
   chain_->upper = upper_;
 }
 
-void ArmServo::on_joint_states(const srf_engine::msgs::JointState& message) {
+void ArmServoNode::on_joint_states(const srf_engine::msgs::JointState& message) {
   std::array<double, 4> joints{};
   std::size_t found = 0;
   std::optional<double> gripper;
@@ -91,7 +91,7 @@ void ArmServo::on_joint_states(const srf_engine::msgs::JointState& message) {
   if (!gripper_ && gripper) gripper_ = gripper;  // 명령을 아직 못 봤으면 잰 값
 }
 
-void ArmServo::on_gripper_command(const srf_engine::msgs::JointState& message) {
+void ArmServoNode::on_gripper_command(const srf_engine::msgs::JointState& message) {
   // 잰 값이 아니라 명령값을 지킨다 — 물건을 쥔 그리퍼는 덜 닫힌 채로 재여서 잰 값을 내면 놓친다
   for (std::size_t i = 0; i < message.name.size() && i < message.position.size(); ++i) {
     if (message.name[i] != gripper_joint_.value()) continue;
@@ -100,24 +100,24 @@ void ArmServo::on_gripper_command(const srf_engine::msgs::JointState& message) {
   }
 }
 
-std::array<double, 4> ArmServo::seed_locked() const {
+std::array<double, 4> ArmServoNode::seed_locked() const {
   if (active_) return {output_[0].position, output_[1].position, output_[2].position, output_[3].position};
   return measured_ ? *measured_ : std::array<double, 4>{};
 }
 
-void ArmServo::set_goal_locked(const std::array<double, 4>& goal) {
+void ArmServoNode::set_goal_locked(const std::array<double, 4>& goal) {
   for (std::size_t i = 0; i < 4; ++i) goal_[i] = std::clamp(goal[i], lower_[i], upper_[i]);
   last_input_ = now();
   stopping_ = false;
 }
 
-void ArmServo::warn_throttled(const char* format, const std::string& text) {
+void ArmServoNode::warn_throttled(const char* format, const std::string& text) {
   if (now() - last_warn_ < 1.0) return;
   last_warn_ = now();
   logger().warn(format, text.c_str());
 }
 
-void ArmServo::on_target(const srf_engine::msgs::String& message) {
+void ArmServoNode::on_target(const srf_engine::msgs::String& message) {
   const auto json = srf_engine::Json::parse(message.data);
   if (!json || !json->is_object() || !json->contains("x") || !json->contains("y") || !json->contains("z")) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -143,7 +143,7 @@ void ArmServo::on_target(const srf_engine::msgs::String& message) {
   set_goal_locked(solution);
 }
 
-void ArmServo::on_joint_target(const srf_engine::msgs::JointState& message) {
+void ArmServoNode::on_joint_target(const srf_engine::msgs::JointState& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (!measured_) return;
   std::array<double, 4> goal = seed_locked();
@@ -161,7 +161,7 @@ void ArmServo::on_joint_target(const srf_engine::msgs::JointState& message) {
   set_goal_locked(goal);
 }
 
-void ArmServo::tick() {
+void ArmServoNode::tick() {
   const double current = now();
   double dt = last_tick_ < 0.0 ? 1.0 / frequency_.value() : current - last_tick_;
   last_tick_ = current;

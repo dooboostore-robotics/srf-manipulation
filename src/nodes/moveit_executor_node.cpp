@@ -1,4 +1,4 @@
-#include "srf_manipulation/nodes/moveit_executor.hpp"
+#include "srf_manipulation/nodes/moveit_executor_node.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -7,13 +7,13 @@
 #include <thread>
 #include <utility>
 
-#include "srf_engine/control/controller_manager.hpp"
+#include "srf_engine/control/controller_manager_node.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/util/strings.hpp"
 
 namespace srf_manipulation {
 
-MoveItExecutor::MoveItExecutor(srf_engine::Context& context, std::string name,
+MoveItExecutorNode::MoveItExecutorNode(srf_engine::Context& context, std::string name,
                                std::map<std::string, srf_engine::ParamValue> parameters,
                                ControllerManagerRegistry controllers)
     : Node(context, std::move(name), std::move(parameters)),
@@ -50,7 +50,7 @@ MoveItExecutor::MoveItExecutor(srf_engine::Context& context, std::string name,
   }
   action_ = std::make_unique<srf_engine::ActionServer<srf_manipulation::ExecuteGoal, srf_manipulation::ExecuteFeedback,
                                           srf_manipulation::ExecuteResult>>(
-      context, srf_manipulation::EXECUTE_ACTION,
+      *this, srf_manipulation::EXECUTE_ACTION,
       [this](ExecuteHandle& handle) { return execute(handle.goal(), &handle); },
       [this](const srf_manipulation::ExecuteGoal&) { return !busy_.load(); });
   logger().info("MoveItExecutor: controller=%s switch=%s trajectory=%s",
@@ -58,7 +58,7 @@ MoveItExecutor::MoveItExecutor(srf_engine::Context& context, std::string name,
                 trajectory_controller_.value().c_str());
 }
 
-MoveItExecutor::~MoveItExecutor() {
+MoveItExecutorNode::~MoveItExecutorNode() {
   if (action_) {
     action_->shutdown();
   }
@@ -73,7 +73,7 @@ MoveItExecutor::~MoveItExecutor() {
   }
 }
 
-void MoveItExecutor::on_joint_states(const srf_engine::msgs::JointState& message) {
+void MoveItExecutorNode::on_joint_states(const srf_engine::msgs::JointState& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   std::array<double, 4> joints{};
   for (std::size_t i = 0; i < 4; ++i) {
@@ -93,7 +93,7 @@ void MoveItExecutor::on_joint_states(const srf_engine::msgs::JointState& message
   current_ = joints;
 }
 
-void MoveItExecutor::on_arm_status(const srf_engine::msgs::String& message) {
+void MoveItExecutorNode::on_arm_status(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   const std::string& text = message.data;
   const std::size_t start = text.find("err=");
@@ -121,7 +121,7 @@ void MoveItExecutor::on_arm_status(const srf_engine::msgs::String& message) {
   arm_error_ = error;
 }
 
-void MoveItExecutor::ensure_trajectory_controller() {
+void MoveItExecutorNode::ensure_trajectory_controller() {
   if (switch_service_.value().empty() || trajectory_controller_.value().empty()) {
     return;
   }
@@ -144,7 +144,7 @@ void MoveItExecutor::ensure_trajectory_controller() {
   }
 }
 
-srf_manipulation::ExecuteResult MoveItExecutor::execute(const srf_manipulation::ExecuteGoal& goal,
+srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulation::ExecuteGoal& goal,
                                                     ExecuteHandle* handle) {
   srf_manipulation::ExecuteResult result;
   if (busy_.exchange(true)) {

@@ -1,4 +1,4 @@
-#include "srf_manipulation/nodes/moveit_planner.hpp"
+#include "srf_manipulation/nodes/moveit_planner_node.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -27,7 +27,7 @@ std::string preset_key(const std::string& text) {
 
 }  // namespace
 
-MoveItPlanner::MoveItPlanner(srf_engine::Context& context, std::string name,
+MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string name,
                              std::map<std::string, srf_engine::ParamValue> parameters,
                              KinematicsRegistry kinematics, PlannerRegistry planners)
     : Node(context, std::move(name), std::move(parameters)),
@@ -75,7 +75,7 @@ MoveItPlanner::MoveItPlanner(srf_engine::Context& context, std::string name,
       [this](const srf_engine::msgs::String& message) { on_robot_description(message); }, srf_engine::QOS_LATCHED);
   action_ = std::make_unique<srf_engine::ActionServer<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback,
                                           srf_manipulation::PlanResult>>(
-      context, srf_manipulation::PLAN_ACTION,
+      *this, srf_manipulation::PLAN_ACTION,
       [this](PlanHandle& handle) { return plan(handle.goal(), &handle); });
   {
     std::string list;
@@ -91,13 +91,13 @@ MoveItPlanner::MoveItPlanner(srf_engine::Context& context, std::string name,
                 planner_plugin_.value().c_str());
 }
 
-MoveItPlanner::~MoveItPlanner() {
+MoveItPlannerNode::~MoveItPlannerNode() {
   if (action_) {
     action_->shutdown();
   }
 }
 
-void MoveItPlanner::on_robot_description(const srf_engine::msgs::String& message) {
+void MoveItPlannerNode::on_robot_description(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (message.data.empty() || message.data == robot_description_) {
     return;
@@ -110,7 +110,7 @@ void MoveItPlanner::on_robot_description(const srf_engine::msgs::String& message
   }
 }
 
-bool MoveItPlanner::rebuild_chain(std::string& error) {
+bool MoveItPlannerNode::rebuild_chain(std::string& error) {
   chain_ready_ = false;
   try {
     const srf_engine::UrdfRobot robot = srf_engine::parse_urdf(robot_description_);
@@ -151,7 +151,7 @@ bool MoveItPlanner::rebuild_chain(std::string& error) {
   }
 }
 
-bool MoveItPlanner::solve_ik_locked(const srf_engine::msgs::Vector3& target, double pitch,
+bool MoveItPlannerNode::solve_ik_locked(const srf_engine::msgs::Vector3& target, double pitch,
                                     const std::array<double, 4>& seed,
                                     std::array<double, 4>& goal, std::string& error) const {
   if (!kinematics_) {
@@ -172,7 +172,7 @@ bool MoveItPlanner::solve_ik_locked(const srf_engine::msgs::Vector3& target, dou
   return true;
 }
 
-bool MoveItPlanner::goal_from_request_locked(const srf_manipulation::PlanGoal& goal,
+bool MoveItPlannerNode::goal_from_request_locked(const srf_manipulation::PlanGoal& goal,
                                              std::array<double, 4>& joints,
                                              std::string& error) const {
   const auto& request = goal.request;
@@ -244,7 +244,7 @@ bool MoveItPlanner::goal_from_request_locked(const srf_manipulation::PlanGoal& g
   return false;
 }
 
-bool MoveItPlanner::nearest_pitch_hint_locked(const srf_manipulation::PlanGoal& goal,
+bool MoveItPlannerNode::nearest_pitch_hint_locked(const srf_manipulation::PlanGoal& goal,
                                               double requested_pitch,
                                               std::string& hint) const {
   const auto& position = goal.request.target_pose.pose.position;
@@ -298,7 +298,7 @@ bool MoveItPlanner::nearest_pitch_hint_locked(const srf_manipulation::PlanGoal& 
 }
 
 
-srf_manipulation::PlanResult MoveItPlanner::plan(const srf_manipulation::PlanGoal& goal,
+srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::PlanGoal& goal,
                                              PlanHandle* handle) {
   (void)handle;
   srf_manipulation::PlanResult result;

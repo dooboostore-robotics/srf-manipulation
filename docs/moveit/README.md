@@ -12,7 +12,7 @@
 
 | Doc | Contents |
 |---|---|
-| [move_group.md](move_group.md) | `MoveGroup` node — `move_action`, topics, `scrub` service, parameters |
+| [move_group.md](move_group.md) | `MoveGroupNode` node — `move_action`, topics, `scrub` service, parameters |
 | [kinematics.md](kinematics.md) | Kinematics plugin — `ArmChainKinematics` (URDF chain, numerical IK/FK) |
 | [planners.md](planners.md) | Planner plugins — `CartesianPlanner` (straight line, joint-space fallback on failure), `JointSpacePlanner` |
 | [controllers.md](controllers.md) | Execution plugin — `SimpleControllerManager` (sends via FollowJointTrajectory) |

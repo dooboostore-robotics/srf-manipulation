@@ -32,16 +32,16 @@ option(SRF_MANIPULATION_BUILD_TESTS "Build srf_manipulation tests" ${_srf_manipu
 add_library(srf_manipulation STATIC
   src/codecs.cpp
   src/arm_chain.cpp
-  src/nodes/arm_servo.cpp
+  src/nodes/arm_servo_node.cpp
   src/kinematics/arm_chain_kinematics.cpp
   src/kinematics/kinematics_base.cpp
   src/planners/cartesian_planner.cpp
   src/controllers/controller_manager_plugins.cpp
   src/planners/joint_space_planner.cpp
   src/kinematics/kinematics_plugins.cpp
-  src/nodes/move_group.cpp
-  src/nodes/moveit_planner.cpp
-  src/nodes/moveit_executor.cpp
+  src/nodes/move_group_node.cpp
+  src/nodes/moveit_planner_node.cpp
+  src/nodes/moveit_executor_node.cpp
   src/planners/planner_manager.cpp
   src/planners/planner_plugins.cpp
   src/controllers/simple_controller_manager.cpp

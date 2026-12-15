@@ -4,19 +4,19 @@ English · [한국어](README_KO.md)
 
 Arm planning and control for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2–style C++ robotics framework: a scaled-down **MoveIt `move_group`** (IK → trajectory planning → execution on a JointTrajectoryController), an **arm servo** that follows a moving target without replanning, and the **URDF arm chain** (FK, IK, trajectory timing) they share. It is built for 4-axis arms shaped like OpenMANIPULATOR-X.
 
-Everything is in the `srf_manipulation::srf_manipulation` namespace under `srf_manipulation/` — the path is the library is the namespace; class, message and action names stay MoveIt's on purpose. The messages are `srf_manipulation/msgs.hpp`, and `srf_manipulation::register_codecs()` (`srf_manipulation/codecs.hpp`) registers the `move_action` wire codec with srf-engine's peer network — same name and byte layout as before the split, so older peers still talk to newer ones (`tests/test_moveit_codecs.cpp` pins the bytes). `MoveGroup` and the viewer plugin call it themselves; call it yourself in a process that only sends `move_action` goals to another process (e.g. a web gateway). Execution goes through srf-engine's [controller manager](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md) (JointTrajectoryController, JointStateBroadcaster).
+Everything is in the `srf_manipulation::srf_manipulation` namespace under `srf_manipulation/` — the path is the library is the namespace; class, message and action names stay MoveIt's on purpose. The messages are `srf_manipulation/msgs.hpp`, and `srf_manipulation::register_codecs()` (`srf_manipulation/codecs.hpp`) registers the `move_action` wire codec with srf-engine's peer network — same name and byte layout as before the split, so older peers still talk to newer ones (`tests/test_moveit_codecs.cpp` pins the bytes). `MoveGroupNode` and the viewer plugin call it themselves; call it yourself in a process that only sends `move_action` goals to another process (e.g. a web gateway). Execution goes through srf-engine's [controller manager](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md) (JointTrajectoryController, JointStateBroadcaster).
 
 ## Nodes and building blocks
 
 | Class | Default name | What it does | Doc |
 |---|---|---|---|
-| `srf_manipulation::MoveGroup` | `move_group` | `move_action`: a tool-tip pose, joint goal or named pose → plan → execute; viewer topics (`moveit_*`) and the `scrub` preview service | [move_group.md](docs/moveit/move_group.md) |
-| `srf_manipulation::MoveItPlanner` | `moveit_planner` | `moveit/plan`: (goal, start joints) → joint trajectory, through the kinematics and planner plugins | [moveit overview](docs/moveit/README.md) |
-| `srf_manipulation::MoveItExecutor` | `moveit_executor` | `moveit/execute`: sends a finished trajectory to the trajectory controller through the controller-manager plugin | [controllers.md](docs/moveit/controllers.md) |
+| `srf_manipulation::MoveGroupNode` | `move_group` | `move_action`: a tool-tip pose, joint goal or named pose → plan → execute; viewer topics (`moveit_*`) and the `scrub` preview service | [move_group.md](docs/moveit/move_group.md) |
+| `srf_manipulation::MoveItPlannerNode` | `moveit_planner` | `moveit/plan`: (goal, start joints) → joint trajectory, through the kinematics and planner plugins | [moveit overview](docs/moveit/README.md) |
+| `srf_manipulation::MoveItExecutorNode` | `moveit_executor` | `moveit/execute`: sends a finished trajectory to the trajectory controller through the controller-manager plugin | [controllers.md](docs/moveit/controllers.md) |
 | Kinematics plugins | — | `MoveItKinematicsPlugin`; built in: `srf_moveit/ArmChainKinematics` (URDF chain, IK/FK) | [kinematics.md](docs/moveit/kinematics.md) |
 | Planner plugins | — | `MoveItPlannerPlugin`; built in: `srf_moveit/CartesianPlanner` (straight line, joint-space fallback), `srf_moveit/JointSpacePlanner` | [planners.md](docs/moveit/planners.md) |
 | Controller-manager plugins | — | `MoveItControllerManagerPlugin`; built in: `srf_moveit/SimpleControllerManager` (FollowJointTrajectory) | [controllers.md](docs/moveit/controllers.md) |
-| `srf_manipulation::ArmServo` | `arm_servo` | MoveIt Servo–style: follows a changing tip or joint target at 100 Hz within speed and acceleration limits; stops publishing when input stops | [`arm_servo.hpp`](include/srf_manipulation/nodes/arm_servo.hpp) |
+| `srf_manipulation::ArmServoNode` | `arm_servo` | MoveIt Servo–style: follows a changing tip or joint target at 100 Hz within speed and acceleration limits; stops publishing when input stops | [`arm_servo.hpp`](include/srf_manipulation/nodes/arm_servo_node.hpp) |
 | `srf_manipulation::ArmChain` | (struct) | Arm links and joints extracted from a URDF: FK, IK, joint-space and Cartesian trajectory timing | [`arm_chain.hpp`](include/srf_manipulation/arm_chain.hpp) |
 
 ## Actions, topics and services
@@ -93,7 +93,7 @@ You should see `100% tests passed, 0 tests failed out of 1` (`srf_manipulation_t
 SRF_TEST_FILTER=moveit_move_group ./build/srf_manipulation_tests
 ```
 
-This brings up a whole arm in one process — a 4-joint URDF arm on mock hardware, a controller manager with the joint state broadcaster and trajectory controller, `MoveItPlanner`, `MoveItExecutor` and `MoveGroup` — and sends a `move_action` joint goal (executed until the mock joints get there) and a plan-only goal, the way an app does. You should see `[ OK ] moveit_move_group_action_with_plugins` and `all tests passed (1 ran)`. The same arm with a viewer panel runs in [srf-examples](https://github.com/dooboostore-robotics/srf-examples#getting-started).
+This brings up a whole arm in one process — a 4-joint URDF arm on mock hardware, a controller manager with the joint state broadcaster and trajectory controller, `MoveItPlannerNode`, `MoveItExecutorNode` and `MoveGroupNode` — and sends a `move_action` joint goal (executed until the mock joints get there) and a plan-only goal, the way an app does. You should see `[ OK ] moveit_move_group_action_with_plugins` and `all tests passed (1 ran)`. The same arm with a viewer panel runs in [srf-examples](https://github.com/dooboostore-robotics/srf-examples#getting-started).
 
 ### 7. Use it in your project
 
@@ -139,17 +139,17 @@ target_link_libraries(my_robot PRIVATE srf_manipulation::srf_manipulation)
 Add the library to your build as in [Getting started › 7](#7-use-it-in-your-project), then create the nodes:
 
 ```cpp
-#include "srf_manipulation/nodes/move_group.hpp"
-#include "srf_manipulation/nodes/moveit_executor.hpp"
-#include "srf_manipulation/nodes/moveit_planner.hpp"
+#include "srf_manipulation/nodes/move_group_node.hpp"
+#include "srf_manipulation/nodes/moveit_executor_node.hpp"
+#include "srf_manipulation/nodes/moveit_planner_node.hpp"
 
 const std::map<std::string, srf_engine::ParamValue> arm{
     {"base_link", std::string("base_link")},
     {"tip_link", std::string("end_effector_link")},
     {"joint_names", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4"}}};
-srf_manipulation::MoveItPlanner planner(context, "moveit_planner", arm);
-srf_manipulation::MoveItExecutor executor(context, "moveit_executor", arm);
-srf_manipulation::MoveGroup move_group(context, "move_group", arm);   // now send a move_action goal
+srf_manipulation::MoveItPlannerNode planner(context, "moveit_planner", arm);
+srf_manipulation::MoveItExecutorNode executor(context, "moveit_executor", arm);
+srf_manipulation::MoveGroupNode move_group(context, "move_group", arm);   // now send a move_action goal
 ```
 
 The same `Context` needs a node that publishes `robot_description` (for example `robot_state_publisher`) and a controller manager with the trajectory controller and joint state broadcaster active. A goal example is in [docs/moveit/move_group.md › Example](docs/moveit/move_group.md#example).

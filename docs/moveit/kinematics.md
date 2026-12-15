@@ -63,7 +63,7 @@ class MyIk final : public srf_manipulation::MoveItKinematicsPlugin {
 
 auto kinematics = srf_manipulation::builtin_kinematics();
 kinematics.add("my_pkg/MyIk", [] { return std::make_unique<MyIk>(); });
-srf_manipulation::MoveGroup mg(context, "move_group", {{"kinematics.plugin", std::string("my_pkg/MyIk")}},
+srf_manipulation::MoveGroupNode mg(context, "move_group", {{"kinematics.plugin", std::string("my_pkg/MyIk")}},
                           kinematics);
 ```
 

@@ -21,18 +21,18 @@ namespace srf_manipulation {
 // Nav2 controller_server에 대응하는 MoveIt 실행 노드.
 //   moveit/execute action: 완성된 궤적을 joint_trajectory_controller로 보낸다.
 //   IK/planning은 하지 않는다. controller 전환과 goal 거부는 여기서만 일어난다.
-class MoveItExecutor final : public srf_engine::Node {
+class MoveItExecutorNode final : public srf_engine::Node {
  public:
   using ExecuteHandle =
       srf_engine::ServerGoalHandle<srf_manipulation::ExecuteGoal, srf_manipulation::ExecuteFeedback>;
 
-  explicit MoveItExecutor(srf_engine::Context& context, std::string name = "moveit_executor",
+  explicit MoveItExecutorNode(srf_engine::Context& context, std::string name = "moveit_executor",
                           std::map<std::string, srf_engine::ParamValue> parameters = {},
                           ControllerManagerRegistry controllers = builtin_controller_managers());
-  ~MoveItExecutor() override;
+  ~MoveItExecutorNode() override;
 
-  MoveItExecutor(const MoveItExecutor&) = delete;
-  MoveItExecutor& operator=(const MoveItExecutor&) = delete;
+  MoveItExecutorNode(const MoveItExecutorNode&) = delete;
+  MoveItExecutorNode& operator=(const MoveItExecutorNode&) = delete;
 
  private:
   void on_joint_states(const srf_engine::msgs::JointState& message);

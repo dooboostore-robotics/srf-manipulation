@@ -56,7 +56,7 @@ struct PlanGoal {
   MoveGroupGoal request;
   std::array<double, 4> start{};
   bool has_start = false;
-  // 궤적에 넣을 그리퍼 위치 [m]. MoveGroup이 현재 값을 채워 보낸다.
+  // 궤적에 넣을 그리퍼 위치 [m]. MoveGroupNode이 현재 값을 채워 보낸다.
   double grip = 0.0;
   // true면 IK 해만 돌려주고 궤적은 만들지 않는다 (드래그 미리보기).
   bool preview = false;

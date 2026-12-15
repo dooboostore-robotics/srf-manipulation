@@ -22,9 +22,9 @@ namespace srf_manipulation {
 
 // MoveIt move_group의 축소판 (오케스트레이터).
 //   move_action(nav2식 action) + Viz용 moveit_* 토픽/서비스를 제공한다.
-//   planning은 MoveItPlanner, controller 실행은 MoveItExecutor 노드가 맡는다.
+//   planning은 MoveItPlannerNode, controller 실행은 MoveItExecutorNode 노드가 맡는다.
 //   여기서는 IK/플래너/컨트롤러를 직접 건드리지 않는다.
-class MoveGroup final : public srf_engine::Node {
+class MoveGroupNode final : public srf_engine::Node {
  public:
   using MoveHandle = srf_engine::ServerGoalHandle<srf_manipulation::MoveGroupGoal, srf_manipulation::MoveGroupFeedback>;
   using PlanClient = srf_engine::ActionClient<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback,
@@ -36,12 +36,12 @@ class MoveGroup final : public srf_engine::Node {
   using ExecuteHandle = srf_engine::ClientGoalHandle<srf_manipulation::ExecuteGoal, srf_manipulation::ExecuteFeedback,
                                          srf_manipulation::ExecuteResult>;
 
-  explicit MoveGroup(srf_engine::Context& context, std::string name = "move_group",
+  explicit MoveGroupNode(srf_engine::Context& context, std::string name = "move_group",
                      std::map<std::string, srf_engine::ParamValue> parameters = {});
-  ~MoveGroup() override;
+  ~MoveGroupNode() override;
 
-  MoveGroup(const MoveGroup&) = delete;
-  MoveGroup& operator=(const MoveGroup&) = delete;
+  MoveGroupNode(const MoveGroupNode&) = delete;
+  MoveGroupNode& operator=(const MoveGroupNode&) = delete;
 
  private:
   struct Target {

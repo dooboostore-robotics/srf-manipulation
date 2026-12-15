@@ -57,7 +57,7 @@ The request's limits are filled from MoveGroup parameters (`max_joint_speed`, `m
 
 ```cpp
 // Always joint space
-srf_manipulation::MoveGroup mg(context, "move_group",
+srf_manipulation::MoveGroupNode mg(context, "move_group",
                           {{"planner.plugin", std::string("srf_moveit/JointSpacePlanner")}});
 
 // Writing your own: wrap the default run() to slow things down
@@ -72,7 +72,7 @@ class SlowPlanner final : public srf_manipulation::MoveItPlannerPlugin {
 };
 auto planners = srf_manipulation::builtin_planners();
 planners.add("my_pkg/SlowPlanner", [] { return std::make_unique<SlowPlanner>(); });
-// MoveGroup(context, name, params, builtin_kinematics(), planners)
+// MoveGroupNode(context, name, params, builtin_kinematics(), planners)
 ```
 
 ## Compared with ROS 2 MoveIt

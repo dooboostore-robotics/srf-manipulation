@@ -18,7 +18,7 @@
 
 namespace srf_manipulation {
 
-// 관절 하나의 위치·속도 (ArmServo 의 한 축).
+// 관절 하나의 위치·속도 (ArmServoNode 의 한 축).
 struct ServoAxis {
   double position = 0.0;
   double velocity = 0.0;
@@ -43,10 +43,10 @@ inline ServoAxis servo_step(ServoAxis axis, double target, double dt, double max
 //   arm_servo/joint_target (JointState — 이름 또는 순서로 joint1~4) → 그대로
 //   → 관절마다 속도·가속 한계로 → command_topic (joint_state_mux 입력). 그리퍼는 마지막 명령값을 그대로 낸다.
 //   입력이 input_timeout 동안 없으면 감속해 서고 내기를 멈춘다 (mux 가 MoveIt 으로 돌아간다).
-class ArmServo final : public srf_engine::Node {
+class ArmServoNode final : public srf_engine::Node {
  public:
-  ~ArmServo() override;
-  explicit ArmServo(srf_engine::Context& context, std::string name = "arm_servo", std::map<std::string, srf_engine::ParamValue> parameters = {});
+  ~ArmServoNode() override;
+  explicit ArmServoNode(srf_engine::Context& context, std::string name = "arm_servo", std::map<std::string, srf_engine::ParamValue> parameters = {});
 
  private:
   void on_robot_description(const srf_engine::msgs::String& message);

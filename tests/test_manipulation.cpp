@@ -1,4 +1,4 @@
-// Arm planning (MoveGroup with kinematics / planner plugins), the analytic ArmChain IK and ArmServo.
+// Arm planning (MoveGroupNode with kinematics / planner plugins), the analytic ArmChain IK and ArmServoNode.
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -10,16 +10,16 @@
 
 #include "srf_engine/action.hpp"
 #include "srf_engine/context.hpp"
-#include "srf_manipulation/nodes/move_group.hpp"
-#include "srf_manipulation/nodes/moveit_executor.hpp"
-#include "srf_manipulation/nodes/moveit_planner.hpp"
-#include "srf_manipulation/nodes/arm_servo.hpp"
+#include "srf_manipulation/nodes/move_group_node.hpp"
+#include "srf_manipulation/nodes/moveit_executor_node.hpp"
+#include "srf_manipulation/nodes/moveit_planner_node.hpp"
+#include "srf_manipulation/nodes/arm_servo_node.hpp"
 #include "srf_engine/msgs/control_msgs.hpp"
 #include "srf_manipulation/msgs.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/time/time.hpp"
-#include "srf_engine/control/controller_manager.hpp"
+#include "srf_engine/control/controller_manager_node.hpp"
 #include "srf_engine/urdf.hpp"
 
 #include "test_framework.hpp"
@@ -221,7 +221,7 @@ SRF_TEST(moveit_move_group_action_with_plugins) {
     hardware = system.get();
     return system;
   });
-  srf_engine::control::ControllerManager manager(
+  srf_engine::control::ControllerManagerNode manager(
       context, "controller_manager",
       {{"update_rate", 50.0},
        {"hardware.plugin", std::string("test/MockArmSystem")},
@@ -250,10 +250,10 @@ SRF_TEST(moveit_move_group_action_with_plugins) {
       {"controller_manager.plugin", std::string("srf_moveit/SimpleControllerManager")},
       {"controller_manager.action",
        std::string("joint_trajectory_controller/follow_joint_trajectory")}};
-  srf_manipulation::MoveItPlanner planner(context, "moveit_planner", moveit_parameters, kinematics,
+  srf_manipulation::MoveItPlannerNode planner(context, "moveit_planner", moveit_parameters, kinematics,
                                      planners);
-  srf_manipulation::MoveItExecutor executor(context, "moveit_executor", moveit_parameters);
-  srf_manipulation::MoveGroup move(context, "move_group", moveit_parameters);
+  srf_manipulation::MoveItExecutorNode executor(context, "moveit_executor", moveit_parameters);
+  srf_manipulation::MoveGroupNode move(context, "move_group", moveit_parameters);
 
   srf_engine::Node sim(context, "sim");
   std::atomic<int> state_messages{0};
@@ -431,7 +431,7 @@ SRF_TEST(arm_servo_follows_and_releases) {
   srf_engine::Context::Options options;
   options.time_source = time_source;
   srf_engine::Context context(options);
-  srf_manipulation::ArmServo servo(context, "arm_servo");
+  srf_manipulation::ArmServoNode servo(context, "arm_servo");
   srf_engine::Node io(context, "arm_servo_io");
   std::vector<srf_engine::msgs::JointState> out;
   auto sub = io.subscribe<srf_engine::msgs::JointState>("arm_joint_command_servo", [&](const srf_engine::msgs::JointState& m) { out.push_back(m); });

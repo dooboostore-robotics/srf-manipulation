@@ -1,4 +1,4 @@
-#include "srf_manipulation/nodes/move_group.hpp"
+#include "srf_manipulation/nodes/move_group_node.hpp"
 
 #include "srf_manipulation/codecs.hpp"
 
@@ -73,7 +73,7 @@ int move_error_from_plan(int code) {
 
 }  // namespace
 
-MoveGroup::MoveGroup(srf_engine::Context& context, std::string name,
+MoveGroupNode::MoveGroupNode(srf_engine::Context& context, std::string name,
                      std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)),
       base_link_(declare_parameter<std::string>("base_link", "base_link")),
@@ -109,7 +109,7 @@ MoveGroup::MoveGroup(srf_engine::Context& context, std::string name,
   action_ = std::make_unique<srf_engine::ActionServer<srf_manipulation::MoveGroupGoal,
                                           srf_manipulation::MoveGroupFeedback,
                                           srf_manipulation::MoveGroupResult>>(
-      context, srf_manipulation::MOVE_ACTION,
+      *this, srf_manipulation::MOVE_ACTION,
       [this](MoveHandle& handle) { return execute_move(handle.goal(), &handle); },
       [this](const srf_manipulation::MoveGroupGoal&) { return !busy_.load(); });
   tick_timer_ = create_timer(0.05, [this] { tick(); });
@@ -120,7 +120,7 @@ MoveGroup::MoveGroup(srf_engine::Context& context, std::string name,
                 srf_manipulation::EXECUTE_ACTION);
 }
 
-MoveGroup::~MoveGroup() {
+MoveGroupNode::~MoveGroupNode() {
   shutdown();  // 타이머 콜백이 멤버를 만지기 전에 멈춘다
   cancel_requested_.store(true);
   if (action_) {
@@ -137,7 +137,7 @@ MoveGroup::~MoveGroup() {
   }
 }
 
-void MoveGroup::on_robot_description(const srf_engine::msgs::String& message) {
+void MoveGroupNode::on_robot_description(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (message.data.empty() || message.data == robot_description_) {
     return;
@@ -153,7 +153,7 @@ void MoveGroup::on_robot_description(const srf_engine::msgs::String& message) {
   publish_state_locked();
 }
 
-bool MoveGroup::rebuild_chain(std::string& error) {
+bool MoveGroupNode::rebuild_chain(std::string& error) {
   chain_ready_ = false;
   try {
     const srf_engine::UrdfRobot robot = srf_engine::parse_urdf(robot_description_);
@@ -182,7 +182,7 @@ bool MoveGroup::rebuild_chain(std::string& error) {
   }
 }
 
-void MoveGroup::on_joint_states(const srf_engine::msgs::JointState& message) {
+void MoveGroupNode::on_joint_states(const srf_engine::msgs::JointState& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   std::map<std::string, double> values;
   for (std::size_t i = 0; i < message.name.size() && i < message.position.size(); ++i) {
@@ -204,7 +204,7 @@ void MoveGroup::on_joint_states(const srf_engine::msgs::JointState& message) {
   }
 }
 
-void MoveGroup::on_arm_status(const srf_engine::msgs::String& message) {
+void MoveGroupNode::on_arm_status(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   const std::string& text = message.data;
   const std::size_t start = text.find("err=");
@@ -234,7 +234,7 @@ void MoveGroup::on_arm_status(const srf_engine::msgs::String& message) {
   arm_errors_ = errors;
 }
 
-bool MoveGroup::parse_target(const std::string& text, Target& target, std::string& error) const {
+bool MoveGroupNode::parse_target(const std::string& text, Target& target, std::string& error) const {
   std::vector<std::string> fields;
   std::stringstream stream(text);
   std::string token;
@@ -271,7 +271,7 @@ bool MoveGroup::parse_target(const std::string& text, Target& target, std::strin
   return true;
 }
 
-bool MoveGroup::current_joints(std::array<double, 4>& joints) const {
+bool MoveGroupNode::current_joints(std::array<double, 4>& joints) const {
   if (!current_) {
     return false;
   }
@@ -279,7 +279,7 @@ bool MoveGroup::current_joints(std::array<double, 4>& joints) const {
   return true;
 }
 
-bool MoveGroup::has_arm_error_locked() const {
+bool MoveGroupNode::has_arm_error_locked() const {
   for (int error : arm_errors_) {
     if (error > 0) {
       return true;
@@ -288,9 +288,9 @@ bool MoveGroup::has_arm_error_locked() const {
   return false;
 }
 
-std::array<int, 5> MoveGroup::arm_errors_locked() const { return arm_errors_; }
+std::array<int, 5> MoveGroupNode::arm_errors_locked() const { return arm_errors_; }
 
-void MoveGroup::sync_request_locked(const srf_manipulation::MoveGroupGoal& request) {
+void MoveGroupNode::sync_request_locked(const srf_manipulation::MoveGroupGoal& request) {
   // move_action은 moveit_target 토픽을 거치지 않는다. goal을 UI 목표 상태로 옮겨야
   // Plan 실패 후 target 마커가 옛 위치/자세로 되돌아가지 않는다.
   target_.reset();
@@ -320,7 +320,7 @@ void MoveGroup::sync_request_locked(const srf_manipulation::MoveGroupGoal& reque
   target_ = target;
 }
 
-bool MoveGroup::build_plan_goal_locked(const srf_manipulation::MoveGroupGoal& request, bool preview,
+bool MoveGroupNode::build_plan_goal_locked(const srf_manipulation::MoveGroupGoal& request, bool preview,
                                        srf_manipulation::PlanGoal& goal, std::string& error) const {
   if (!current_) {
     error = "joint_states가 없다";
@@ -334,7 +334,7 @@ bool MoveGroup::build_plan_goal_locked(const srf_manipulation::MoveGroupGoal& re
   return true;
 }
 
-srf_manipulation::PlanResult MoveGroup::plan_request(const srf_manipulation::MoveGroupGoal& request,
+srf_manipulation::PlanResult MoveGroupNode::plan_request(const srf_manipulation::MoveGroupGoal& request,
                                                  bool preview) {
   srf_manipulation::PlanResult result;
   srf_manipulation::PlanGoal goal;
@@ -371,7 +371,7 @@ srf_manipulation::PlanResult MoveGroup::plan_request(const srf_manipulation::Mov
   }
 }
 
-bool MoveGroup::plan_current(bool preview, std::string& error) {
+bool MoveGroupNode::plan_current(bool preview, std::string& error) {
   srf_manipulation::MoveGroupGoal request;
   bool preview_flag = preview;
   {
@@ -427,7 +427,7 @@ bool MoveGroup::plan_current(bool preview, std::string& error) {
   return true;
 }
 
-void MoveGroup::apply_plan_locked(const srf_manipulation::PlanResult& plan) {
+void MoveGroupNode::apply_plan_locked(const srf_manipulation::PlanResult& plan) {
   goal_ = plan.goal_joints;
   if (plan.trajectory.points.empty()) {
     trajectory_.reset();
@@ -484,12 +484,12 @@ void MoveGroup::apply_plan_locked(const srf_manipulation::PlanResult& plan) {
   publish_status_locked(status.str());
 }
 
-void MoveGroup::publish_status_locked(const std::string& text) {
+void MoveGroupNode::publish_status_locked(const std::string& text) {
   status_text_ = text;
   publish("moveit_status", srf_engine::msgs::String{text}, srf_engine::QOS_DEFAULT);
 }
 
-void MoveGroup::publish_state_locked() {
+void MoveGroupNode::publish_state_locked() {
   std::ostringstream stream;
   stream.precision(4);
   stream << std::fixed;
@@ -511,7 +511,7 @@ void MoveGroup::publish_state_locked() {
   last_state_ = now();
 }
 
-void MoveGroup::publish_target_pose_locked() {
+void MoveGroupNode::publish_target_pose_locked() {
   if (!chain_ready_ || !target_) {
     return;
   }
@@ -529,13 +529,13 @@ void MoveGroup::publish_target_pose_locked() {
   publish("moveit_target_pose", make_pose(base_link_.value(), transform, now()), srf_engine::QOS_DEFAULT);
 }
 
-void MoveGroup::publish_path_locked(
+void MoveGroupNode::publish_path_locked(
     const std::string& topic,
     const std::vector<std::pair<std::string, srf_engine::msgs::Transform>>& links) {
   publish(topic, make_path(base_link_.value(), links, now()), srf_engine::QOS_DEFAULT);
 }
 
-void MoveGroup::publish_preview_locked(int index, bool include_planned_path) {
+void MoveGroupNode::publish_preview_locked(int index, bool include_planned_path) {
   if (!chain_ready_) {
     return;
   }
@@ -575,7 +575,7 @@ void MoveGroup::publish_preview_locked(int index, bool include_planned_path) {
   publish_target_pose_locked();
 }
 
-void MoveGroup::on_target(const srf_engine::msgs::String& message) {
+void MoveGroupNode::on_target(const srf_engine::msgs::String& message) {
   Target target;
   std::string error;
   if (!parse_target(message.data, target, error)) {
@@ -607,7 +607,7 @@ void MoveGroup::on_target(const srf_engine::msgs::String& message) {
   (void)plan_current(target.preview, error);
 }
 
-void MoveGroup::on_preset(const srf_engine::msgs::String& message) {
+void MoveGroupNode::on_preset(const srf_engine::msgs::String& message) {
   if (srf_engine::strings::trim(message.data).empty()) {  // 이름이 있는지는 planner 가 본다 (pose_names — "자세 없음: …")
     std::lock_guard<std::mutex> lock(mutex_);
     publish_status_locked("Preset 오류: 자세 이름이 없다");
@@ -636,7 +636,7 @@ void MoveGroup::on_preset(const srf_engine::msgs::String& message) {
   (void)plan_current(false, error);
 }
 
-void MoveGroup::on_plan(const srf_engine::msgs::Empty&) {
+void MoveGroupNode::on_plan(const srf_engine::msgs::Empty&) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (executing_ || busy_.load()) {
@@ -651,7 +651,7 @@ void MoveGroup::on_plan(const srf_engine::msgs::Empty&) {
   (void)plan_current(false, error);
 }
 
-bool MoveGroup::send_execute(const srf_engine::msgs::control::JointTrajectory& trajectory,
+bool MoveGroupNode::send_execute(const srf_engine::msgs::control::JointTrajectory& trajectory,
                              const std::string& controller, bool action_owned,
                              std::string& error) {
   try {
@@ -677,7 +677,7 @@ bool MoveGroup::send_execute(const srf_engine::msgs::control::JointTrajectory& t
   }
 }
 
-void MoveGroup::on_execute_feedback(const srf_manipulation::ExecuteFeedback& feedback) {
+void MoveGroupNode::on_execute_feedback(const srf_manipulation::ExecuteFeedback& feedback) {
   std::lock_guard<std::mutex> lock(mutex_);
   execute_progress_ = feedback.progress;
   preview_index_ = feedback.index;
@@ -695,7 +695,7 @@ void MoveGroup::on_execute_feedback(const srf_manipulation::ExecuteFeedback& fee
   }
 }
 
-void MoveGroup::finish_execution_locked(const srf_manipulation::ExecuteResult& result) {
+void MoveGroupNode::finish_execution_locked(const srf_manipulation::ExecuteResult& result) {
   executing_ = false;
   execute_handle_.reset();
   busy_.store(false);
@@ -711,7 +711,7 @@ void MoveGroup::finish_execution_locked(const srf_manipulation::ExecuteResult& r
   publish_state_locked();
 }
 
-void MoveGroup::on_execute(const srf_engine::msgs::Empty&) {
+void MoveGroupNode::on_execute(const srf_engine::msgs::Empty&) {
   if (busy_.exchange(true)) {
     std::lock_guard<std::mutex> lock(mutex_);
     publish_status_locked("Execute: 이미 실행 중");
@@ -751,7 +751,7 @@ void MoveGroup::on_execute(const srf_engine::msgs::Empty&) {
   }
 }
 
-void MoveGroup::on_cancel(const srf_engine::msgs::Empty&) {
+void MoveGroupNode::on_cancel(const srf_engine::msgs::Empty&) {
   std::shared_ptr<ExecuteHandle> handle;
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -765,7 +765,7 @@ void MoveGroup::on_cancel(const srf_engine::msgs::Empty&) {
   }
 }
 
-bool MoveGroup::on_scrub(const srf_engine::msgs::String& message) {
+bool MoveGroupNode::on_scrub(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (executing_ || busy_.load()) {
     publish_status_locked("Preview: Execute 중에는 scrub할 수 없다");
@@ -794,7 +794,7 @@ bool MoveGroup::on_scrub(const srf_engine::msgs::String& message) {
   return true;
 }
 
-void MoveGroup::tick() {
+void MoveGroupNode::tick() {
   std::shared_ptr<ExecuteHandle> finished;
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -827,7 +827,7 @@ void MoveGroup::tick() {
   }
 }
 
-void MoveGroup::heartbeat() {
+void MoveGroupNode::heartbeat() {
   std::lock_guard<std::mutex> lock(mutex_);
   publish_state_locked();
   publish_status_locked(status_text_);
@@ -854,7 +854,7 @@ void MoveGroup::heartbeat() {
   }
 }
 
-srf_manipulation::MoveGroupResult MoveGroup::execute_move(const srf_manipulation::MoveGroupGoal& request,
+srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipulation::MoveGroupGoal& request,
                                                       MoveHandle* handle) {
   srf_manipulation::MoveGroupResult result;
   if (busy_.exchange(true)) {

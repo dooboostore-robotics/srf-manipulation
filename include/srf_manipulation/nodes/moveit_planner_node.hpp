@@ -20,18 +20,18 @@ namespace srf_manipulation {
 // Nav2 planner_server에 대응하는 MoveIt planning 노드.
 //   moveit/plan action: (목표 자세, 시작 관절) → 관절 궤적.
 //   컨트롤러/실행 상태를 전혀 모른다. IK 실패와 컨트롤러 거부가 섞이지 않는다.
-class MoveItPlanner final : public srf_engine::Node {
+class MoveItPlannerNode final : public srf_engine::Node {
  public:
   using PlanHandle = srf_engine::ServerGoalHandle<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback>;
 
-  explicit MoveItPlanner(srf_engine::Context& context, std::string name = "moveit_planner",
+  explicit MoveItPlannerNode(srf_engine::Context& context, std::string name = "moveit_planner",
                          std::map<std::string, srf_engine::ParamValue> parameters = {},
                          KinematicsRegistry kinematics = builtin_kinematics(),
                          PlannerRegistry planners = builtin_planners());
-  ~MoveItPlanner() override;
+  ~MoveItPlannerNode() override;
 
-  MoveItPlanner(const MoveItPlanner&) = delete;
-  MoveItPlanner& operator=(const MoveItPlanner&) = delete;
+  MoveItPlannerNode(const MoveItPlannerNode&) = delete;
+  MoveItPlannerNode& operator=(const MoveItPlannerNode&) = delete;
 
  private:
   void on_robot_description(const srf_engine::msgs::String& message);
