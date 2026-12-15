@@ -1,3 +1,5 @@
+English · [한국어](README_KO.md)
+
 # srf-manipulation
 
 Arm planning and control for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2–style C++ robotics framework: a scaled-down **MoveIt `move_group`** (IK → trajectory planning → execution on a JointTrajectoryController), an **arm servo** that follows a moving target without replanning, and the **URDF arm chain** (FK, IK, trajectory timing) they share. It is built for 4-axis arms shaped like OpenMANIPULATOR-X.

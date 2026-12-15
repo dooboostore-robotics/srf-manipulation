@@ -7,7 +7,7 @@
 #include <utility>
 
 #include "srf_engine/qos.hpp"
-#include "srf_engine/tf/math.hpp"
+#include "srf_engine/math.hpp"
 #include "srf_engine/urdf.hpp"
 #include "srf_engine/util/strings.hpp"
 
@@ -202,7 +202,7 @@ bool MoveItPlanner::goal_from_request_locked(const srf_manipulation::PlanGoal& g
     error = "target z가 바닥/작업영역보다 낮다";
     return false;
   }
-  const auto rpy = srf_engine::tfmath::to_rpy(request.target_pose.pose.orientation);
+  const auto rpy = srf_engine::math::to_rpy(request.target_pose.pose.orientation);
   // pitch_down 규약: +가 아래. orientation의 rpy.pitch와 같은 부호다.
   const double pitch = rpy.pitch;
   const double yaw = rpy.yaw;
@@ -249,7 +249,7 @@ bool MoveItPlanner::nearest_pitch_hint_locked(const srf_manipulation::PlanGoal& 
                                               std::string& hint) const {
   const auto& position = goal.request.target_pose.pose.position;
   const srf_engine::msgs::Vector3 target{position.x, position.y, position.z};
-  const double yaw = srf_engine::tfmath::to_rpy(goal.request.target_pose.pose.orientation).yaw;
+  const double yaw = srf_engine::math::to_rpy(goal.request.target_pose.pose.orientation).yaw;
   const double base = std::clamp(requested_pitch, -1.5, 1.5);
   const auto reachable = [this, &target, &yaw, &goal](double candidate) {
     std::array<double, 4> solution{};

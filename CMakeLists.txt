@@ -34,6 +34,7 @@ add_library(srf_manipulation STATIC
   src/arm_chain.cpp
   src/nodes/arm_servo.cpp
   src/kinematics/arm_chain_kinematics.cpp
+  src/kinematics/kinematics_base.cpp
   src/planners/cartesian_planner.cpp
   src/controllers/controller_manager_plugins.cpp
   src/planners/joint_space_planner.cpp

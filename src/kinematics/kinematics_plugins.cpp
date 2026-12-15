@@ -1,7 +1,8 @@
+#include "srf_manipulation/kinematics/kinematics_plugins.hpp"
+
 #include <memory>
 
 #include "srf_manipulation/kinematics/arm_chain_kinematics.hpp"
-#include "srf_manipulation/kinematics/kinematics_base.hpp"
 
 namespace srf_manipulation {
 

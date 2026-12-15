@@ -12,7 +12,7 @@
 #include <utility>
 
 #include "srf_engine/qos.hpp"
-#include "srf_engine/tf/math.hpp"
+#include "srf_engine/math.hpp"
 #include "srf_engine/urdf.hpp"
 #include "srf_engine/util/strings.hpp"
 
@@ -313,7 +313,7 @@ void MoveGroup::sync_request_locked(const srf_manipulation::MoveGroupGoal& reque
   target.x = position.x;
   target.y = position.y;
   target.z = position.z;
-  target.pitch = srf_engine::tfmath::to_rpy(request.target_pose.pose.orientation).pitch;
+  target.pitch = srf_engine::math::to_rpy(request.target_pose.pose.orientation).pitch;
   target.grip = grip_of(request.grip);
   target.cartesian = request.cartesian;
   target.preview = false;
@@ -383,13 +383,13 @@ bool MoveGroup::plan_current(bool preview, std::string& error) {
       request.grip = target_->grip;
       const srf_engine::msgs::Vector3 point{target_->x, target_->y, target_->z};
       const srf_engine::msgs::Vector3 proximal =
-          srf_engine::tfmath::apply(srf_engine::tfmath::inverse(chain_.base_to_proximal), point);
+          srf_engine::math::apply(srf_engine::math::inverse(chain_.base_to_proximal), point);
       const double yaw =
           std::atan2(proximal.y, proximal.x - chain_.proximal_joint_origin.translation.x);
       request.target_pose.header = srf_engine::msgs::Header{now(), base_link_.value()};
       request.target_pose.pose.position = {target_->x, target_->y, target_->z};
       request.target_pose.pose.orientation =
-          srf_engine::tfmath::from_rpy(0.0, target_->pitch, yaw);
+          srf_engine::math::from_rpy(0.0, target_->pitch, yaw);
     } else if (joint_goal_) {
       request.joint_goal.assign(joint_goal_->begin(), joint_goal_->end());
       request.cartesian = false;
@@ -520,11 +520,11 @@ void MoveGroup::publish_target_pose_locked() {
     transform = chain_.fk(*goal_);
   } else {
     const srf_engine::msgs::Vector3 point{target_->x, target_->y, target_->z};
-    const srf_engine::msgs::Vector3 proximal = srf_engine::tfmath::apply(srf_engine::tfmath::inverse(chain_.base_to_proximal), point);
+    const srf_engine::msgs::Vector3 proximal = srf_engine::math::apply(srf_engine::math::inverse(chain_.base_to_proximal), point);
     const double yaw =
         std::atan2(proximal.y, proximal.x - chain_.proximal_joint_origin.translation.x);
     transform = {{target_->x, target_->y, target_->z},
-                 srf_engine::tfmath::from_rpy(0.0, target_->pitch, yaw)};
+                 srf_engine::math::from_rpy(0.0, target_->pitch, yaw)};
   }
   publish("moveit_target_pose", make_pose(base_link_.value(), transform, now()), srf_engine::QOS_DEFAULT);
 }

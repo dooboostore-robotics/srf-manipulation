@@ -12,7 +12,7 @@
 #include "srf_manipulation/msgs.hpp"
 #include "srf_engine/node.hpp"
 
-#include "srf_manipulation/kinematics/kinematics_base.hpp"
+#include "srf_manipulation/kinematics/kinematics_plugins.hpp"
 #include "srf_manipulation/planners/planner_manager.hpp"
 
 namespace srf_manipulation {
