@@ -53,7 +53,7 @@ class MoveItControllerManagerPlugin {
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `controller_manager.action` | string | `"joint_trajectory_controller/follow_joint_trajectory"` | Action name to send to |
+| `controller_manager.action` | string | `"joint_trajectory_controller/follow_joint_trajectory"` | Action name to send to (read-only) |
 
 Registered name: `srf_moveit/SimpleControllerManager` (`builtin_controller_managers()`).
 

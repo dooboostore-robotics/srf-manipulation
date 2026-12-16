@@ -35,6 +35,8 @@ class MoveItPlannerNode final : public srf_engine::Node {
 
  private:
   void on_robot_description(const srf_engine::msgs::String& message);
+  void on_limits();
+  void store_pose(const std::string& pose, const std::vector<double>& joints);
   [[nodiscard]] bool rebuild_chain(std::string& error);
   [[nodiscard]] bool solve_ik_locked(const srf_engine::msgs::Vector3& target, double pitch,
                                      const std::array<double, 4>& seed,

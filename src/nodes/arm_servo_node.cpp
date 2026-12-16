@@ -10,32 +10,37 @@ namespace srf_manipulation {
 
 namespace {
 bool positive(double value) { return value > 0.0; }
+// 켤 때 정하는 배선 (토픽 · 링크 · 관절 이름) 은 읽기 전용 (ROS 2 read_only)
+const srf_engine::msgs::rcl_interfaces::ParameterDescriptor kReadOnly{.read_only = true};
 }  // namespace
 
 ArmServoNode::ArmServoNode(srf_engine::Context& context, std::string name, std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)),
-      base_link_(declare_parameter<std::string>("base_link", "base_link")),
-      tip_link_(declare_parameter<std::string>("tip_link", "end_effector_link")),
+      base_link_(declare_parameter<std::string>("base_link", "base_link", kReadOnly)),
+      tip_link_(declare_parameter<std::string>("tip_link", "end_effector_link", kReadOnly)),
       joint_names_(declare_parameter<std::vector<std::string>>(
-          "joint_names", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4"},
+          "joint_names", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4"}, kReadOnly,
           [](const std::vector<std::string>& value) { return value.size() == 4; })),
       gripper_joint_(declare_parameter<std::string>("gripper_joint", "gripper_left_joint")),
-      lower_limits_(declare_parameter<std::vector<double>>("lower_limits", std::vector<double>{})),  // 비면 URDF 체인 기본값
-      upper_limits_(declare_parameter<std::vector<double>>("upper_limits", std::vector<double>{})),
+      // 비면 URDF 체인 기본값. 서비스로 바꾸면 바로 (apply_limits)
+      lower_limits_(declare_parameter<std::vector<double>>("lower_limits", std::vector<double>{}, nullptr,
+                                                           [this](const std::vector<double>&) { apply_limits(); })),
+      upper_limits_(declare_parameter<std::vector<double>>("upper_limits", std::vector<double>{}, nullptr,
+                                                           [this](const std::vector<double>&) { apply_limits(); })),
       max_joint_speed_(declare_parameter<double>("max_joint_speed", 1.0, positive)),
       max_joint_accel_(declare_parameter<double>("max_joint_accel", 4.0, positive)),
-      frequency_(declare_parameter<double>("frequency", 100.0, positive)),
+      // 서비스로 바꾸면 타이머를 그 주기로 다시 만든다
+      frequency_(declare_parameter<double>("frequency", 100.0, positive, [this](double hz) {
+        timer_.cancel();
+        timer_ = create_timer(1.0 / hz, [this] { tick(); });
+      })),
       input_timeout_(declare_parameter<double>("input_timeout", 0.5, positive)),
-      target_topic_(declare_parameter<std::string>("target_topic", "arm_servo/target")),
-      joint_target_topic_(declare_parameter<std::string>("joint_target_topic", "arm_servo/joint_target")),
-      joint_states_topic_(declare_parameter<std::string>("joint_states_topic", "joint_states")),
-      gripper_command_topic_(declare_parameter<std::string>("gripper_command_topic", "arm_joint_command")),  // mux 출력: 그리퍼 마지막 명령값
+      target_topic_(declare_parameter<std::string>("target_topic", "arm_servo/target", kReadOnly)),
+      joint_target_topic_(declare_parameter<std::string>("joint_target_topic", "arm_servo/joint_target", kReadOnly)),
+      joint_states_topic_(declare_parameter<std::string>("joint_states_topic", "joint_states", kReadOnly)),
+      gripper_command_topic_(declare_parameter<std::string>("gripper_command_topic", "arm_joint_command", kReadOnly)),  // mux 출력: 그리퍼 마지막 명령값
       command_topic_(declare_parameter<std::string>("command_topic", "arm_joint_command_servo")) {
-  const srf_manipulation::ArmChain defaults;
-  for (std::size_t i = 0; i < 4; ++i) {
-    lower_[i] = lower_limits_.value().size() == 4 ? lower_limits_.value()[i] : defaults.lower[i];
-    upper_[i] = upper_limits_.value().size() == 4 ? upper_limits_.value()[i] : defaults.upper[i];
-  }
+  apply_limits();
   robot_description_subscription_ = subscribe<srf_engine::msgs::String>(
       "robot_description", [this](const srf_engine::msgs::String& message) { on_robot_description(message); }, srf_engine::QOS_LATCHED);
   joint_states_subscription_ = subscribe<srf_engine::msgs::JointState>(
@@ -54,6 +59,22 @@ ArmServoNode::ArmServoNode(srf_engine::Context& context, std::string name, std::
 
 ArmServoNode::~ArmServoNode() {
   shutdown();  // 타이머·구독 콜백이 멤버를 만지기 전에 멈춘다
+}
+
+// lower_limits · upper_limits → lower_/upper_ (4개가 아니면 ArmChain 기본값), 체인이 있으면 체인에도
+void ArmServoNode::apply_limits() {
+  const auto lower = lower_limits_.value();
+  const auto upper = upper_limits_.value();
+  const srf_manipulation::ArmChain defaults;
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (std::size_t i = 0; i < 4; ++i) {
+    lower_[i] = lower.size() == 4 ? lower[i] : defaults.lower[i];
+    upper_[i] = upper.size() == 4 ? upper[i] : defaults.upper[i];
+  }
+  if (chain_) {
+    chain_->lower = lower_;
+    chain_->upper = upper_;
+  }
 }
 
 void ArmServoNode::on_robot_description(const srf_engine::msgs::String& message) {

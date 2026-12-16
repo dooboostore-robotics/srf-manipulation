@@ -17,6 +17,17 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
+// 켤 때 정하는 배선 (링크 · 관절 이름 · 플러그인) 은 읽기 전용 (ROS 2 read_only)
+const srf_engine::msgs::rcl_interfaces::ParameterDescriptor kReadOnly{.read_only = true};
+
+// lower_limits · upper_limits (4개일 때만) 를 체인에 쓴다 — URDF 를 받을 때와 서비스로 바꿀 때
+void apply_limits(srf_manipulation::ArmChain& chain, const std::vector<double>& lower, const std::vector<double>& upper) {
+  for (std::size_t i = 0; i < 4; ++i) {
+    if (lower.size() == 4) chain.lower[i] = lower[i];
+    if (upper.size() == 4) chain.upper[i] = upper[i];
+  }
+}
+
 std::string preset_key(const std::string& text) {
   std::string mode = srf_engine::strings::trim(text);
   for (char& character : mode) {
@@ -31,14 +42,17 @@ MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string n
                              std::map<std::string, srf_engine::ParamValue> parameters,
                              KinematicsRegistry kinematics, PlannerRegistry planners)
     : Node(context, std::move(name), std::move(parameters)),
-      base_link_(declare_parameter<std::string>("base_link", "base_link")),
-      tip_link_(declare_parameter<std::string>("tip_link", "end_effector_link")),
+      base_link_(declare_parameter<std::string>("base_link", "base_link", kReadOnly)),
+      tip_link_(declare_parameter<std::string>("tip_link", "end_effector_link", kReadOnly)),
       joint_names_(declare_parameter<std::vector<std::string>>(
-          "joint_names", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4"})),
+          "joint_names", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4"}, kReadOnly)),
+      // 관절 한계는 서비스로 바꾸면 지금 체인에 바로 쓴다
       lower_limits_(declare_parameter<std::vector<double>>(
-          "lower_limits", std::vector<double>{-3.141592653589793, -2.20, -2.00, -2.00})),
+          "lower_limits", std::vector<double>{-3.141592653589793, -2.20, -2.00, -2.00}, nullptr,
+          [this](const std::vector<double>&) { on_limits(); })),
       upper_limits_(declare_parameter<std::vector<double>>(
-          "upper_limits", std::vector<double>{3.141592653589793, 2.20, 2.00, 2.20})),
+          "upper_limits", std::vector<double>{3.141592653589793, 2.20, 2.00, 2.20}, nullptr,
+          [this](const std::vector<double>&) { on_limits(); })),
       // 그리퍼 관절 범위 [하한, 상한] (m). 하한보다 작은 grip 요청은 "지금 그대로" (기본 -1)
       gripper_limits_(declare_parameter<std::vector<double>>("gripper_limits", std::vector<double>{0.0, 0.03})),
       max_joint_speed_(declare_parameter<double>("max_joint_speed", 0.35,
@@ -53,18 +67,16 @@ MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string n
           "sample_time", 0.05, [](double value) { return value > 0.0; })),
       min_tcp_z_(declare_parameter<double>("min_tcp_z", 0.02)),
       kinematics_plugin_(declare_parameter<std::string>("kinematics.plugin",
-                                                        "srf_moveit/ArmChainKinematics")),
+                                                        "srf_moveit/ArmChainKinematics", kReadOnly)),
       planner_plugin_(declare_parameter<std::string>("planner.plugin",
-                                                     "srf_moveit/CartesianPlanner")),
+                                                     "srf_moveit/CartesianPlanner", kReadOnly)),
       kinematics_registry_(std::move(kinematics)),
       planner_registry_(std::move(planners)) {
-  for (const auto& pose : declare_parameter<std::vector<std::string>>("pose_names", {}).value()) {
-    const auto joints = declare_parameter<std::vector<double>>("poses." + pose, {}).value();
-    if (joints.size() != 4) {
-      logger().error("MoveItPlanner: poses.%s 는 관절 4개여야 한다 (%zu개)", pose.c_str(), joints.size());
-      continue;
-    }
-    poses_[preset_key(pose)] = {joints[0], joints[1], joints[2], joints[3]};
+  // pose_names 는 어떤 poses.* 가 있는지 정해 읽기 전용, poses.<이름> 은 서비스로 바꾸면 바로
+  for (const auto& pose : declare_parameter<std::vector<std::string>>("pose_names", {}, kReadOnly).value()) {
+    store_pose(pose, declare_parameter<std::vector<double>>("poses." + pose, {}, nullptr,
+                                                            [this, pose](const std::vector<double>& joints) { store_pose(pose, joints); })
+                         .value());
   }
   if (joint_names_.value().size() != 4 || lower_limits_.value().size() != 4 ||
       upper_limits_.value().size() != 4) {
@@ -110,6 +122,23 @@ void MoveItPlannerNode::on_robot_description(const srf_engine::msgs::String& mes
   }
 }
 
+// 관절 4개가 아니면 그 자세는 없다 (시작할 때와 같다)
+void MoveItPlannerNode::store_pose(const std::string& pose, const std::vector<double>& joints) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (joints.size() != 4) {
+    logger().error("MoveItPlanner: poses.%s 는 관절 4개여야 한다 (%zu개)", pose.c_str(), joints.size());
+    poses_.erase(preset_key(pose));
+    return;
+  }
+  poses_[preset_key(pose)] = {joints[0], joints[1], joints[2], joints[3]};
+}
+
+// kinematics · planner 플러그인은 chain_ 을 가리키므로 제자리에서 바꾸면 다음 계획부터 쓴다
+void MoveItPlannerNode::on_limits() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  apply_limits(chain_, lower_limits_.value(), upper_limits_.value());
+}
+
 bool MoveItPlannerNode::rebuild_chain(std::string& error) {
   chain_ready_ = false;
   try {
@@ -119,14 +148,7 @@ bool MoveItPlannerNode::rebuild_chain(std::string& error) {
     if (!chain) {
       return false;
     }
-    for (std::size_t i = 0; i < 4; ++i) {
-      if (lower_limits_.value().size() == 4) {
-        chain->lower[i] = lower_limits_.value()[i];
-      }
-      if (upper_limits_.value().size() == 4) {
-        chain->upper[i] = upper_limits_.value()[i];
-      }
-    }
+    apply_limits(*chain, lower_limits_.value(), upper_limits_.value());
     chain_ = std::move(*chain);
     kinematics_ = kinematics_registry_.create(kinematics_plugin_.value());
     planner_ = planner_registry_.create(planner_plugin_.value());

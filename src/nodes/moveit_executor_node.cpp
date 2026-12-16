@@ -17,10 +17,13 @@ MoveItExecutorNode::MoveItExecutorNode(srf_engine::Context& context, std::string
                                std::map<std::string, srf_engine::ParamValue> parameters,
                                ControllerManagerRegistry controllers)
     : Node(context, std::move(name), std::move(parameters)),
+      // 관절 목록 · 컨트롤러 플러그인은 켤 때 정해 읽기 전용 (ROS 2 read_only). switch_service 등은 쓸 때 읽는다
       joint_names_(declare_parameter<std::vector<std::string>>(
-          "joint_names", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4"})),
+          "joint_names", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4"},
+          srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true})),
       controller_manager_plugin_(declare_parameter<std::string>(
-          "controller_manager.plugin", "srf_moveit/SimpleControllerManager")),
+          "controller_manager.plugin", "srf_moveit/SimpleControllerManager",
+          srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true})),
       switch_service_(declare_parameter<std::string>(
           "controller_manager.switch_service", "controller_manager/switch_controller")),
       trajectory_controller_(declare_parameter<std::string>(

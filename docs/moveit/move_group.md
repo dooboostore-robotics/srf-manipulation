@@ -105,10 +105,10 @@ The result's `trajectory` holds the planned `JointTrajectory`.
 
 | Name | Type | Default | Validation | Description |
 |---|---|---|---|---|
-| `base_link` | string | `"base_link"` | | Chain start link and output frame |
-| `tip_link` | string | `"end_effector_link"` | | Chain end (TCP) |
-| `joint_names` | string[] | `["joint1","joint2","joint3","joint4"]` | Must have 4 (otherwise error log) | |
-| `lower_limits` | double[] | `[-π, -2.2, -2.0, -2.0]` | 4 values | Joint lower limits (override URDF values) |
+| `base_link` | string | `"base_link"` | | Chain start link and output frame (read-only) |
+| `tip_link` | string | `"end_effector_link"` | | Chain end (TCP) (read-only) |
+| `joint_names` | string[] | `["joint1","joint2","joint3","joint4"]` | Must have 4 (otherwise error log) | (read-only) |
+| `lower_limits` | double[] | `[-π, -2.2, -2.0, -2.0]` | 4 values | Joint lower limits (override URDF values; take effect when changed) |
 | `upper_limits` | double[] | `[π, 2.2, 2.0, 2.2]` | 4 values | Joint upper limits |
 | `max_joint_speed` | double | `0.35` | > 0 | rad/s |
 | `max_joint_accel` | double | `1.0` | > 0 | rad/s² |
@@ -117,10 +117,10 @@ The result's `trajectory` holds the planned `JointTrajectory`.
 | `sample_time` | double | `0.05` | > 0 | Trajectory point spacing (s) |
 | `min_tcp_z` | double | `0.02` | | Tool tip targets below this are rejected (m) |
 | `arm_stop_topic` | string | `"arm_stop"` | | |
-| `kinematics.plugin` | string | `"srf_moveit/ArmChainKinematics"` | | |
-| `planner.plugin` | string | `"srf_moveit/CartesianPlanner"` | | |
-| `controller_manager.plugin` | string | `"srf_moveit/SimpleControllerManager"` | | |
-| `controller_manager.action` | string | `"joint_trajectory_controller/follow_joint_trajectory"` | | Declared by SimpleControllerManager when the chain is ready |
+| `kinematics.plugin` | string | `"srf_moveit/ArmChainKinematics"` | | (read-only) |
+| `planner.plugin` | string | `"srf_moveit/CartesianPlanner"` | | (read-only) |
+| `controller_manager.plugin` | string | `"srf_moveit/SimpleControllerManager"` | | (read-only) |
+| `controller_manager.action` | string | `"joint_trajectory_controller/follow_joint_trajectory"` | | Declared by SimpleControllerManager when the chain is ready (read-only) |
 | `controller_manager.switch_service` | string | `"controller_manager/switch_controller"` | | See "Caveats" below |
 | `controller_manager.trajectory_controller` | string | `"joint_trajectory_controller"` | | |
 | `controller_manager.manual_controller` | string | `"arm_command_controller"` | | |

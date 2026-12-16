@@ -49,6 +49,7 @@ class ArmServoNode final : public srf_engine::Node {
   explicit ArmServoNode(srf_engine::Context& context, std::string name = "arm_servo", std::map<std::string, srf_engine::ParamValue> parameters = {});
 
  private:
+  void apply_limits();
   void on_robot_description(const srf_engine::msgs::String& message);
   void on_joint_states(const srf_engine::msgs::JointState& message);
   void on_gripper_command(const srf_engine::msgs::JointState& message);

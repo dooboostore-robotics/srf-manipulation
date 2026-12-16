@@ -66,6 +66,7 @@ class MoveGroupNode final : public srf_engine::Node {
   void tick();
   void heartbeat();
 
+  void on_limits();
   [[nodiscard]] bool rebuild_chain(std::string& error);
   [[nodiscard]] bool current_joints(std::array<double, 4>& joints) const;
   [[nodiscard]] bool parse_target(const std::string& text, Target& target, std::string& error) const;

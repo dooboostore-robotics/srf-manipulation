@@ -22,6 +22,17 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
+// 켤 때 정하는 배선 (링크 · 관절 이름 · 플러그인) 은 읽기 전용 (ROS 2 read_only)
+const srf_engine::msgs::rcl_interfaces::ParameterDescriptor kReadOnly{.read_only = true};
+
+// lower_limits · upper_limits (4개일 때만) 를 체인에 쓴다 — URDF 를 받을 때와 서비스로 바꿀 때
+void apply_limits(srf_manipulation::ArmChain& chain, const std::vector<double>& lower, const std::vector<double>& upper) {
+  for (std::size_t i = 0; i < 4; ++i) {
+    if (lower.size() == 4) chain.lower[i] = lower[i];
+    if (upper.size() == 4) chain.upper[i] = upper[i];
+  }
+}
+
 bool parse_double(const std::string& text, double& value) {
   try {
     std::size_t used = 0;
@@ -76,14 +87,17 @@ int move_error_from_plan(int code) {
 MoveGroupNode::MoveGroupNode(srf_engine::Context& context, std::string name,
                      std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)),
-      base_link_(declare_parameter<std::string>("base_link", "base_link")),
-      tip_link_(declare_parameter<std::string>("tip_link", "end_effector_link")),
+      base_link_(declare_parameter<std::string>("base_link", "base_link", kReadOnly)),
+      tip_link_(declare_parameter<std::string>("tip_link", "end_effector_link", kReadOnly)),
       joint_names_(declare_parameter<std::vector<std::string>>(
-          "joint_names", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4"})),
+          "joint_names", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4"}, kReadOnly)),
+      // 관절 한계는 서비스로 바꾸면 지금 체인에 바로 쓴다
       lower_limits_(declare_parameter<std::vector<double>>(
-          "lower_limits", std::vector<double>{-3.141592653589793, -2.20, -2.00, -2.00})),
+          "lower_limits", std::vector<double>{-3.141592653589793, -2.20, -2.00, -2.00}, nullptr,
+          [this](const std::vector<double>&) { on_limits(); })),
       upper_limits_(declare_parameter<std::vector<double>>(
-          "upper_limits", std::vector<double>{3.141592653589793, 2.20, 2.00, 2.20})),
+          "upper_limits", std::vector<double>{3.141592653589793, 2.20, 2.00, 2.20}, nullptr,
+          [this](const std::vector<double>&) { on_limits(); })),
       // 그리퍼 관절 범위 [하한, 상한] (m). 하한보다 작은 grip 요청은 "지금 그대로" (기본 -1)
       gripper_limits_(declare_parameter<std::vector<double>>("gripper_limits", std::vector<double>{0.0, 0.03})),
       min_tcp_z_(declare_parameter<double>("min_tcp_z", 0.02)),
@@ -153,6 +167,11 @@ void MoveGroupNode::on_robot_description(const srf_engine::msgs::String& message
   publish_state_locked();
 }
 
+void MoveGroupNode::on_limits() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  apply_limits(chain_, lower_limits_.value(), upper_limits_.value());
+}
+
 bool MoveGroupNode::rebuild_chain(std::string& error) {
   chain_ready_ = false;
   try {
@@ -162,16 +181,7 @@ bool MoveGroupNode::rebuild_chain(std::string& error) {
     if (!chain) {
       return false;
     }
-    if (lower_limits_.value().size() == 4) {
-      for (std::size_t i = 0; i < 4; ++i) {
-        chain->lower[i] = lower_limits_.value()[i];
-      }
-    }
-    if (upper_limits_.value().size() == 4) {
-      for (std::size_t i = 0; i < 4; ++i) {
-        chain->upper[i] = upper_limits_.value()[i];
-      }
-    }
+    apply_limits(*chain, lower_limits_.value(), upper_limits_.value());
     chain_ = std::move(*chain);
     chain_ready_ = true;
     logger().info("MoveGroup: URDF 체인 준비 (segments=%zu)", chain_.segments.size());

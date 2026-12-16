@@ -519,3 +519,119 @@ SRF_TEST(arm_chain_ik_rotated_joint1_origin) {
     CHECK_NEAR(pitch, chain->pitch_down(solution), 1e-6);
   }
 }
+
+namespace {
+
+namespace rcl = srf_engine::msgs::rcl_interfaces;
+
+// <node>/set_parameters 로 하나를 바꾸고 결과를 돌려준다
+rcl::SetParametersResult set_remote(srf_engine::Node& client, const std::string& node, const std::string& name, rcl::ParameterValue value) {
+  rcl::SetParametersRequest request;
+  rcl::Parameter parameter;
+  parameter.name = name;
+  parameter.value = std::move(value);
+  request.parameters.push_back(parameter);
+  const auto response = client.call_service<rcl::SetParametersRequest, rcl::SetParametersResponse>(node + "/set_parameters", request);
+  return response.results.empty() ? rcl::SetParametersResult{} : response.results[0];
+}
+
+rcl::ParameterValue double_value(double value) {
+  rcl::ParameterValue out;
+  out.type = static_cast<std::uint8_t>(rcl::ParameterType::Double);
+  out.double_value = value;
+  return out;
+}
+
+rcl::ParameterValue doubles_value(std::vector<double> value) {
+  rcl::ParameterValue out;
+  out.type = static_cast<std::uint8_t>(rcl::ParameterType::DoubleArray);
+  out.double_array_value = std::move(value);
+  return out;
+}
+
+rcl::ParameterValue string_value(std::string value) {
+  rcl::ParameterValue out;
+  out.type = static_cast<std::uint8_t>(rcl::ParameterType::String);
+  out.string_value = std::move(value);
+  return out;
+}
+
+}  // namespace
+
+// arm_servo: frequency 는 타이머를 다시 만들고 관절 한계는 바로 먹는다, 토픽은 읽기 전용
+SRF_TEST(arm_servo_parameters_live_and_read_only) {
+  auto time_source = std::make_shared<srf_engine::SimulatedTimeSource>();
+  srf_engine::Context::Options options;
+  options.time_source = time_source;
+  srf_engine::Context context(options);
+  srf_manipulation::ArmServoNode servo(context, "arm_servo");
+  srf_engine::Node io(context, "arm_servo_io");
+
+  CHECK(set_remote(io, "arm_servo", "frequency", double_value(50.0)).successful);
+  bool found = false;
+  for (const auto& timer : context.timers().stats())
+    if (timer.name == "arm_servo" && std::abs(timer.period - 0.02) < 1e-9) found = true;
+  CHECK(found);
+
+  CHECK(set_remote(io, "arm_servo", "upper_limits", doubles_value({0.5, 1.5, 1.5, 2.0})).successful);
+  const auto rejected = set_remote(io, "arm_servo", "target_topic", string_value("other"));
+  CHECK(!rejected.successful);
+  CHECK(rejected.reason.find("읽기 전용") != std::string::npos);
+
+  std::vector<srf_engine::msgs::JointState> out;
+  auto sub = io.subscribe<srf_engine::msgs::JointState>("arm_joint_command_servo", [&](const srf_engine::msgs::JointState& m) { out.push_back(m); });
+  srf_engine::msgs::JointState measured;
+  measured.name = {"joint1", "joint2", "joint3", "joint4"};
+  measured.position = {0.2, 0.0, 0.0, 0.0};
+  io.publish("joint_states", measured);
+  srf_engine::msgs::JointState target;
+  target.position = {0.7, 0.0, 0.0, 0.0};
+  for (double t = 0.0; t < 1.5; t += 0.01) {
+    io.publish("arm_servo/joint_target", target);
+    time_source->set(t + 0.01);
+  }
+  CHECK(!out.empty());
+  if (!out.empty()) CHECK_NEAR(0.5, out.back().position[0], 1e-9);  // 새 상한에서 선다
+}
+
+// moveit_planner: 관절 한계 · poses.* 는 서비스로 바꾸면 다음 계획부터, 플러그인 · pose_names 는 읽기 전용
+SRF_TEST(moveit_planner_parameters_live_and_read_only) {
+  srf_engine::Context context;
+  srf_manipulation::KinematicsRegistry kinematics;
+  kinematics.add("test/FakeKinematics", [] { return std::make_unique<FakeKinematics>(); });
+  srf_manipulation::PlannerRegistry planners;
+  planners.add("test/FakePlanner", [] { return std::make_unique<FakePlanner>(); });
+  srf_manipulation::MoveItPlannerNode planner(context, "moveit_planner",
+                                              {{"kinematics.plugin", std::string("test/FakeKinematics")},
+                                               {"planner.plugin", std::string("test/FakePlanner")},
+                                               {"pose_names", std::vector<std::string>{"home"}},
+                                               {"poses.home", std::vector<double>{0.0, 0.0, 0.0, 0.0}}},
+                                              kinematics, planners);
+  srf_engine::Node io(context, "moveit_planner_io");
+  io.publish("robot_description", srf_engine::msgs::String{kArmUrdf}, srf_engine::QOS_LATCHED);
+  srf_engine::ActionClient<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback, srf_manipulation::PlanResult> client(
+      context, srf_manipulation::PLAN_ACTION);
+  const auto plan = [&](const srf_manipulation::PlanGoal& goal) {
+    const auto result = client.send_goal(goal)->result(5.0);
+    return result.result.has_value() ? std::any_cast<srf_manipulation::PlanResult>(result.result) : srf_manipulation::PlanResult{};
+  };
+  srf_manipulation::PlanGoal joint_goal;
+  joint_goal.has_start = true;
+  joint_goal.preview = true;
+  joint_goal.request.joint_goal = {0.0, 0.5, 0.0, 0.0};
+  CHECK(wait_until([&] { return plan(joint_goal).error_code == srf_manipulation::PlanResult::NONE; }, 2.0));
+
+  CHECK(set_remote(io, "moveit_planner", "upper_limits", doubles_value({3.0, 0.4, 2.0, 2.2})).successful);
+  CHECK_EQ(srf_manipulation::PlanResult::INVALID_GOAL, plan(joint_goal).error_code);  // joint2 0.5 > 새 상한 0.4
+
+  CHECK(set_remote(io, "moveit_planner", "poses.home", doubles_value({0.1, 0.2, 0.3, 0.4})).successful);
+  srf_manipulation::PlanGoal preset = joint_goal;
+  preset.request.joint_goal.clear();
+  preset.request.preset = "home";
+  const auto home = plan(preset);
+  CHECK_EQ(srf_manipulation::PlanResult::NONE, home.error_code);
+  CHECK_NEAR(0.3, home.goal_joints[2], 1e-12);
+
+  CHECK(!set_remote(io, "moveit_planner", "kinematics.plugin", string_value("x")).successful);
+  CHECK(!set_remote(io, "moveit_planner", "tip_link", string_value("x")).successful);
+}
