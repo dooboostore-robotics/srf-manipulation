@@ -154,6 +154,26 @@ srf_manipulation::MoveGroupNode move_group(context, "move_group", arm);   // now
 
 The same `Context` needs a node that publishes `robot_description` (for example `robot_state_publisher`) and a controller manager with the trajectory controller and joint state broadcaster active. A goal example is in [docs/moveit/move_group.md › Example](docs/moveit/move_group.md#example).
 
+## Arm servo
+
+`ArmServoNode` subscribes to `robot_description`, `joint_states` and the target topics. A tip target (`{"x","y","z","pitch"}` in `base_link`, pitch = downward angle in rad) goes through IK to a joint target; a joint target (`JointState`, by name or order) is used as is. When IK fails it keeps the previous target. Each joint follows within the speed and acceleration limits, and the gripper is published with its last **commanded** value (the measured one before any command). With no input for `input_timeout` it decelerates, stops and stops publishing. There is no collision or floor check. Empty `lower_limits` / `upper_limits` mean the `ArmChain` defaults, not the URDF values.
+
+| Parameter | Default | |
+|---|---|---|
+| `base_link` / `tip_link` | `base_link` / `end_effector_link` | read-only |
+| `joint_names` | `[joint1, joint2, joint3, joint4]` | read-only |
+| `gripper_joint` | `gripper_left_joint` | |
+| `lower_limits` / `upper_limits` | `[]` | changeable |
+| `max_joint_speed` / `max_joint_accel` | `1.0` rad/s / `4.0` rad/s² | changeable |
+| `frequency` | `100.0` Hz | changeable |
+| `input_timeout` | `0.5` s | changeable |
+| `target_topic` / `joint_target_topic` | `arm_servo/target` / `arm_servo/joint_target` | read-only |
+| `joint_states_topic` | `joint_states` | read-only |
+| `gripper_command_topic` | `arm_joint_command` | read-only |
+| `command_topic` | `arm_joint_command_servo` | |
+
+The parameters of `move_group`, `moveit_planner` and `moveit_executor` (including named poses, `pose_names` · `poses.<name>`) are in [move_group.md](docs/moveit/move_group.md#parameters).
+
 ## Viewer plugin
 
 A manipulator panel for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) Qt viewer, under `viz/`: joint sliders, gripper, speed, Torque / STOW / HOME / E-STOP / Reset (sends `move_action` presets).

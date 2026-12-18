@@ -1,6 +1,6 @@
 # move_group — MoveGroup node
 
-> **Summary**: Builds an arm chain from `robot_description`, handles `move_action` goals as IK → trajectory planning → controller execution, and publishes status and preview topics for the viewer.
+> **Summary**: Builds an arm chain from `robot_description`, handles `move_action` goals by calling `moveit_planner` (`moveit/plan`: IK → trajectory) and then `moveit_executor` (`moveit/execute`: controller), and publishes status and preview topics for the viewer.
 
 ## When to use
 
@@ -12,7 +12,7 @@
 ```mermaid
 stateDiagram-v2
   [*] --> Waiting: created
-  Waiting --> Ready: robot_description received<br/>→ chain and plugins ready
+  Waiting --> Ready: robot_description received<br/>→ chain ready
   Ready --> Ready: joint_states received (update current joints)
   Ready --> Planning: move_action goal (not busy)
   Planning --> Ready: failure (INVALID_GOAL / PLANNING_FAILED)<br/>or plan_only done
@@ -25,25 +25,22 @@ stateDiagram-v2
 
 ## How it works
 
-1. **Build the chain**: when `robot_description` (a URDF string) arrives, it finds the 4 `joint_names` between `base_link` and `tip_link`, builds an `ArmChain`, and overrides the joint limits with `lower_limits` and `upper_limits`. It then creates and initializes the three plugins. If the same URDF arrives again, it is ignored.
-2. **Current joints**: values from `joint_states` are used as current only when all 4 `joint_names` are found (if any is missing, the state is "unknown"). If `gripper_left_joint` is present, the gripper value is remembered too.
-3. **Arm errors**: reads the `err=a,b,c,d,e;` part of the `arm_status` string; if any value is greater than 0, the arm is "in error". If an error occurs during execution, it publishes `arm_stop` and cancels the controller goal. While in error, new goals are rejected with `INVALID_GOAL`.
-4. **Choose the target** (goal field priority):
-   1. `preset` is `home` or `stow` → fixed joint values
-   2. `joint_goal` has 4 values → checked against joint limits
-   3. Otherwise → IK using the position of `target_pose` and **only the pitch** of its orientation (rejected if `z < min_tcp_z`). Yaw is not used, since the arm's structure determines it from position.
-5. **Plan**: passes current joints → target joints, whether `cartesian` is set, and the velocity and acceleration limits to the planner plugin.
-6. **Execute**: converts the trajectory to a `JointTrajectory`. Joint names are `joint_names` + **`gripper_left_joint`**, and the gripper value at each point is the goal's `grip` (clamped to 0~0.03 m; if negative, the current gripper value). It sends this via the controller_manager plugin, checks status every 10 ms, and publishes feedback every 0.1 s.
-7. **Viewer topics**: a 0.05 s timer publishes progress during execution, and a 1 s timer publishes status and previews. If there is no target yet, it uses the current TCP as the target marker and publishes `moveit_target_pose` (a handle to drag in the viewer).
+The work is split over three nodes in one `Context`: `MoveGroupNode` (goal intake, state, previews), `MoveItPlannerNode` (IK and trajectory, kinematics and planner plugins) and `MoveItExecutorNode` (controller-manager plugin). All three must be created; give them the same arm parameters.
 
-### Preset joint values (rad)
+1. **Build the chain**: when `robot_description` (a URDF string) arrives, move_group and moveit_planner each find the 4 `joint_names` between `base_link` and `tip_link`, build an `ArmChain` and override the joint limits with their own `lower_limits` / `upper_limits`. The planner also creates its kinematics and planner plugins. An identical URDF is ignored.
+2. **Current joints**: values from `joint_states` are used only when all 4 `joint_names` are present (otherwise "unknown"). `gripper_left_joint` is remembered too.
+3. **Arm errors**: the `err=a,b,c,d,e;` part of `arm_status`; any value above 0 means "in error". New goals are then rejected with `INVALID_GOAL` (the executor also refuses to run).
+4. **Plan**: move_group sends `moveit/plan` with the request and the current joints and waits up to 10 s. The planner picks the target in this order:
+   1. `preset` — a pose name from the planner's `pose_names` (case-insensitive; an unknown name fails and lists the known ones)
+   2. `joint_goal` with 4 values — checked against the joint limits
+   3. otherwise IK for the position and pitch of `target_pose` (rejected if `z < min_tcp_z`). The requested yaw must match the yaw the arm reaches within 0.12 rad; when the pitch is unreachable the error suggests a reachable one.
+5. **Trajectory**: `joint_names` + `gripper_left_joint`; every point carries the same gripper value: `grip` clamped to `gripper_limits`. A `grip` below the lower limit (default `-1`) keeps the last commanded value (before any command, the measured one). `speed` (clamped to 0.1~4.0) scales all speed and acceleration limits.
+6. **Execute** (unless `plan_only`): move_group sends `moveit/execute`. The executor switches to the trajectory controller, refuses to run if the trajectory start differs from the current joints by more than 0.08 rad, sends it through the controller-manager plugin, checks status every 10 ms and publishes feedback every 0.1 s.
+7. **Viewer topics**: execution feedback updates the preview; a 1 s timer republishes status and previews. With no target yet, the current TCP becomes the target marker (`moveit_target_pose`, a handle to drag in the viewer).
 
-| Name | joint1 | joint2 | joint3 | joint4 |
-|---|---|---|---|---|
-| `home` | 0.5 | −1.75 | 1.35 | 0.8 |
-| `stow` | 0.0 | −1.75 | 1.344 | 0.9023 |
+### Named poses
 
-These are hard-coded values for OpenMANIPULATOR-X.
+No poses are built in. Declare them on `moveit_planner`: `pose_names` (read-only list) and, for each name, `poses.<name>` = `[joint1, joint2, joint3, joint4]` in rad (changeable at run time).
 
 ## Interface
 
@@ -53,13 +50,15 @@ These are hard-coded values for OpenMANIPULATOR-X.
 
 | Goal field | Type | Use |
 |---|---|---|
-| `target_pose` | PoseStamped | Tool tip position (in `base_link`) + pitch (no frame transform) |
+| `target_pose` | PoseStamped | Tool tip position (in `base_link`) + pitch and yaw (no frame transform) |
 | `joint_goal` | double[] | Joint target when it has 4 values |
-| `preset` | string | `"home"` · `"stow"` (highest priority) |
+| `preset` | string | Pose name from `pose_names` (highest priority) |
 | `cartesian` | bool (`true`) | Request a straight-line TCP plan |
 | `plan_only` | bool (`false`) | Return the trajectory only, do not execute |
-| `grip` | double (`-1`) | Gripper target (m, 0~0.03); negative = keep current value |
-| `planner_id` · `controller` | string | **Ignored** |
+| `grip` | double (`-1`) | Gripper target (m); below the lower `gripper_limits` = keep the last commanded value |
+| `speed` | double (`1.0`) | Speed multiplier, clamped to 0.1~4.0 |
+| `planner_id` | string | Planner plugin for this goal; empty = `planner.plugin` |
+| `controller` | string | Controller-manager plugin for this goal; empty = `controller_manager.plugin` |
 
 | Feedback | Value |
 |---|---|
@@ -69,10 +68,10 @@ These are hard-coded values for OpenMANIPULATOR-X.
 | Result `error_code` | Value | When |
 |---|---|---|
 | `NONE` | 0 | Success (including plan_only) |
-| `UNKNOWN` | 1 | Waiting for URDF chain or joint_states |
-| `INVALID_GOAL` | 2 | Arm error, outside joint limits, below floor, IK failure |
+| `UNKNOWN` | 1 | Waiting for joint_states or the planner's URDF chain; planner not answering |
+| `INVALID_GOAL` | 2 | Arm error, unknown pose, outside joint limits, below floor, IK failure, start pose changed since planning |
 | `PLANNING_FAILED` | 3 | Planner failure |
-| `CONTROLLER_FAILED` | 4 | Controller rejected or failed; already executing |
+| `CONTROLLER_FAILED` | 4 | Executor or controller rejected or failed; already executing |
 | `CANCELLED` | 5 | Canceled |
 
 The result's `trajectory` holds the planned `JointTrajectory`.
@@ -99,47 +98,68 @@ The result's `trajectory` holds the planned `JointTrajectory`.
 
 ### Actions (client) and services (client)
 
-- `controller_manager.action` (default `joint_trajectory_controller/follow_joint_trajectory`) — called by SimpleControllerManager ([controllers.md](controllers.md)).
+| Node | Name | Kind |
+|---|---|---|
+| move_group | `moveit/plan`, `moveit/execute` | action clients |
+| moveit_executor | `controller_manager.action` (default `joint_trajectory_controller/follow_joint_trajectory`) | action client ([controllers.md](controllers.md)) |
+| moveit_executor | `controller_manager.switch_service` | service client, called before every execution |
+
+The planner publishes `moveit/planner_list` and the executor `moveit/controller_list` (`std_msgs/String`, comma-separated, latched).
 
 ### Parameters
 
-| Name | Type | Default | Validation | Description |
-|---|---|---|---|---|
-| `base_link` | string | `"base_link"` | | Chain start link and output frame (read-only) |
-| `tip_link` | string | `"end_effector_link"` | | Chain end (TCP) (read-only) |
-| `joint_names` | string[] | `["joint1","joint2","joint3","joint4"]` | Must have 4 (otherwise error log) | (read-only) |
-| `lower_limits` | double[] | `[-π, -2.2, -2.0, -2.0]` | 4 values | Joint lower limits (override URDF values; take effect when changed) |
-| `upper_limits` | double[] | `[π, 2.2, 2.0, 2.2]` | 4 values | Joint upper limits |
-| `max_joint_speed` | double | `0.35` | > 0 | rad/s |
-| `max_joint_accel` | double | `1.0` | > 0 | rad/s² |
-| `cartesian_speed` | double | `0.08` | > 0 | TCP m/s |
-| `cartesian_accel` | double | `0.25` | > 0 | TCP m/s² |
-| `sample_time` | double | `0.05` | > 0 | Trajectory point spacing (s) |
-| `min_tcp_z` | double | `0.02` | | Tool tip targets below this are rejected (m) |
-| `arm_stop_topic` | string | `"arm_stop"` | | |
-| `kinematics.plugin` | string | `"srf_moveit/ArmChainKinematics"` | | (read-only) |
-| `planner.plugin` | string | `"srf_moveit/CartesianPlanner"` | | (read-only) |
-| `controller_manager.plugin` | string | `"srf_moveit/SimpleControllerManager"` | | (read-only) |
-| `controller_manager.action` | string | `"joint_trajectory_controller/follow_joint_trajectory"` | | Declared by SimpleControllerManager when the chain is ready (read-only) |
-| `controller_manager.switch_service` | string | `"controller_manager/switch_controller"` | | See "Caveats" below |
-| `controller_manager.trajectory_controller` | string | `"joint_trajectory_controller"` | | |
-| `controller_manager.manual_controller` | string | `"arm_command_controller"` | | |
+`move_group`:
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `base_link` / `tip_link` | string | `"base_link"` / `"end_effector_link"` | Chain ends; `base_link` is the output frame (read-only) |
+| `joint_names` | string[] | `["joint1","joint2","joint3","joint4"]` | Must have 4 (read-only) |
+| `lower_limits` / `upper_limits` | double[] | `[-π, -2.2, -2.0, -2.0]` / `[π, 2.2, 2.0, 2.2]` | Joint limits, override the URDF; changeable |
+| `gripper_limits` | double[] | `[0.0, 0.03]` | Gripper range [m] |
+| `min_tcp_z` | double | `0.02` | Not used by `move_action` here; the planner's own value applies |
+| `arm_stop_topic` | string | `"arm_stop"` | |
+
+`moveit_planner` — the same `base_link`, `tip_link`, `joint_names`, limits, `gripper_limits` and `min_tcp_z`, plus:
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `max_joint_speed` / `max_joint_accel` | double > 0 | `0.35` / `1.0` | rad/s, rad/s² |
+| `cartesian_speed` / `cartesian_accel` | double > 0 | `0.08` / `0.25` | TCP m/s, m/s² |
+| `sample_time` | double > 0 | `0.05` | Trajectory point spacing [s] |
+| `kinematics.plugin` | string | `"srf_moveit/ArmChainKinematics"` | read-only |
+| `planner.plugin` | string | `"srf_moveit/CartesianPlanner"` | read-only |
+| `pose_names` | string[] | `[]` | Named poses (read-only) |
+| `poses.<name>` | double[4] | — | Joint values of that pose |
+
+`moveit_executor`:
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `joint_names` | string[] | `["joint1","joint2","joint3","joint4"]` | read-only |
+| `controller_manager.plugin` | string | `"srf_moveit/SimpleControllerManager"` | read-only |
+| `controller_manager.action` | string | `"joint_trajectory_controller/follow_joint_trajectory"` | Declared by SimpleControllerManager (read-only) |
+| `controller_manager.switch_service` | string | `"controller_manager/switch_controller"` | Empty = do not switch |
+| `controller_manager.trajectory_controller` | string | `"joint_trajectory_controller"` | Started before execution |
+| `controller_manager.manual_controller` | string | `"arm_command_controller"` | Stopped before execution |
 
 ## Example
 
 ```cpp
 #include "srf_manipulation/nodes/move_group_node.hpp"
+#include "srf_manipulation/nodes/moveit_executor_node.hpp"
+#include "srf_manipulation/nodes/moveit_planner_node.hpp"
 
-auto move_group = std::make_unique<srf_manipulation::MoveGroupNode>(
-    context, "move_group",
-    std::map<std::string, srf_engine::ParamValue>{
-        {"base_link", std::string("base_link")},
-        {"tip_link", std::string("end_effector_link")},
-        {"joint_names", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4"}},
-        {"max_joint_speed", 0.35},
-        {"cartesian_speed", 0.08},
-        {"planner.plugin", std::string("srf_moveit/CartesianPlanner")},
-        {"controller_manager.action", std::string("joint_trajectory_controller/follow_joint_trajectory")}});
+const std::map<std::string, srf_engine::ParamValue> arm{
+    {"base_link", std::string("base_link")},
+    {"tip_link", std::string("end_effector_link")},
+    {"joint_names", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4"}}};
+auto planner_parameters = arm;
+planner_parameters.emplace("pose_names", std::vector<std::string>{"home"});
+planner_parameters.emplace("poses.home", std::vector<double>{0.5, -1.75, 1.35, 0.8});
+
+srf_manipulation::MoveItPlannerNode planner(context, "moveit_planner", planner_parameters);
+srf_manipulation::MoveItExecutorNode executor(context, "moveit_executor", arm);
+srf_manipulation::MoveGroupNode move_group(context, "move_group", arm);
 ```
 
 Sending a goal:
@@ -167,9 +187,8 @@ The same `Context` must contain a node that publishes `robot_description` (robot
 
 ## Caveats and limitations
 
-- **`move_action` does not switch controllers.** The `controller_manager.switch_service`, `trajectory_controller`, and `manual_controller` parameters are declared and switching code exists (`ensure_trajectory_controller`), but no Execute path calls it at the moment. If the manual-control `arm_command_controller` is active and the JTC is off, the JTC rejects the goal and you get `CONTROLLER_FAILED`. Turn the JTC on yourself with `switch_controller` before executing.
+- The executor switches controllers (`switch_controller`, non-strict) before every execution; a failed switch is only logged, and an inactive JTC then ends in `CONTROLLER_FAILED`.
 - The header comment says it also provides "the existing `moveit_*` topics for Viz", but the input topics (`moveit_target`, `moveit_preset`, Plan / Execute / Cancel) only have handler functions and are **not subscribed**. The only inputs are `move_action` and the `scrub` service; `moveit_*` topics are output only.
-- If `robot_description` arrives **a second time with different content**, re-initializing the plugins tries to declare the `controller_manager.action` parameter again, fails, and leaves the chain "not ready". Publish the URDF only once.
 - Goals run one at a time. A new goal during execution is rejected (no preemption); cancel first to change it.
 - `target_pose.header.frame_id` is ignored. Always give coordinates in `base_link`.
 

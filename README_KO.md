@@ -154,6 +154,26 @@ srf_manipulation::MoveGroupNode move_group(context, "move_group", arm);   // 이
 
 같은 `Context`에 `robot_description`을 publish하는 node(예: `robot_state_publisher`)와, trajectory controller와 joint state broadcaster가 활성화된 controller manager가 있어야 합니다. goal 예제는 [docs/moveit/move_group.md › Example](docs/moveit/move_group.md#example)에 있습니다.
 
+## Arm servo
+
+`ArmServoNode` 는 `robot_description`, `joint_states`, 목표 topic 을 구독합니다. 끝점 목표(`{"x","y","z","pitch"}`, `base_link` 기준, pitch 는 아래 방향 rad)는 IK 로 joint 목표가 되고, joint 목표(`JointState`, 이름 또는 순서)는 그대로 씁니다. IK 가 실패하면 하던 목표를 지킵니다. joint 마다 속도 · 가속 한계 안에서 따라가며, 그리퍼는 마지막 **명령** 값(명령을 아직 못 봤으면 잰 값)을 함께 냅니다. `input_timeout` 동안 입력이 없으면 감속해 선 뒤 publish 를 멈춥니다. 충돌 · 바닥 높이 검사는 없습니다. `lower_limits` / `upper_limits` 가 비어 있으면 URDF 값이 아니라 `ArmChain` 기본값을 씁니다.
+
+| Parameter | 기본값 | |
+|---|---|---|
+| `base_link` / `tip_link` | `base_link` / `end_effector_link` | 읽기 전용 |
+| `joint_names` | `[joint1, joint2, joint3, joint4]` | 읽기 전용 |
+| `gripper_joint` | `gripper_left_joint` | |
+| `lower_limits` / `upper_limits` | `[]` | 실행 중 변경 |
+| `max_joint_speed` / `max_joint_accel` | `1.0` rad/s / `4.0` rad/s² | 실행 중 변경 |
+| `frequency` | `100.0` Hz | 실행 중 변경 |
+| `input_timeout` | `0.5` s | 실행 중 변경 |
+| `target_topic` / `joint_target_topic` | `arm_servo/target` / `arm_servo/joint_target` | 읽기 전용 |
+| `joint_states_topic` | `joint_states` | 읽기 전용 |
+| `gripper_command_topic` | `arm_joint_command` | 읽기 전용 |
+| `command_topic` | `arm_joint_command_servo` | |
+
+`move_group`, `moveit_planner`, `moveit_executor` 의 parameter(이름 붙은 pose `pose_names` · `poses.<이름>` 포함)는 [move_group.md](docs/moveit/move_group.md#parameters) 에 있습니다.
+
 ## 뷰어 플러그인
 
 [srf-viz](https://github.com/dooboostore-robotics/srf-viz) Qt 뷰어용 manipulator 패널이며, `viz/` 아래에 있습니다: joint 슬라이더, 그리퍼, 속도, Torque / STOW / HOME / E-STOP / Reset(`move_action` 프리셋을 보냄).

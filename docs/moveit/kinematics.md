@@ -1,10 +1,10 @@
 # kinematics — kinematics plugin (ArmChainKinematics)
 
-> **Summary**: A MoveGroup plugin that uses a 4-joint arm chain extracted from the URDF to compute "joint angles → tool tip position (FK)" and "tool tip position + pitch-down angle → joint angles (IK)".
+> **Summary**: A `moveit_planner` plugin that uses a 4-joint arm chain extracted from the URDF to compute "joint angles → tool tip position (FK)" and "tool tip position + pitch-down angle → joint angles (IK)".
 
 ## When to use
 
-- When MoveGroup converts a `target_pose` goal into a joint target (automatic).
+- When `moveit_planner` converts a `target_pose` goal into a joint target (automatic).
 - For a different arm structure or an analytic IK, **replace this plugin with your own**.
 
 ## Flow diagram
@@ -21,7 +21,7 @@ flowchart TD
 
 ## How it works
 
-- **Chain**: MoveGroup receives `robot_description`, collects the joints between `base_link` and `tip_link` with `ArmChain::from_urdf(robot, base_link, tip_link, joint_names)`, and uses the 4 joints in `joint_names` as the actuated joints. Joint limits are overridden by MoveGroup's `lower_limits`/`upper_limits`.
+- **Chain**: `moveit_planner` receives `robot_description`, collects the joints between `base_link` and `tip_link` with `ArmChain::from_urdf(robot, base_link, tip_link, joint_names)`, and uses the 4 joints in `joint_names` as the actuated joints. Joint limits are overridden by the planner's `lower_limits`/`upper_limits`.
 - **4 target DOF**: 3 for tool tip position + **pitch_down** (the angle at which the approach axis +x points down; 0 = horizontal, + = down). On a 4-axis arm, yaw is determined by position. Pitch is clamped to ±1.5 rad.
 - **IK**: as shown above, solves with damped least squares (Levenberg–Marquardt family) from several start points, clamping to joint limits on each iteration. With `fast=true`, it returns as soon as a solution near the seed is found (for the planner's straight-line path samples and drag previews).
 - **FK**: `get_position_fk(joints)` returns the chain's TCP position (`ArmChain::tcp`).
@@ -42,7 +42,7 @@ class MoveItKinematicsPlugin {
 
 | Registered name | Class | Parameters |
 |---|---|---|
-| `srf_moveit/ArmChainKinematics` | `ArmChainKinematics` | None (selected via MoveGroup's `kinematics.plugin`) |
+| `srf_moveit/ArmChainKinematics` | `ArmChainKinematics` | None (selected via `moveit_planner`'s `kinematics.plugin`) |
 
 There are no topics or services. The `name` passed to `initialize` is `"kinematics"` (declare any parameters as `kinematics.*`).
 
@@ -63,7 +63,7 @@ class MyIk final : public srf_manipulation::MoveItKinematicsPlugin {
 
 auto kinematics = srf_manipulation::builtin_kinematics();
 kinematics.add("my_pkg/MyIk", [] { return std::make_unique<MyIk>(); });
-srf_manipulation::MoveGroupNode mg(context, "move_group", {{"kinematics.plugin", std::string("my_pkg/MyIk")}},
+srf_manipulation::MoveItPlannerNode planner(context, "moveit_planner", {{"kinematics.plugin", std::string("my_pkg/MyIk")}},
                           kinematics);
 ```
 
@@ -75,7 +75,7 @@ srf_manipulation::MoveGroupNode mg(context, "move_group", {{"kinematics.plugin",
 ## Caveats and limitations
 
 - Works only with 4-joint arms (`ArmChain::valid()` requires 4 joints).
-- Because the IK is numerical, poses with multiple solutions can yield different solutions depending on the seed. MoveGroup passes the current joints as the seed so the nearest solution is chosen.
+- Because the IK is numerical, poses with multiple solutions can yield different solutions depending on the seed. The planner passes the current joints as the seed so the nearest solution is chosen.
 
 ## Related docs
 

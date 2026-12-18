@@ -1,6 +1,6 @@
 # planners — arm trajectory planners (Cartesian, JointSpace)
 
-> **Summary**: A MoveGroup plugin that connects start joints to goal joints by a **straight tool-tip line (Cartesian)** or **joint-space interpolation**, and builds a trajectory timed with a trapezoidal velocity profile.
+> **Summary**: A `moveit_planner` plugin that connects start joints to goal joints by a **straight tool-tip line (Cartesian)** or **joint-space interpolation**, and builds a trajectory timed with a trapezoidal velocity profile.
 
 ## When to use
 
@@ -28,7 +28,7 @@ flowchart TD
 
 - **Joint space**: computes a trapezoidal (accelerate → cruise → decelerate) timing from the change of the joint that moves the most, and interpolates all joints at the same ratio (they start and arrive together). Points come out at `sample_time` intervals, and the last point is exactly the goal. If the resulting max joint velocity exceeds 1.08× the limit, planning fails.
 - **Cartesian**: gets two TCP points and two pitch values from FK of the start and goal joints, times "distance + 0.15 × pitch change" with a trapezoid, and runs IK at each point. If joint velocity exceeds 1.05× the limit or acceleration exceeds 1.25×, it lowers TCP velocity and acceleration and resamples.
-- A `Trajectory` holds the points (4 joints + time), the TCP path (for the viewer's `moveit_path`), the length, and `cartesian`, `fallback`, and `note`. On fallback, MoveGroup appends "Cartesian 실패 → joint-space 대체" ("Cartesian failed → joint-space fallback") to the status text.
+- A `Trajectory` holds the points (4 joints + time), the TCP path (for the viewer's `moveit_path`), the length, and `cartesian`, `fallback`, and `note`. On fallback, move_group appends "Cartesian 실패 → joint-space 대체" ("Cartesian failed → joint-space fallback") to the status text.
 
 ## Interface (plugin contract)
 
@@ -51,13 +51,13 @@ class MoveItPlannerPlugin {
 };
 ```
 
-The request's limits are filled from MoveGroup parameters (`max_joint_speed`, `max_joint_accel`, `sample_time`, `cartesian_speed`, `cartesian_accel`) on every call ([move_group.md](move_group.md#parameters)). The plugin has no parameters or topics of its own. The rest of `PlanOptions`, such as the TCP straight-line sample spacing, use code defaults.
+The request's limits are filled from `moveit_planner` parameters (`max_joint_speed`, `max_joint_accel`, `sample_time`, `cartesian_speed`, `cartesian_accel`) on every call, scaled by the goal's `speed`; a goal's `planner_id` selects another registered planner ([move_group.md](move_group.md#parameters)). The plugin has no parameters or topics of its own. The rest of `PlanOptions`, such as the TCP straight-line sample spacing, use code defaults.
 
 ## Example
 
 ```cpp
 // Always joint space
-srf_manipulation::MoveGroupNode mg(context, "move_group",
+srf_manipulation::MoveItPlannerNode planner_node(context, "moveit_planner",
                           {{"planner.plugin", std::string("srf_moveit/JointSpacePlanner")}});
 
 // Writing your own: wrap the default run() to slow things down
@@ -72,7 +72,7 @@ class SlowPlanner final : public srf_manipulation::MoveItPlannerPlugin {
 };
 auto planners = srf_manipulation::builtin_planners();
 planners.add("my_pkg/SlowPlanner", [] { return std::make_unique<SlowPlanner>(); });
-// MoveGroupNode(context, name, params, builtin_kinematics(), planners)
+// MoveItPlannerNode(context, name, params, builtin_kinematics(), planners)
 ```
 
 ## Compared with ROS 2 MoveIt
