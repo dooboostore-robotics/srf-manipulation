@@ -194,6 +194,7 @@ bool MoveGroupNode::rebuild_chain(std::string& error) {
 
 void MoveGroupNode::on_joint_states(const srf_engine::msgs::JointState& message) {
   std::lock_guard<std::mutex> lock(mutex_);
+  if (joint_names_.value().size() < 4) return;  // 아래는 관절 4 개를 가정한다 (생성자가 이미 오류를 냈다)
   std::map<std::string, double> values;
   for (std::size_t i = 0; i < message.name.size() && i < message.position.size(); ++i) {
     values[message.name[i]] = message.position[i];

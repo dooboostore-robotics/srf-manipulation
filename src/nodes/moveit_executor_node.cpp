@@ -78,6 +78,7 @@ MoveItExecutorNode::~MoveItExecutorNode() {
 
 void MoveItExecutorNode::on_joint_states(const srf_engine::msgs::JointState& message) {
   std::lock_guard<std::mutex> lock(mutex_);
+  if (joint_names_.value().size() < 4) return;  // 아래는 관절 4 개를 가정한다 (파라미터가 짧으면 범위 밖을 읽는다)
   std::array<double, 4> joints{};
   for (std::size_t i = 0; i < 4; ++i) {
     bool found = false;
