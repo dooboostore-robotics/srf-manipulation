@@ -4,7 +4,7 @@ English · [한국어](README_KO.md)
 
 Arm planning and control for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2–style C++ robotics framework: a scaled-down **MoveIt `move_group`** (IK → trajectory planning → execution on a JointTrajectoryController), an **arm servo** that follows a moving target without replanning, and the **URDF arm chain** (FK, IK, trajectory timing) they share. It is built for 4-axis arms shaped like OpenMANIPULATOR-X.
 
-Everything is in the `srf_manipulation::srf_manipulation` namespace under `srf_manipulation/` — the path is the library is the namespace; class, message and action names stay MoveIt's on purpose. The messages are `srf_manipulation/msgs.hpp`, and `srf_manipulation::register_codecs()` (`srf_manipulation/codecs.hpp`) registers the `move_action` wire codec with srf-engine's peer network — same name and byte layout as before the split, so older peers still talk to newer ones (`tests/test_moveit_codecs.cpp` pins the bytes). `MoveGroupNode` and the viewer plugin call it themselves; call it yourself in a process that only sends `move_action` goals to another process (e.g. a web gateway). Execution goes through srf-engine's [controller manager](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md) (JointTrajectoryController, JointStateBroadcaster).
+Everything is in the `srf_manipulation::srf_manipulation` namespace under `srf_manipulation/` — the path is the library is the namespace; class, message and action names stay MoveIt's on purpose. The messages are `srf_manipulation/msgs.hpp`, and `srf_manipulation::register_codecs()` (`srf_manipulation/codecs.hpp`) registers the `move_action` and `arm/reset` wire codecs with srf-engine's peer network — same name and byte layout as before the split, so older peers still talk to newer ones (`tests/test_moveit_codecs.cpp` pins the bytes). `MoveGroupNode` and the viewer plugin call it themselves; call it yourself in a process that only sends `move_action` goals or `arm/reset` calls to another process (e.g. a web gateway). Execution goes through srf-engine's [controller manager](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md) (JointTrajectoryController, JointStateBroadcaster).
 
 ## Nodes and building blocks
 
@@ -16,7 +16,7 @@ Everything is in the `srf_manipulation::srf_manipulation` namespace under `srf_m
 | Kinematics plugins | — | `MoveItKinematicsPlugin`; built in: `srf_moveit/ArmChainKinematics` (URDF chain, IK/FK) | [kinematics.md](docs/moveit/kinematics.md) |
 | Planner plugins | — | `MoveItPlannerPlugin`; built in: `srf_moveit/CartesianPlanner` (straight line, joint-space fallback), `srf_moveit/JointSpacePlanner` | [planners.md](docs/moveit/planners.md) |
 | Controller-manager plugins | — | `MoveItControllerManagerPlugin`; built in: `srf_moveit/SimpleControllerManager` (FollowJointTrajectory) | [controllers.md](docs/moveit/controllers.md) |
-| `srf_manipulation::ArmServoNode` | `arm_servo` | MoveIt Servo–style: follows a changing tip or joint target at 100 Hz within speed and acceleration limits; stops publishing when input stops | [`arm_servo.hpp`](include/srf_manipulation/nodes/arm_servo_node.hpp) |
+| `srf_manipulation::ArmServoNode` | `arm_servo` | MoveIt Servo–style: follows a changing tip or joint target at 100 Hz within speed and acceleration limits; stops publishing when input stops | [`arm_servo_node.hpp`](include/srf_manipulation/nodes/arm_servo_node.hpp) |
 | `srf_manipulation::ArmChain` | (struct) | Arm links and joints extracted from a URDF: FK, IK, joint-space and Cartesian trajectory timing | [`arm_chain.hpp`](include/srf_manipulation/arm_chain.hpp) |
 
 ## Actions, topics and services
@@ -29,6 +29,7 @@ Everything is in the `srf_manipulation::srf_manipulation` namespace under `srf_m
 | `robot_description` · `joint_states` · `arm_status` | topics (in) | move_group | `std_msgs/String` · `sensor_msgs/JointState` · `std_msgs/String` |
 | `moveit_status` · `moveit_state` · `moveit_arm` · `moveit_path` · `moveit_target_pose` · `arm_stop` | topics (out) | move_group | status text · state string · preview pose · TCP path · target · emergency stop |
 | `move_group/scrub` | service | move_group | `std_msgs/String` (point index) → `std_msgs/Bool` |
+| `arm/reset` | service | provided by the robot app (called by the viewer) | `srf_manipulation::ArmResetRequest` (`all` · joint name · `gripper`) → `ArmResetResponse` |
 | `arm_servo/target` · `arm_servo/joint_target` | topics (in) | arm_servo | `std_msgs/String` (JSON `{"x","y","z","pitch"}`) · `sensor_msgs/JointState` |
 | `arm_joint_command_servo` | topic (out) | arm_servo | `sensor_msgs/JointState` (to srf-engine's `joint_state_mux`) |
 
@@ -176,7 +177,7 @@ The parameters of `move_group`, `moveit_planner` and `moveit_executor` (includin
 
 ## Viewer plugin
 
-A manipulator panel for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) Qt viewer, under `viz/`: joint sliders, gripper, speed, Torque / STOW / HOME / E-STOP / Reset (sends `move_action` presets).
+A manipulator panel for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) Qt viewer, under `viz/`: joint sliders, gripper, speed, Torque ON/OFF, STOW / HOME / E-STOP (`move_action` presets) and Reset (AR), which calls the `arm/reset` service.
 
 | Viewer | Library (`viz/`) | Register in the viewer's main | Plugin id |
 |---|---|---|---|
@@ -194,7 +195,7 @@ This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`. Example
 ## Layout
 
 ```
-include/srf_manipulation/   msgs.hpp · codecs.hpp · move_group · moveit_planner · moveit_executor · arm_servo · arm_chain
+include/srf_manipulation/   msgs.hpp · codecs.hpp · arm_chain.hpp · nodes/ (move_group · moveit_planner · moveit_executor · arm_servo)
                             kinematics/ · planners/ · controllers/
 src/                        implementation, mirroring include/srf_manipulation/
 tests/                      srf_manipulation_tests: test_manipulation.cpp · test_moveit_codecs.cpp

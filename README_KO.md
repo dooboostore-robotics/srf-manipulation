@@ -4,7 +4,7 @@
 
 ROS 2 스타일 C++ 로보틱스 프레임워크인 [srf](https://github.com/dooboostore-robotics/srf)용 로봇 팔 planning과 제어입니다. 규모를 줄인 **MoveIt `move_group`**(IK → trajectory planning → JointTrajectoryController에서 실행), 다시 planning하지 않고 움직이는 목표를 따라가는 **arm servo**, 그리고 이 둘이 함께 쓰는 **URDF arm chain**(FK, IK, trajectory 시간 배분)이 들어 있습니다. OpenMANIPULATOR-X 같은 형태의 4축 팔을 대상으로 만들었습니다.
 
-모든 것이 `srf_manipulation/` 아래 `srf_manipulation::srf_manipulation` 네임스페이스에 있습니다 — 경로가 곧 라이브러리이고 곧 네임스페이스입니다. 클래스, 메시지, action 이름은 일부러 MoveIt의 것을 그대로 씁니다. 메시지는 `srf_manipulation/msgs.hpp`에 있고, `srf_manipulation::register_codecs()`(`srf_manipulation/codecs.hpp`)는 `move_action` wire codec을 srf-engine의 peer network에 등록합니다 — 이름과 바이트 배치가 분리 전과 같으므로, 예전 peer도 새 peer와 계속 통신합니다(`tests/test_moveit_codecs.cpp`가 바이트를 고정해 둡니다). `MoveGroupNode`과 뷰어 플러그인은 스스로 호출합니다. `move_action` goal을 다른 프로세스로 보내기만 하는 프로세스(예: 웹 gateway)에서는 직접 호출하세요. 실행은 srf-engine의 [controller manager](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md)(JointTrajectoryController, JointStateBroadcaster)를 거칩니다.
+모든 것이 `srf_manipulation/` 아래 `srf_manipulation::srf_manipulation` 네임스페이스에 있습니다 — 경로가 곧 라이브러리이고 곧 네임스페이스입니다. 클래스, 메시지, action 이름은 일부러 MoveIt의 것을 그대로 씁니다. 메시지는 `srf_manipulation/msgs.hpp`에 있고, `srf_manipulation::register_codecs()`(`srf_manipulation/codecs.hpp`)는 `move_action`과 `arm/reset` wire codec을 srf-engine의 peer network에 등록합니다 — 이름과 바이트 배치가 분리 전과 같으므로, 예전 peer도 새 peer와 계속 통신합니다(`tests/test_moveit_codecs.cpp`가 바이트를 고정해 둡니다). `MoveGroupNode`과 뷰어 플러그인은 스스로 호출합니다. `move_action` goal이나 `arm/reset` 호출을 다른 프로세스로 보내기만 하는 프로세스(예: 웹 gateway)에서는 직접 호출하세요. 실행은 srf-engine의 [controller manager](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md)(JointTrajectoryController, JointStateBroadcaster)를 거칩니다.
 
 ## Node와 구성 요소
 
@@ -16,7 +16,7 @@ ROS 2 스타일 C++ 로보틱스 프레임워크인 [srf](https://github.com/doo
 | Kinematics 플러그인 | — | `MoveItKinematicsPlugin`; 내장: `srf_moveit/ArmChainKinematics`(URDF chain, IK/FK) | [kinematics.md](docs/moveit/kinematics.md) |
 | Planner 플러그인 | — | `MoveItPlannerPlugin`; 내장: `srf_moveit/CartesianPlanner`(직선, 실패 시 joint 공간으로 대체), `srf_moveit/JointSpacePlanner` | [planners.md](docs/moveit/planners.md) |
 | Controller-manager 플러그인 | — | `MoveItControllerManagerPlugin`; 내장: `srf_moveit/SimpleControllerManager`(FollowJointTrajectory) | [controllers.md](docs/moveit/controllers.md) |
-| `srf_manipulation::ArmServoNode` | `arm_servo` | MoveIt Servo 방식: 바뀌는 툴 끝 또는 joint 목표를 속도·가속도 제한 안에서 100 Hz로 따라감; 입력이 끊기면 publish를 멈춤 | [`arm_servo.hpp`](include/srf_manipulation/nodes/arm_servo_node.hpp) |
+| `srf_manipulation::ArmServoNode` | `arm_servo` | MoveIt Servo 방식: 바뀌는 툴 끝 또는 joint 목표를 속도·가속도 제한 안에서 100 Hz로 따라감; 입력이 끊기면 publish를 멈춤 | [`arm_servo_node.hpp`](include/srf_manipulation/nodes/arm_servo_node.hpp) |
 | `srf_manipulation::ArmChain` | (struct) | URDF에서 뽑아낸 팔의 link와 joint: FK, IK, joint 공간 및 Cartesian trajectory 시간 배분 | [`arm_chain.hpp`](include/srf_manipulation/arm_chain.hpp) |
 
 ## Action, topic, service
@@ -29,6 +29,7 @@ ROS 2 스타일 C++ 로보틱스 프레임워크인 [srf](https://github.com/doo
 | `robot_description` · `joint_states` · `arm_status` | topic (입력) | move_group | `std_msgs/String` · `sensor_msgs/JointState` · `std_msgs/String` |
 | `moveit_status` · `moveit_state` · `moveit_arm` · `moveit_path` · `moveit_target_pose` · `arm_stop` | topic (출력) | move_group | 상태 텍스트 · 상태 문자열 · 미리보기 pose · TCP 경로 · 목표 · 비상 정지 |
 | `move_group/scrub` | service | move_group | `std_msgs/String` (점 인덱스) → `std_msgs/Bool` |
+| `arm/reset` | service | 로봇 앱이 제공 (뷰어가 호출) | `srf_manipulation::ArmResetRequest` (`all` · joint 이름 · `gripper`) → `ArmResetResponse` |
 | `arm_servo/target` · `arm_servo/joint_target` | topic (입력) | arm_servo | `std_msgs/String` (JSON `{"x","y","z","pitch"}`) · `sensor_msgs/JointState` |
 | `arm_joint_command_servo` | topic (출력) | arm_servo | `sensor_msgs/JointState` (srf-engine의 `joint_state_mux`로) |
 
@@ -176,7 +177,7 @@ srf_manipulation::MoveGroupNode move_group(context, "move_group", arm);   // 이
 
 ## 뷰어 플러그인
 
-[srf-viz](https://github.com/dooboostore-robotics/srf-viz) Qt 뷰어용 manipulator 패널이며, `viz/` 아래에 있습니다: joint 슬라이더, 그리퍼, 속도, Torque / STOW / HOME / E-STOP / Reset(`move_action` 프리셋을 보냄).
+[srf-viz](https://github.com/dooboostore-robotics/srf-viz) Qt 뷰어용 manipulator 패널이며, `viz/` 아래에 있습니다: joint 슬라이더, 그리퍼, 속도, Torque ON/OFF, STOW / HOME / E-STOP(`move_action` 프리셋), Reset (AR)(`arm/reset` 서비스를 호출).
 
 | 뷰어 | 라이브러리 (`viz/`) | 뷰어의 main에서 등록 | 플러그인 id |
 |---|---|---|---|
@@ -194,7 +195,7 @@ target_link_libraries(my_viz_app PRIVATE srf_manipulation::viz_qt)
 ## 디렉터리 구성
 
 ```
-include/srf_manipulation/   msgs.hpp · codecs.hpp · move_group · moveit_planner · moveit_executor · arm_servo · arm_chain
+include/srf_manipulation/   msgs.hpp · codecs.hpp · arm_chain.hpp · nodes/ (move_group · moveit_planner · moveit_executor · arm_servo)
                             kinematics/ · planners/ · controllers/
 src/                        implementation, mirroring include/srf_manipulation/
 tests/                      srf_manipulation_tests: test_manipulation.cpp · test_moveit_codecs.cpp

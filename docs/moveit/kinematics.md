@@ -11,7 +11,7 @@
 
 ```mermaid
 flowchart TD
-  Q["KinematicsQuery<br/>target (x,y,z) · pitch_down · seed · fast"] --> S["Multiple start points<br/>seed, seed + direction estimate, 7 canonical poses"]
+  Q["KinematicsQuery<br/>target (x,y,z) · pitch_down · seed · fast"] --> S["Multiple start points<br/>seed, seed + direction estimate, 8 canonical poses"]
   S --> L["Up to 260 iterations per start point<br/>numerical Jacobian (perturb each joint by 1e-6)<br/>damped least squares Δq = (JᵀJ + λ²I)⁻¹ Jᵀe, λ=0.02<br/>max 0.35 rad per step, halved until cost decreases"]
   L --> C{"position error < 0.3 mm<br/>and pitch error < 3e-3 rad?"}
   C -- yes --> R["Best solution within joint limits"]

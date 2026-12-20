@@ -183,7 +183,7 @@ The same `Context` must contain a node that publishes `robot_description` (robot
 ## Compared with ROS 2 MoveIt
 
 - **Same**: the action name `move_action`, the "model → IK → plan → FollowJointTrajectory execution" structure, and kinematics, planner, and controller manager split out into plugins.
-- **Different**: see the [comparison table in the overview](README.md#compared-with-ros-2-moveit). Notably: fixed at 4 joints, no collision checking, `planner_id` and `controller` ignored, gripper joint name fixed to `gripper_left_joint`.
+- **Different**: see the [comparison table in the overview](README.md#compared-with-ros-2-moveit). Notably: fixed at 4 joints, no collision checking, `planner_id` and `controller` pick a single plugin per goal (no pipeline), gripper joint name fixed to `gripper_left_joint`.
 
 ## Caveats and limitations
 
@@ -201,4 +201,4 @@ The same `Context` must contain a node that publishes `robot_description` (robot
 
 - [`include/srf_manipulation/nodes/move_group_node.hpp`](../../include/srf_manipulation/nodes/move_group_node.hpp)
 - [`src/nodes/move_group_node.cpp`](../../src/nodes/move_group_node.cpp)
-- [`include/srf_manipulation/msgs.hpp`](https://github.com/dooboostore-robotics/srf-engine/blob/main/include/srf_manipulation/msgs.hpp)
+- [`include/srf_manipulation/msgs.hpp`](../../include/srf_manipulation/msgs.hpp)
