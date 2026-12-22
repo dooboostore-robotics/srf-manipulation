@@ -49,6 +49,7 @@ MoveItExecutorNode::MoveItExecutorNode(srf_engine::Context& context, std::string
       if (!list.empty()) list += ",";
       list += item;
     }
+    switch_topic("moveit/controller_list");
     publish("moveit/controller_list", srf_engine::msgs::String{list}, srf_engine::QOS_LATCHED);
   }
   action_ = std::make_unique<srf_engine::ActionServer<srf_manipulation::ExecuteGoal, srf_manipulation::ExecuteFeedback,

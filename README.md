@@ -41,19 +41,19 @@ Copy the blocks in order. Each one was run as written on macOS and on clean Ubun
 
 ### 1. Prerequisites
 
-CMake 3.25 or newer, a C++20 compiler, git and zlib (for srf-engine) — nothing else.
+CMake 3.25 or newer, a C++20 compiler, git, zlib and zstd (for srf-engine) — nothing else.
 
 **macOS** — the Xcode Command Line Tools (compiler, git, zlib) and [Homebrew](https://brew.sh) for CMake:
 
 ```bash
 xcode-select --install
-brew install cmake
+brew install cmake zstd
 ```
 
 **Ubuntu 24.04 / 26.04**:
 
 ```bash
-sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev
+sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev libzstd-dev
 ```
 
 Tested with Apple Clang 21 (Xcode 27) + CMake 3.28 on macOS, GCC 13 + CMake 3.28 (Ubuntu 24.04) and GCC 15 + CMake 4.2 (Ubuntu 26.04).
@@ -172,6 +172,7 @@ The same `Context` needs a node that publishes `robot_description` (for example 
 | `joint_states_topic` | `joint_states` | read-only |
 | `gripper_command_topic` | `arm_joint_command` | read-only |
 | `command_topic` | `arm_joint_command_servo` | |
+| `enable_command` | `true` | changeable: publish the command. Switched on again, it starts from the measured pose |
 
 The parameters of `move_group`, `moveit_planner` and `moveit_executor` (including named poses, `pose_names` · `poses.<name>`) are in [move_group.md](docs/moveit/move_group.md#parameters).
 

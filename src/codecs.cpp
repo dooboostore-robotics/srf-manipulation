@@ -1,4 +1,4 @@
-// Wire codecs of move_group's move_action and the arm/reset service. Byte layout and name are those the codec had in srf-engine, so peers on
+// Wire codecs of move_group's move_action, the arm/reset service and query_planner_interface. Byte layout and name are those the codec had in srf-engine, so peers on
 // either side of the move still talk.
 
 #include "srf_manipulation/codecs.hpp"
@@ -108,6 +108,35 @@ void register_move_action_codec() {
   srf_engine::net::register_action_codec(std::move(move_group));
 }
 
+void register_query_planners_codecs() {
+  using srf_engine::net::RpcReader;
+  using srf_engine::net::RpcWriter;
+  srf_engine::net::register_rpc_codec<QueryPlannerInterfacesRequest>(
+      "moveit_msgs/srv/QueryPlannerInterfaces_Request", [](RpcWriter&, const QueryPlannerInterfacesRequest&) {},
+      [](RpcReader&, QueryPlannerInterfacesRequest&) { return true; });
+  srf_engine::net::register_rpc_codec<QueryPlannerInterfacesResponse>(
+      "moveit_msgs/srv/QueryPlannerInterfaces_Response",
+      [](RpcWriter& w, const QueryPlannerInterfacesResponse& value) {
+        w.u32(static_cast<std::uint32_t>(value.planner_interfaces.size()));
+        for (const auto& item : value.planner_interfaces) {
+          w.str(item.name);
+          w.str(item.pipeline_id);
+          encode_strings(w, item.planner_ids);
+        }
+      },
+      [](RpcReader& r, QueryPlannerInterfacesResponse& value) {
+        const std::uint32_t count = r.u32();
+        if (count > 10000) return false;
+        value.planner_interfaces.resize(count);
+        for (auto& item : value.planner_interfaces) {
+          item.name = r.str();
+          item.pipeline_id = r.str();
+          item.planner_ids = decode_strings(r);
+        }
+        return r.ok();
+      });
+}
+
 void register_arm_reset_codecs() {
   using srf_engine::net::RpcReader;
   using srf_engine::net::RpcWriter;
@@ -137,6 +166,7 @@ void register_codecs() {
   std::call_once(once, [] {
     register_move_action_codec();
     register_arm_reset_codecs();
+    register_query_planners_codecs();
   });
 }
 

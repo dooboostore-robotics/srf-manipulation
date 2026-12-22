@@ -212,8 +212,10 @@ bool wait_until(Predicate predicate, double seconds = 3.0) {
 
 }  // namespace
 
-SRF_TEST(moveit_move_group_action_with_plugins) {
-  srf_engine::Context context;
+static void run_moveit_move_group_action_with_plugins(std::vector<srf_engine::Remapping> remappings = {}) {
+  srf_engine::Context::Options options;
+  options.remappings = std::move(remappings);
+  srf_engine::Context context(options);
   MockArmSystem* hardware = nullptr;
   srf_engine::control::ControlRegistry hardware_registry;
   hardware_registry.add("test/MockArmSystem", [&hardware] {
@@ -291,6 +293,12 @@ SRF_TEST(moveit_move_group_action_with_plugins) {
   CHECK(plan_result.status == srf_engine::GoalStatus::Succeeded);
   CHECK_EQ(srf_manipulation::MoveGroupResult::NONE,
            std::any_cast<srf_manipulation::MoveGroupResult>(plan_result.result).error_code);
+}
+
+SRF_TEST(moveit_move_group_action_with_plugins) { run_moveit_move_group_action_with_plugins(); }
+// 노드의 액션 이름을 바꿔도 서버 · 클라이언트가 같이 바뀌어 그대로 돈다 (Context::Options::remappings)
+SRF_TEST(moveit_move_group_action_with_plugins_remapped) {
+  run_moveit_move_group_action_with_plugins({{srf_manipulation::PLAN_ACTION, "robot1/plan"}, {srf_manipulation::EXECUTE_ACTION, "robot1/execute"}});
 }
 
 namespace {
@@ -482,6 +490,42 @@ SRF_TEST(arm_servo_follows_and_releases) {
   CHECK_NEAR(tip.z, reached.z, 1e-4);
 }
 
+// 명령 토픽을 껐다 켜면, 그 사이 (손으로) 옮겨진 자세에서 새로 시작한다
+SRF_TEST(arm_servo_command_can_be_switched_off) {
+  auto time_source = std::make_shared<srf_engine::SimulatedTimeSource>();
+  srf_engine::Context::Options options;
+  options.time_source = time_source;
+  srf_engine::Context context(options);
+  srf_manipulation::ArmServoNode servo(context, "arm_servo");
+  srf_engine::Node io(context, "arm_servo_io");
+  std::vector<double> out;
+  auto sub = io.subscribe<srf_engine::msgs::JointState>("arm_joint_command_servo", [&](const srf_engine::msgs::JointState& m) { out.push_back(m.position[0]); });
+  srf_engine::msgs::JointState measured, target;
+  measured.name = {"joint1", "joint2", "joint3", "joint4"};
+  measured.position = {0.2, 0.0, 0.0, 0.0};
+  target.position = {0.7, 0.0, 0.0, 0.0};
+  double t = 0.0;
+  const auto follow = [&](int steps) {
+    for (int i = 0; i < steps; ++i) io.publish("joint_states", measured), io.publish("arm_servo/joint_target", target), time_source->set(t += 0.01);
+  };
+  follow(20);
+  CHECK(!out.empty());
+  servo.set_parameter("enable_command", false);
+  out.clear();
+  follow(50);
+  CHECK(out.empty());
+  measured.position[0] = -0.3;
+  follow(1);
+  servo.set_parameter("enable_command", true);
+  follow(5);
+  CHECK(!out.empty());
+  if (!out.empty()) CHECK_NEAR(-0.3, out.front(), 1e-2);
+  // move_group 의 스위치는 처음부터 목록에 있다
+  srf_manipulation::MoveGroupNode group(context, "move_group");
+  const auto declared = context.parameters().declared("move_group");
+  for (const char* name : {"enable_moveit_status", "enable_moveit_state", "enable_moveit_arm", "enable_moveit_path", "enable_moveit_target_pose", "enable_arm_stop"}) CHECK(declared.count(name) == 1);
+}
+
 // joint1 원점을 z축 180° 돌린 팔 (q1 = 0 이 몸 뒤를 본다 — recycling-ws 2026-12-09): 폐형해가 그대로 쓰이고 FK 와 맞는다
 SRF_TEST(arm_chain_ik_rotated_joint1_origin) {
   std::string urdf = kOpenManipulatorUrdf;
@@ -634,4 +678,32 @@ SRF_TEST(moveit_planner_parameters_live_and_read_only) {
 
   CHECK(!set_remote(io, "moveit_planner", "kinematics.plugin", string_value("x")).successful);
   CHECK(!set_remote(io, "moveit_planner", "tip_link", string_value("x")).successful);
+}
+
+// move_group/query_planner_interface (moveit_msgs/srv/QueryPlannerInterfaces): 계획 노드의 레지스트리 · planner.plugin 을 돌려준다
+SRF_TEST(moveit_query_planner_interface) {
+  srf_engine::Context context;
+  srf_manipulation::MoveGroupNode move(context, "move_group");
+  srf_engine::Node io(context, "query_io");
+  const auto query = [&] {
+    return io.call_service<srf_manipulation::QueryPlannerInterfacesRequest, srf_manipulation::QueryPlannerInterfacesResponse>(
+        "move_group/query_planner_interface", {});
+  };
+  CHECK(query().planner_interfaces.empty());  // 계획 노드가 없으면 빈 목록
+
+  srf_manipulation::KinematicsRegistry kinematics;
+  kinematics.add("test/FakeKinematics", [] { return std::make_unique<FakeKinematics>(); });
+  srf_manipulation::PlannerRegistry planners = srf_manipulation::builtin_planners();
+  planners.add("test/FakePlanner", [] { return std::make_unique<FakePlanner>(); });
+  srf_manipulation::MoveItPlannerNode planner(context, "moveit_planner",
+                                              {{"kinematics.plugin", std::string("test/FakeKinematics")},
+                                               {"planner.plugin", std::string("srf_moveit/CartesianPlanner")}},
+                                              kinematics, planners);
+  const auto response = query();  // URDF 전에도 답한다
+  CHECK_EQ(1u, response.planner_interfaces.size());
+  if (response.planner_interfaces.size() != 1) return;
+  const auto& item = response.planner_interfaces[0];
+  CHECK_EQ(std::string("TCP 직선 궤적, 실패하면 관절 공간으로 대체"), item.name);
+  CHECK_EQ(std::string("moveit_planner"), item.pipeline_id);
+  CHECK(item.planner_ids == (std::vector<std::string>{"srf_moveit/CartesianPlanner", "srf_moveit/JointSpacePlanner", "test/FakePlanner"}));
 }

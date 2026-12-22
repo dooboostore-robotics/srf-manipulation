@@ -47,6 +47,8 @@ class MoveItPlannerPlugin {
 
   [[nodiscard]] virtual PlanningResult plan(const PlanningRequest& request) = 0;
   [[nodiscard]] virtual std::string type() const = 0;
+  // 한 줄 설명 (MoveIt PlannerManager::getDescription). query_planner_interface 의 name 이 된다
+  [[nodiscard]] virtual std::string description() const { return type(); }
 
  protected:
   [[nodiscard]] PlanningResult run(const PlanningRequest& request, bool cartesian) const;

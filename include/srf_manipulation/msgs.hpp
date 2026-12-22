@@ -109,6 +109,22 @@ inline constexpr const char* EXECUTE_ACTION = "moveit/execute";
 
 // arm/reset 서비스: 팔 관절 구동기를 다시 켜서 Hardware Error 를 푼다. target = "all" | 관절 이름 | "gripper".
 // 서비스는 로봇 앱이 연다 (예: OpenCR 의 AR 명령으로 DYNAMIXEL 재부팅).
+// moveit_msgs/srv/QueryPlannerInterfaces: 쓸 수 있는 planner 플러그인 목록.
+//   move_group 이 "<move_group>/query_planner_interface" 로 열고, 계획 노드의 "moveit/query_planner_interface" 에 묻는다.
+//   name = 플러그인 description(), pipeline_id = 계획 노드 이름, planner_ids = goal.planner_id 로 고를 수 있는 플러그인 타입.
+inline constexpr const char* QUERY_PLANNERS_SERVICE = "query_planner_interface";
+inline constexpr const char* PLANNER_QUERY_SERVICE = "moveit/query_planner_interface";
+
+struct PlannerInterfaceDescription {
+  std::string name;
+  std::string pipeline_id;
+  std::vector<std::string> planner_ids;
+};
+struct QueryPlannerInterfacesRequest {};
+struct QueryPlannerInterfacesResponse {
+  std::vector<PlannerInterfaceDescription> planner_interfaces;
+};
+
 inline constexpr const char* ARM_RESET_SERVICE = "arm/reset";
 
 struct ArmResetRequest {
@@ -123,3 +139,5 @@ struct ArmResetResponse {
 
 SRF_MESSAGE_NAME(srf_manipulation::ArmResetRequest, "srf_manipulation/srv/ArmReset_Request")
 SRF_MESSAGE_NAME(srf_manipulation::ArmResetResponse, "srf_manipulation/srv/ArmReset_Response")
+SRF_MESSAGE_NAME(srf_manipulation::QueryPlannerInterfacesRequest, "moveit_msgs/srv/QueryPlannerInterfaces_Request")
+SRF_MESSAGE_NAME(srf_manipulation::QueryPlannerInterfacesResponse, "moveit_msgs/srv/QueryPlannerInterfaces_Response")

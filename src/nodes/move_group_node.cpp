@@ -102,13 +102,15 @@ MoveGroupNode::MoveGroupNode(srf_engine::Context& context, std::string name,
       gripper_limits_(declare_parameter<std::vector<double>>("gripper_limits", std::vector<double>{0.0, 0.03})),
       min_tcp_z_(declare_parameter<double>("min_tcp_z", 0.02)),
       arm_stop_topic_(declare_parameter<std::string>("arm_stop_topic", "arm_stop")) {
+  for (const char* topic : {"moveit_status", "moveit_state", "moveit_arm", "moveit_path", "moveit_target_pose"}) switch_topic(topic);
+  switch_topic(arm_stop_topic_.value(), {.parameter = "enable_arm_stop", .warning = "취소하거나 팔에 오류가 나도 팔을 비상 정지시키지 않는다"});
   register_codecs();  // so remote peers can send these goals / calls
   if (joint_names_.value().size() != 4 || lower_limits_.value().size() != 4 ||
       upper_limits_.value().size() != 4) {
     logger().error("MoveGroup: joint_names/lower_limits/upper_limits는 4개여야 한다");
   }
-  plan_client_ = std::make_unique<PlanClient>(context, srf_manipulation::PLAN_ACTION);
-  execute_client_ = std::make_unique<ExecuteClient>(context, srf_manipulation::EXECUTE_ACTION);
+  plan_client_ = std::make_unique<PlanClient>(*this, srf_manipulation::PLAN_ACTION);
+  execute_client_ = std::make_unique<ExecuteClient>(*this, srf_manipulation::EXECUTE_ACTION);
   robot_description_subscription_ = subscribe<srf_engine::msgs::String>(
       "robot_description", [this](const srf_engine::msgs::String& message) { on_robot_description(message); },
       srf_engine::QOS_LATCHED);
@@ -120,6 +122,17 @@ MoveGroupNode::MoveGroupNode(srf_engine::Context& context, std::string name,
   create_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(
       Node::name() + "/scrub",
       [this](const srf_engine::msgs::String& message) { return srf_engine::msgs::Bool{on_scrub(message)}; });
+  // MoveIt query_planners capability: 계획 노드에 묻는다. 계획 노드가 없으면 빈 목록
+  create_service<srf_manipulation::QueryPlannerInterfacesRequest, srf_manipulation::QueryPlannerInterfacesResponse>(
+      Node::name() + "/" + srf_manipulation::QUERY_PLANNERS_SERVICE,
+      [this](const srf_manipulation::QueryPlannerInterfacesRequest& request) {
+        try {
+          return call_service<srf_manipulation::QueryPlannerInterfacesRequest,
+                              srf_manipulation::QueryPlannerInterfacesResponse>(srf_manipulation::PLANNER_QUERY_SERVICE, request);
+        } catch (const srf_engine::ServiceNotFoundError&) {
+          return srf_manipulation::QueryPlannerInterfacesResponse{};
+        }
+      });
   action_ = std::make_unique<srf_engine::ActionServer<srf_manipulation::MoveGroupGoal,
                                           srf_manipulation::MoveGroupFeedback,
                                           srf_manipulation::MoveGroupResult>>(
@@ -523,7 +536,7 @@ void MoveGroupNode::publish_state_locked() {
 }
 
 void MoveGroupNode::publish_target_pose_locked() {
-  if (!chain_ready_ || !target_) {
+  if (!chain_ready_ || !target_ || !publishes("moveit_target_pose")) {
     return;
   }
   srf_engine::msgs::Transform transform{};

@@ -41,19 +41,19 @@ ROS 2 스타일 C++ 로보틱스 프레임워크인 [srf](https://github.com/doo
 
 ### 1. 사전 준비
 
-CMake 3.25 이상, C++20 컴파일러, git, zlib(srf-engine용) — 그 외에는 없습니다.
+CMake 3.25 이상, C++20 컴파일러, git, zlib · zstd(srf-engine용) — 그 외에는 없습니다.
 
 **macOS** — Xcode Command Line Tools(컴파일러, git, zlib)와 CMake용 [Homebrew](https://brew.sh):
 
 ```bash
 xcode-select --install
-brew install cmake
+brew install cmake zstd
 ```
 
 **Ubuntu 24.04 / 26.04**:
 
 ```bash
-sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev
+sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev libzstd-dev
 ```
 
 macOS에서는 Apple Clang 21(Xcode 27) + CMake 3.28, GCC 13 + CMake 3.28(Ubuntu 24.04), GCC 15 + CMake 4.2(Ubuntu 26.04)로 테스트했습니다.
@@ -172,6 +172,7 @@ srf_manipulation::MoveGroupNode move_group(context, "move_group", arm);   // 이
 | `joint_states_topic` | `joint_states` | 읽기 전용 |
 | `gripper_command_topic` | `arm_joint_command` | 읽기 전용 |
 | `command_topic` | `arm_joint_command_servo` | |
+| `enable_command` | `true` | 실행 중에 바꿀 수 있다: 명령을 낸다. 다시 켜면 그때 잰 자세에서 시작한다 |
 
 `move_group`, `moveit_planner`, `moveit_executor` 의 parameter(이름 붙은 pose `pose_names` · `poses.<이름>` 포함)는 [move_group.md](docs/moveit/move_group.md#parameters) 에 있습니다.
 

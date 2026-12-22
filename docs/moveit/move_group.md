@@ -106,6 +106,8 @@ The result's `trajectory` holds the planned `JointTrajectory`.
 
 The planner publishes `moveit/planner_list` and the executor `moveit/controller_list` (`std_msgs/String`, comma-separated, latched).
 
+`<move_group>/query_planner_interface` (`moveit_msgs/srv/QueryPlannerInterfaces`) forwards to the planner's `moveit/query_planner_interface`: one entry with `name` = the `planner.plugin` plugin's `description()`, `pipeline_id` = the planner node name and `planner_ids` = the registered planner types (what `planner_id` accepts). No planner node → empty list.
+
 ### Parameters
 
 `move_group`:
@@ -118,6 +120,7 @@ The planner publishes `moveit/planner_list` and the executor `moveit/controller_
 | `gripper_limits` | double[] | `[0.0, 0.03]` | Gripper range [m] |
 | `min_tcp_z` | double | `0.02` | Not used by `move_action` here; the planner's own value applies |
 | `arm_stop_topic` | string | `"arm_stop"` | |
+| `enable_moveit_status`, `enable_moveit_state`, `enable_moveit_arm`, `enable_moveit_path`, `enable_moveit_target_pose`, `enable_arm_stop` | bool | `true` | Publish that topic; changeable at run time. With `enable_arm_stop` off, cancelling or an arm error no longer stops the arm at once |
 
 `moveit_planner` — the same `base_link`, `tip_link`, `joint_names`, limits, `gripper_limits` and `min_tcp_z`, plus:
 

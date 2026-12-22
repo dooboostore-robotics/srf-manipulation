@@ -9,6 +9,7 @@ class JointSpacePlanner final : public MoveItPlannerPlugin {
  public:
   [[nodiscard]] PlanningResult plan(const PlanningRequest& request) override;
   [[nodiscard]] std::string type() const override { return "srf_moveit/JointSpacePlanner"; }
+  [[nodiscard]] std::string description() const override { return "관절 공간 보간 궤적"; }
 };
 
 }  // namespace srf_manipulation

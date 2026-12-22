@@ -95,8 +95,19 @@ MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string n
       if (!list.empty()) list += ",";
       list += item;
     }
+    switch_topic("moveit/planner_list");
     publish("moveit/planner_list", srf_engine::msgs::String{list}, srf_engine::QOS_LATCHED);
   }
+  // 레지스트리와 읽기 전용 planner.plugin 만 읽는다 (planner_ 는 URDF 전에는 없다)
+  create_service<srf_manipulation::QueryPlannerInterfacesRequest, srf_manipulation::QueryPlannerInterfacesResponse>(
+      srf_manipulation::PLANNER_QUERY_SERVICE, [this](const srf_manipulation::QueryPlannerInterfacesRequest&) {
+        srf_manipulation::PlannerInterfaceDescription description;
+        const auto plugin = planner_registry_.create(planner_plugin_.value());
+        description.name = plugin ? plugin->description() : planner_plugin_.value();
+        description.pipeline_id = Node::name();
+        description.planner_ids = planner_registry_.names();
+        return srf_manipulation::QueryPlannerInterfacesResponse{{std::move(description)}};
+      });
   logger().info("MoveItPlanner: base=%s tip=%s joints=%zu kinematics=%s planner=%s",
                 base_link_.value().c_str(), tip_link_.value().c_str(),
                 joint_names_.value().size(), kinematics_plugin_.value().c_str(),

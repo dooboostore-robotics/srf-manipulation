@@ -40,6 +40,7 @@ ArmServoNode::ArmServoNode(srf_engine::Context& context, std::string name, std::
       joint_states_topic_(declare_parameter<std::string>("joint_states_topic", "joint_states", kReadOnly)),
       gripper_command_topic_(declare_parameter<std::string>("gripper_command_topic", "arm_joint_command", kReadOnly)),  // mux 출력: 그리퍼 마지막 명령값
       command_topic_(declare_parameter<std::string>("command_topic", "arm_joint_command_servo")) {
+  switch_topic(command_topic_.value(), {.parameter = "enable_command", .warning = "팔이 목표를 따라가지 않는다"});
   apply_limits();
   robot_description_subscription_ = subscribe<srf_engine::msgs::String>(
       "robot_description", [this](const srf_engine::msgs::String& message) { on_robot_description(message); }, srf_engine::QOS_LATCHED);
@@ -190,6 +191,10 @@ void ArmServoNode::tick() {
 
   std::lock_guard<std::mutex> lock(mutex_);
   const bool fresh = current - last_input_ <= input_timeout_.value();
+  if (!publishes(command_topic_.value())) {  // 꺼졌다: 다시 켜면 그때 잰 자세에서 새로 시작한다 (꺼진 동안 나아간 자세로 튀지 않게)
+    active_ = stopping_ = false;
+    return;
+  }
   if (!active_) {
     if (!fresh || !measured_) return;
     for (std::size_t i = 0; i < 4; ++i) output_[i] = {std::clamp((*measured_)[i], lower_[i], upper_[i]), 0.0};  // 잰 자세에서 시작 — 튀지 않게
