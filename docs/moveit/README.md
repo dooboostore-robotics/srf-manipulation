@@ -95,7 +95,7 @@ The planner creates its plugins **after** `robot_description` arrives and the ch
 ## Related docs
 
 - [Node list](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README.md)
-- [control](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/control/README.md) — JointTrajectoryController, JointStateBroadcaster, controller_manager
+- [control](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md) — JointTrajectoryController, JointStateBroadcaster, controller_manager
 - [nav2](https://github.com/dooboostore-robotics/srf-nav/blob/main/docs/nav2/README.md) — the driving stack, with the same plugin structure
 
 ## Source locations

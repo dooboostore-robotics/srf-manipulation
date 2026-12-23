@@ -23,6 +23,7 @@ to use another location.
 
 ```bash
 git clone https://github.com/dooboostore-robotics/srf-engine.git
+git clone https://github.com/dooboostore-robotics/srf-control.git   # for the tests
 git clone https://github.com/dooboostore-robotics/srf-manipulation.git
 cd srf-manipulation
 ```

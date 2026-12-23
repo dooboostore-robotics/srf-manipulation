@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The tests need [srf-control](https://github.com/dooboostore-robotics/srf-control) (controller manager and controllers, moved out of srf-engine); the library itself does not.
 - `MoveGroupNode` creates its plan and execute action clients from the node, so name remapping (`Context::Options::remappings`) covers them and they show up in the node's diagnostics.
 - Node classes and their files end in `Node`: `MoveGroup`, `MoveItPlanner`, `MoveItExecutor`, `ArmServo` → `…Node` (`nodes/move_group.hpp` → `nodes/move_group_node.hpp`, …). Node names, topics, services and parameters are unchanged.
 - Headers, namespace and CMake target renamed to `srf_manipulation`: `srf_manipulation/...`, `srf_manipulation::` and `srf_manipulation::srf_manipulation`; viewer plugin `srf_manipulation::viz_qt` (were `srf/manipulation/`, `srf::manipulation`, `srf::manipulation_viz_qt`). Engine types are `srf_engine::` (ROS-style: repo name = include folder = namespace = CMake target). Wire, topic, service and action names are unchanged.

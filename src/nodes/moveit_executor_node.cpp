@@ -7,7 +7,7 @@
 #include <thread>
 #include <utility>
 
-#include "srf_engine/control/controller_manager_node.hpp"
+#include "srf_engine/msgs/controller_manager_msgs.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/util/strings.hpp"
 
@@ -130,7 +130,7 @@ void MoveItExecutorNode::ensure_trajectory_controller() {
   if (switch_service_.value().empty() || trajectory_controller_.value().empty()) {
     return;
   }
-  srf_engine::control::SwitchControllerRequest request;
+  srf_engine::msgs::controller_manager_msgs::SwitchControllerRequest request;
   request.start_controllers.push_back(trajectory_controller_.value());
   if (!manual_controller_.value().empty()) {
     request.stop_controllers.push_back(manual_controller_.value());
@@ -138,7 +138,7 @@ void MoveItExecutorNode::ensure_trajectory_controller() {
   request.strictness = 0;  // STOW/HOME 뒤 manual controller 가 없어도 실패하지 않게
   try {
     const auto response =
-        call_service<srf_engine::control::SwitchControllerRequest, srf_engine::control::SwitchControllerResponse>(
+        call_service<srf_engine::msgs::controller_manager_msgs::SwitchControllerRequest, srf_engine::msgs::controller_manager_msgs::SwitchControllerResponse>(
             switch_service_.value(), request);
     if (!response.ok) {
       logger().warn("MoveItExecutor: %s 활성화 실패: %s", trajectory_controller_.value().c_str(),
