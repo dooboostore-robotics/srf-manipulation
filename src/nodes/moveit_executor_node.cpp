@@ -75,6 +75,7 @@ MoveItExecutorNode::~MoveItExecutorNode() {
   if (follow && controller_manager_) {
     (void)controller_manager_->cancel(follow);
   }
+  shutdown();  // 타이머·구독 콜백이 멤버를 만지기 전에 멈춘다
 }
 
 void MoveItExecutorNode::on_joint_states(const srf_engine::msgs::JointState& message) {

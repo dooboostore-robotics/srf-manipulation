@@ -174,7 +174,7 @@ srf_engine::ActionClient<srf_manipulation::MoveGroupGoal, srf_manipulation::Move
 
 srf_manipulation::MoveGroupGoal goal;
 goal.target_pose.pose.position = {0.20, 0.0, 0.10};                     // in base_link (m)
-goal.target_pose.pose.orientation = srf_engine::math::from_rpy(0.0, -0.5, 0.0);  // only pitch is used: pitch_down = −rpy.pitch → 0.5 rad down
+goal.target_pose.pose.orientation = srf_engine::math::from_rpy(0.0, 0.5, 0.0);  // pitch_down = rpy.pitch (+ = down) → 0.5 rad down; yaw must match the one the arm reaches
 goal.grip = 0.01;
 auto result = client.send_goal(goal)->result(20.0);
 auto move = std::any_cast<srf_manipulation::MoveGroupResult>(result.result);

@@ -118,6 +118,7 @@ MoveItPlannerNode::~MoveItPlannerNode() {
   if (action_) {
     action_->shutdown();
   }
+  shutdown();  // 타이머·구독 콜백이 멤버를 만지기 전에 멈춘다
 }
 
 void MoveItPlannerNode::on_robot_description(const srf_engine::msgs::String& message) {
