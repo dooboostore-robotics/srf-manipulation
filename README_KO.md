@@ -14,7 +14,7 @@ ROS 2 스타일 C++ 로보틱스 프레임워크인 [srf](https://github.com/doo
 | `srf_manipulation::MoveItPlannerNode` | `moveit_planner` | `moveit/plan`: (goal, 시작 joint) → joint trajectory, kinematics와 planner 플러그인을 거침 | [moveit 개요](docs/moveit/README.md) |
 | `srf_manipulation::MoveItExecutorNode` | `moveit_executor` | `moveit/execute`: 완성된 trajectory를 controller-manager 플러그인을 통해 trajectory controller로 보냄 | [controllers.md](docs/moveit/controllers.md) |
 | Kinematics 플러그인 | — | `MoveItKinematicsPlugin`; 내장: `srf_moveit/ArmChainKinematics`(URDF chain, IK/FK) | [kinematics.md](docs/moveit/kinematics.md) |
-| Planner 플러그인 | — | `MoveItPlannerPlugin`; 내장: `srf_moveit/CartesianPlanner`(직선, 실패 시 joint 공간으로 대체), `srf_moveit/JointSpacePlanner` | [planners.md](docs/moveit/planners.md) |
+| Planner 플러그인 | — | `MoveItPlannerPlugin`; 내장: `srf_moveit/CartesianPlanner`(직선, 실패 시 joint 공간으로 대체), `srf_moveit/JointSpacePlanner`, `srf_moveit/RRTConnectPlanner`(3D 지도의 물체를 돌아간다) | [planners.md](docs/moveit/planners.md) |
 | Controller-manager 플러그인 | — | `MoveItControllerManagerPlugin`; 내장: `srf_moveit/SimpleControllerManager`(FollowJointTrajectory) | [controllers.md](docs/moveit/controllers.md) |
 | `srf_manipulation::ArmServoNode` | `arm_servo` | MoveIt Servo 방식: 바뀌는 툴 끝 또는 joint 목표를 속도·가속도 제한 안에서 100 Hz로 따라감; 입력이 끊기면 publish를 멈춤 | [`arm_servo_node.hpp`](include/srf_manipulation/nodes/arm_servo_node.hpp) |
 | `srf_manipulation::ArmChain` | (struct) | URDF에서 뽑아낸 팔의 link와 joint: FK, IK, joint 공간 및 Cartesian trajectory 시간 배분 | [`arm_chain.hpp`](include/srf_manipulation/arm_chain.hpp) |
@@ -28,6 +28,7 @@ ROS 2 스타일 C++ 로보틱스 프레임워크인 [srf](https://github.com/doo
 | `moveit/execute` | action | moveit_executor | `srf_manipulation::ExecuteGoal` … |
 | `robot_description` · `joint_states` · `arm_status` | topic (입력) | move_group | `std_msgs/String` · `sensor_msgs/JointState` · `std_msgs/String` |
 | `moveit_status` · `moveit_state` · `moveit_arm` · `moveit_path` · `moveit_target_pose` · `arm_stop` | topic (출력) | move_group | 상태 텍스트 · 상태 문자열 · 미리보기 pose · TCP 경로 · 목표 · 비상 정지 |
+| `move_group/look_around` | service | move_group | `std_srvs/SetBool`: 손목 카메라로 둘레를 훑는다. 사람이 부를 때만 돈다 (MoveIt 에는 없다) |
 | `move_group/scrub` | service | move_group | `std_msgs/String` (점 인덱스) → `std_msgs/Bool` |
 | `arm/reset` | service | 로봇 앱이 제공 (뷰어가 호출) | `srf_manipulation::ArmResetRequest` (`all` · joint 이름 · `gripper`) → `ArmResetResponse` |
 | `arm_servo/target` · `arm_servo/joint_target` | topic (입력) | arm_servo | `std_msgs/String` (JSON `{"x","y","z","pitch"}`) · `sensor_msgs/JointState` |

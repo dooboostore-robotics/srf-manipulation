@@ -95,6 +95,7 @@ The result's `trajectory` holds the planned `JointTrajectory`.
 | Name | Request → Response | Description |
 |---|---|---|
 | `<node_name>/scrub` (default `move_group/scrub`) | `std_msgs/String` (point index) → `std_msgs/Bool` | Shows the i-th pose of the planned trajectory on `moveit_arm`. `false` while executing or with no plan |
+| `<node_name>/look_around` (default `move_group/look_around`) | `std_srvs/SetBool` → success, message | Not in MoveIt. `true` moves the wrist camera through the `look_around.*` poses so that the 3D map around the arm fills up, then returns to the starting pose; `false` or `arm_stop` ends it at once. It passes through space **nobody has seen** (seen objects are still avoided), so it never starts by itself: a person checks the surroundings and calls it. Needs `read_esdf_world` |
 
 ### Actions (client) and services (client)
 
@@ -120,6 +121,8 @@ The planner publishes `moveit/planner_list` and the executor `moveit/controller_
 | `gripper_limits` | double[] | `[0.0, 0.03]` | Gripper range [m] |
 | `min_tcp_z` | double | `0.02` | Not used by `move_action` here; the planner's own value applies |
 | `arm_stop_topic` | string | `"arm_stop"` | |
+| `look_around.joint1` / `look_around.joint4` / `look_around.joint2_joint3` | double[] / double[] / double[2] | `[]` | Poses of `look_around`: every `joint1` for every `joint4`, the two others fixed [rad]. Empty = the service refuses |
+| `look_around.settle_time` | double ≥ 0 | `0.5` | Pause at each pose [s] |
 | `enable_moveit_status`, `enable_moveit_state`, `enable_moveit_arm`, `enable_moveit_path`, `enable_moveit_target_pose`, `enable_arm_stop` | bool | `true` | Publish that topic; changeable at run time. With `enable_arm_stop` off, cancelling or an arm error no longer stops the arm at once |
 
 `moveit_planner` — the same `base_link`, `tip_link`, `joint_names`, limits, `gripper_limits` and `min_tcp_z`, plus:
@@ -129,6 +132,18 @@ The planner publishes `moveit/planner_list` and the executor `moveit/controller_
 | `max_joint_speed` / `max_joint_accel` | double > 0 | `0.35` / `1.0` | rad/s, rad/s² |
 | `cartesian_speed` / `cartesian_accel` | double > 0 | `0.08` / `0.25` | TCP m/s, m/s² |
 | `sample_time` | double > 0 | `0.05` | Trajectory point spacing [s] |
+| `read_esdf_world` | bool | `false` | Check every path against the 3D map ([planners.md](planners.md#obstacles-from-the-3d-map)); read-only, like the five below |
+| `esdf_service_name` | string | `"esdf/get_esdf_and_gradient"` | Where the map comes from |
+| `world_frame` | string | `"odom"` | Frame of the map |
+| `grid_center_m` / `grid_size_m` | double[3] | `[]` | Box to ask for: center in `base_link`, edge lengths. Must hold everything the arm can reach |
+| `robot_description_semantic` | string | `""` | The SRDF text |
+| `unseen_space` | string | `"blocked"` | `blocked` or `swept_free` |
+| `collision_padding` | double | `0.01` | Distance to keep from objects [m], rounded up to whole cells |
+| `self_collision_padding` | double, 0–0.05 | `0.004` | Distance to keep between the robot's own links [m], rounded up to 4 mm steps; 0 = only an overlap counts (read-only) |
+| `self_collision_pairs` | string[] | `[]` | Link pairs with a distance of their own, as `link4/wrist_bracket` (read-only) |
+| `self_collision_paddings.<pair>` | double, 0–0.05 | `self_collision_padding` | The distance of that pair [m] (read-only) |
+| `esdf_max_age` | double > 0 | `2.0` | Refuse a map whose last cloud is older [s] |
+| `allowed_planning_time` | double, 0–8 | `5.0` | RRTConnect gives up after this [s]; move_group waits 10 s for a plan |
 | `kinematics.plugin` | string | `"srf_moveit/ArmChainKinematics"` | read-only |
 | `planner.plugin` | string | `"srf_moveit/CartesianPlanner"` | read-only |
 | `pose_names` | string[] | `[]` | Named poses (read-only) |

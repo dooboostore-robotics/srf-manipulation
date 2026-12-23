@@ -8,6 +8,7 @@
 
 #include "srf_engine/qos.hpp"
 #include "srf_engine/math.hpp"
+#include "srf_engine/msgs/nvblox_msgs.hpp"
 #include "srf_engine/urdf.hpp"
 #include "srf_engine/util/strings.hpp"
 
@@ -71,7 +72,22 @@ MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string n
       planner_plugin_(declare_parameter<std::string>("planner.plugin",
                                                      "srf_moveit/CartesianPlanner", kReadOnly)),
       kinematics_registry_(std::move(kinematics)),
-      planner_registry_(std::move(planners)) {
+      planner_registry_(std::move(planners)),
+      // 이름은 cuMotion (read_esdf_world · esdf_service_name · grid_*_m) 과 MoveIt (robot_description_semantic · allowed_planning_time)
+      read_esdf_world_(declare_parameter<bool>("read_esdf_world", false, kReadOnly)),
+      esdf_service_name_(declare_parameter<std::string>("esdf_service_name", "esdf/get_esdf_and_gradient", kReadOnly)),
+      world_frame_(declare_parameter<std::string>("world_frame", "odom", kReadOnly)),
+      robot_description_semantic_(declare_parameter<std::string>("robot_description_semantic", "", kReadOnly)),  // SRDF 의 글
+      unseen_space_(declare_parameter<std::string>("unseen_space", "blocked", kReadOnly, [](const std::string& v) { return v == "blocked" || v == "swept_free"; })),
+      grid_center_m_(declare_parameter<std::vector<double>>("grid_center_m", {}, kReadOnly)),  // base_link 에서 본 상자 가운데 (어깨)
+      grid_size_m_(declare_parameter<std::vector<double>>("grid_size_m", {}, kReadOnly)),
+      collision_padding_(declare_parameter<double>("collision_padding", 0.01, [](double v) { return v >= 0.0 && v <= 0.2; })),
+      esdf_max_age_(declare_parameter<double>("esdf_max_age", 2.0, [](double v) { return v > 0.0; })),
+      allowed_planning_time_(declare_parameter<double>("allowed_planning_time", 5.0, [](double v) { return v > 0.0 && v <= 8.0; })) {
+  // self_collision_pairs 는 어떤 self_collision_paddings.* 가 있는지 정한다 (pose_names · poses.<이름> 처럼). 모두 읽기 전용
+  self_padding_.all = declare_parameter<double>("self_collision_padding", 0.004, kReadOnly).value();
+  for (const auto& pair : declare_parameter<std::vector<std::string>>("self_collision_pairs", {}, kReadOnly).value())
+    self_padding_.pairs[{pair.substr(0, pair.find('/')), pair.substr(std::min(pair.size(), pair.find('/') + 1))}] = declare_parameter<double>("self_collision_paddings." + pair, self_padding_.all, kReadOnly).value();
   // pose_names 는 어떤 poses.* 가 있는지 정해 읽기 전용, poses.<이름> 은 서비스로 바꾸면 바로
   for (const auto& pose : declare_parameter<std::vector<std::string>>("pose_names", {}, kReadOnly).value()) {
     store_pose(pose, declare_parameter<std::vector<double>>("poses." + pose, {}, nullptr,
@@ -81,6 +97,14 @@ MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string n
   if (joint_names_.value().size() != 4 || lower_limits_.value().size() != 4 ||
       upper_limits_.value().size() != 4) {
     logger().error("MoveItPlanner: joint_names/lower_limits/upper_limits는 4개여야 한다");
+  }
+  if (read_esdf_world_.value()) {
+    if (grid_center_m_.value().size() != 3 || grid_size_m_.value().size() != 3 || robot_description_semantic_.value().empty())
+      logger().error("MoveItPlanner: read_esdf_world 에는 grid_center_m · grid_size_m (셋씩) 와 robot_description_semantic (SRDF 의 글) 이 있어야 한다");
+    swept_ = std::make_unique<SweptCells>(0.01);
+    tf_listener_ = std::make_unique<srf_tf::TransformListener>(tf_buffer_, *this);
+    subscribe<srf_engine::msgs::JointState>("joint_states", [this](const srf_engine::msgs::JointState& m) { on_joint_states(m); }, srf_engine::QOS_DEFAULT);
+    logger().info("MoveItPlanner: 3D 지도 %s, 못 본 곳 = %s, 여유 %.3f m", esdf_service_name_.value().c_str(), unseen_space_.value() == "blocked" ? "막힘" : "막힘 (몸이 지나온 곳은 빈 것)", collision_padding_.value());
   }
   robot_description_subscription_ = subscribe<srf_engine::msgs::String>(
       "robot_description",
@@ -176,6 +200,16 @@ bool MoveItPlannerNode::rebuild_chain(std::string& error) {
     options_.cartesian_accel = cartesian_accel_.value();
     kinematics_->initialize(*this, "kinematics", chain_);
     planner_->initialize(*this, "planner", chain_, options_);
+    if (read_esdf_world_.value()) {
+      std::string warnings;
+      auto body = std::make_shared<const RobotBody>(robot, context().packages(), robot_description_semantic_.value(), joint_names_.value(), warnings, self_padding_);
+      if (!warnings.empty()) {  // 모양이 빠진 몸으로는 부딪히는지 알 수 없다
+        error = warnings;
+        return false;
+      }
+      std::lock_guard<std::mutex> lock(scene_mutex_);
+      body_ = std::move(body);
+    }
     chain_ready_ = true;
     logger().info("MoveItPlanner: URDF 체인 준비 (segments=%zu)", chain_.segments.size());
     return true;
@@ -331,6 +365,76 @@ bool MoveItPlannerNode::nearest_pitch_hint_locked(const srf_manipulation::PlanGo
   return true;
 }
 
+void MoveItPlannerNode::on_joint_states(const srf_engine::msgs::JointState& message) {
+  std::lock_guard<std::mutex> lock(scene_mutex_);
+  for (std::size_t i = 0; i < message.name.size() && i < message.position.size(); ++i) joints_now_[message.name[i]] = message.position[i];
+  if (!body_) return;
+  srf_engine::msgs::Transform root;
+  try {
+    root = tf_buffer_.lookup_transform(world_frame_.value(), body_->root()).transform;
+  } catch (const std::exception&) {
+    return;  // 어디 있는지 모르는 동안은 적지 않는다 (못 본 곳으로 남는다)
+  }
+  auto values = body_->values(joints_now_);
+  const auto& t = root.translation;
+  if (marked_) {
+    const auto& [was, before] = *marked_;
+    const double moved = std::hypot(t.x - was.translation.x, t.y - was.translation.y, t.z - was.translation.z);
+    const double turned = 2.0 * std::acos(std::min(1.0, std::abs(root.rotation.x * was.rotation.x + root.rotation.y * was.rotation.y + root.rotation.z * was.rotation.z + root.rotation.w * was.rotation.w)));
+    double joint = 0.0;
+    for (std::size_t i = 0; i < values.size(); ++i) joint = std::max(joint, std::abs(values[i] - before[i]));
+    if (moved < 0.004 && turned < 0.01 && joint < 0.01) return;
+    if (moved > 0.5) {
+      logger().warn("MoveItPlanner: %s 자세가 0.5 m 넘게 뛰었다 — 지나온 곳을 잊는다", world_frame_.value().c_str());
+      swept_->clear();
+    }
+  }
+  body_->each(body_->place(root, values), false, [this](const std::array<double, 3>& p, std::size_t) { return swept_->add(p), true; });
+  marked_.emplace(root, std::move(values));
+  if (swept_->size() > 400000) swept_->forget_beyond({t.x, t.y, t.z}, 1.5);
+}
+
+// 지금의 지도 · 몸 · 지나온 곳으로 계획 장면을 만든다. 하나라도 모르면 nullptr 과 까닭
+std::unique_ptr<PlanningScene> MoveItPlannerNode::planning_scene(const std::array<double, 4>& start, bool through_unseen, std::string& error) {
+  namespace nvblox = srf_engine::msgs::nvblox_msgs;
+  const auto &center = grid_center_m_.value(), &size = grid_size_m_.value();
+  if (center.size() != 3 || size.size() != 3) return error = "grid_center_m · grid_size_m 이 없다", nullptr;
+  try {
+    const auto middle = srf_engine::math::apply(tf_buffer_.lookup_transform(world_frame_.value(), base_link_.value()).transform, srf_engine::msgs::Vector3{center[0], center[1], center[2]});
+    nvblox::EsdfAndGradientsRequest request;
+    request.frame_id = world_frame_.value();
+    request.aabb_min_m = {middle.x - size[0] / 2, middle.y - size[1] / 2, middle.z - size[2] / 2};
+    request.aabb_size_m = {size[0], size[1], size[2]};
+    const auto esdf = call_service<nvblox::EsdfAndGradientsRequest, nvblox::EsdfAndGradientsResponse>(esdf_service_name_.value(), request);
+    const auto& array = esdf.esdf_and_gradients;
+    if (!esdf.success || array.dim.size() != 3) return error = "3D 지도가 아직 없다", nullptr;
+    if (now() - esdf.header.stamp > esdf_max_age_.value()) return error = "3D 지도가 오래됐다 — 카메라가 멈췄나 (esdf_max_age)", nullptr;
+    PlanningScene::Map map;
+    map.voxel_size = static_cast<double>(esdf.voxel_size_m);
+    const std::size_t nx = array.dim[0].size, ny = array.dim[1].size, nz = array.dim[2].size;
+    map.size = {static_cast<int>(nx), static_cast<int>(ny), static_cast<int>(nz)};
+    map.low = {static_cast<int>(std::lround(esdf.origin_m.x / map.voxel_size)), static_cast<int>(std::lround(esdf.origin_m.y / map.voxel_size)), static_cast<int>(std::lround(esdf.origin_m.z / map.voxel_size))};
+    if (array.data.size() != nx * ny * nz) return error = "3D 지도의 크기가 안 맞는다", nullptr;
+    map.cells.resize(array.data.size());
+    std::size_t at = 0;
+    for (std::size_t x = 0; x < nx; ++x)
+      for (std::size_t y = 0; y < ny; ++y)
+        for (std::size_t z = 0; z < nz; ++z, ++at) {
+          const float d = array.data[at];
+          map.cells[x + nx * (y + ny * z)] = d < -100.0F ? PlanningScene::Cell::kUnseen : d <= 0.0F ? PlanningScene::Cell::kOccupied : PlanningScene::Cell::kFree;  // 못 본 칸 = nvblox 의 -1000
+        }
+    std::lock_guard<std::mutex> lock(scene_mutex_);
+    if (!body_ || joints_now_.empty()) return error = "로봇 몸 · joint_states 를 기다린다", nullptr;
+    if (std::abs(map.voxel_size - swept_->voxel_size()) > 1e-6) swept_ = std::make_unique<SweptCells>(map.voxel_size), marked_.reset();
+    auto values = body_->values(joints_now_);
+    body_->set_arm(values, start);
+    const auto unseen = through_unseen ? PlanningScene::Unseen::kIgnored : unseen_space_.value() == "swept_free" ? PlanningScene::Unseen::kSweptFree : PlanningScene::Unseen::kBlocked;
+    return std::make_unique<PlanningScene>(body_, map, *swept_, tf_buffer_.lookup_transform(world_frame_.value(), body_->root()).transform, std::move(values), unseen, collision_padding_.value());
+  } catch (const std::exception& e) {
+    error = std::string("3D 지도를 못 읽었다: ") + e.what();
+    return nullptr;
+  }
+}
 
 srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::PlanGoal& goal,
                                              PlanHandle* handle) {
@@ -384,11 +488,35 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
   request.sample_time = sample_time_.value();
   request.cartesian_speed = cartesian_speed_.value() * speed;
   request.cartesian_accel = cartesian_accel_.value() * speed;
+  request.allowed_planning_time = allowed_planning_time_.value();
+  std::unique_ptr<PlanningScene> scene;
+  if (read_esdf_world_.value()) {
+    scene = planning_scene(goal.start, goal.through_unseen, result.error_msg);
+    if (!scene) {
+      result.error_code = srf_manipulation::PlanResult::PLANNING_FAILED;
+      return result;
+    }
+    request.why_invalid = [&scene](const std::array<double, 4>& q) { return scene->why_invalid(q); };
+  } else if (goal.through_unseen) {  // 지도 없이 둘러보면 본 물체에서도 못 멈춘다
+    result.error_code = srf_manipulation::PlanResult::PLANNING_FAILED;
+    result.error_msg = "둘러보기에는 3D 지도가 있어야 한다 (read_esdf_world)";
+    return result;
+  }
   auto planned = selected->plan(request);
   if (!planned.success) {
     result.error_code = srf_manipulation::PlanResult::PLANNING_FAILED;
     result.error_msg = planned.error;
     return result;
+  }
+  if (scene && !planned.checked) {  // 지도를 모르는 계획기의 길은 내보내기 전에 끝까지 대 본다
+    const auto& points = planned.trajectory.points;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+      const auto why = first_invalid(points[i > 0 ? i - 1 : 0].position, points[i].position, request.why_invalid);
+      if (why.empty()) continue;
+      result.error_code = srf_manipulation::PlanResult::PLANNING_FAILED;
+      result.error_msg = "가는 길에서 " + why;
+      return result;
+    }
   }
   result.cartesian = planned.trajectory.cartesian;
   result.fallback = planned.trajectory.fallback;

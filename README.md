@@ -14,7 +14,7 @@ Everything is in the `srf_manipulation::srf_manipulation` namespace under `srf_m
 | `srf_manipulation::MoveItPlannerNode` | `moveit_planner` | `moveit/plan`: (goal, start joints) → joint trajectory, through the kinematics and planner plugins | [moveit overview](docs/moveit/README.md) |
 | `srf_manipulation::MoveItExecutorNode` | `moveit_executor` | `moveit/execute`: sends a finished trajectory to the trajectory controller through the controller-manager plugin | [controllers.md](docs/moveit/controllers.md) |
 | Kinematics plugins | — | `MoveItKinematicsPlugin`; built in: `srf_moveit/ArmChainKinematics` (URDF chain, IK/FK) | [kinematics.md](docs/moveit/kinematics.md) |
-| Planner plugins | — | `MoveItPlannerPlugin`; built in: `srf_moveit/CartesianPlanner` (straight line, joint-space fallback), `srf_moveit/JointSpacePlanner` | [planners.md](docs/moveit/planners.md) |
+| Planner plugins | — | `MoveItPlannerPlugin`; built in: `srf_moveit/CartesianPlanner` (straight line, joint-space fallback), `srf_moveit/JointSpacePlanner`, `srf_moveit/RRTConnectPlanner` (goes round obstacles in the 3D map) | [planners.md](docs/moveit/planners.md) |
 | Controller-manager plugins | — | `MoveItControllerManagerPlugin`; built in: `srf_moveit/SimpleControllerManager` (FollowJointTrajectory) | [controllers.md](docs/moveit/controllers.md) |
 | `srf_manipulation::ArmServoNode` | `arm_servo` | MoveIt Servo–style: follows a changing tip or joint target at 100 Hz within speed and acceleration limits; stops publishing when input stops | [`arm_servo_node.hpp`](include/srf_manipulation/nodes/arm_servo_node.hpp) |
 | `srf_manipulation::ArmChain` | (struct) | Arm links and joints extracted from a URDF: FK, IK, joint-space and Cartesian trajectory timing | [`arm_chain.hpp`](include/srf_manipulation/arm_chain.hpp) |
@@ -28,6 +28,7 @@ Everything is in the `srf_manipulation::srf_manipulation` namespace under `srf_m
 | `moveit/execute` | action | moveit_executor | `srf_manipulation::ExecuteGoal` … |
 | `robot_description` · `joint_states` · `arm_status` | topics (in) | move_group | `std_msgs/String` · `sensor_msgs/JointState` · `std_msgs/String` |
 | `moveit_status` · `moveit_state` · `moveit_arm` · `moveit_path` · `moveit_target_pose` · `arm_stop` | topics (out) | move_group | status text · state string · preview pose · TCP path · target · emergency stop |
+| `move_group/look_around` | service | move_group | `std_srvs/SetBool`: sweep the wrist camera around, only when a person calls it (not in MoveIt) |
 | `move_group/scrub` | service | move_group | `std_msgs/String` (point index) → `std_msgs/Bool` |
 | `arm/reset` | service | provided by the robot app (called by the viewer) | `srf_manipulation::ArmResetRequest` (`all` · joint name · `gripper`) → `ArmResetResponse` |
 | `arm_servo/target` · `arm_servo/joint_target` | topics (in) | arm_servo | `std_msgs/String` (JSON `{"x","y","z","pitch"}`) · `sensor_msgs/JointState` |

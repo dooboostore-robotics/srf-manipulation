@@ -25,6 +25,18 @@ if(NOT TARGET srf_engine::srf_engine)
   endif()
 endif()
 
+# srf_tf::srf_tf (where the robot stands in the 3D map): from the parent project, or a srf-tf checkout next to this repo.
+if(NOT TARGET srf_tf::srf_tf)
+  set(SRF_TF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../srf-tf" CACHE PATH "srf-tf checkout (fetched from GitHub when missing)")
+  if(EXISTS "${SRF_TF_DIR}/CMakeLists.txt")
+    add_subdirectory(${SRF_TF_DIR} srf_tf_build)
+  else()
+    include(FetchContent)
+    FetchContent_Declare(srf_tf GIT_REPOSITORY https://github.com/dooboostore-robotics/srf-tf.git GIT_TAG main GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(srf_tf)
+  endif()
+endif()
+
 option(SRF_MANIPULATION_BUILD_TESTS "Build srf_manipulation tests" ${_srf_manipulation_tests_default})
 
 # MoveIt-style arm planning (move_group, planner and executor nodes, kinematics / planner / controller-manager
@@ -44,11 +56,13 @@ add_library(srf_manipulation STATIC
   src/nodes/moveit_executor_node.cpp
   src/planners/planner_manager.cpp
   src/planners/planner_plugins.cpp
+  src/planners/rrt_connect_planner.cpp
+  src/planning_scene.cpp
   src/controllers/simple_controller_manager.cpp
 )
 add_library(srf_manipulation::srf_manipulation ALIAS srf_manipulation)
 target_include_directories(srf_manipulation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(srf_manipulation PUBLIC srf_engine::srf_engine)
+target_link_libraries(srf_manipulation PUBLIC srf_engine::srf_engine srf_tf::srf_tf)
 # The codec reuses srf-engine's field helpers (src/net/codecs/codec_util.hpp, header-only) so the bytes match the engine's.
 get_target_property(_srf_manipulation_engine_dir srf_engine SOURCE_DIR)
 target_include_directories(srf_manipulation PRIVATE ${_srf_manipulation_engine_dir}/src/net/codecs)
@@ -68,7 +82,7 @@ if(SRF_MANIPULATION_BUILD_TESTS)
   endif()
   get_target_property(SRF_ENGINE_SOURCE_DIR srf_engine SOURCE_DIR)  # the engine's test framework (srf-engine/tests)
   enable_testing()
-  add_executable(srf_manipulation_tests tests/test_manipulation.cpp tests/test_moveit_codecs.cpp ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
+  add_executable(srf_manipulation_tests tests/test_manipulation.cpp tests/test_moveit_codecs.cpp tests/test_planning_scene.cpp ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
   target_include_directories(srf_manipulation_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests)
   target_link_libraries(srf_manipulation_tests PRIVATE srf_manipulation::srf_manipulation srf_control::srf_control)
   target_compile_options(srf_manipulation_tests PRIVATE -Wall -Wextra -Wpedantic)

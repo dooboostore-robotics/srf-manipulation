@@ -1,4 +1,4 @@
-# planners — arm trajectory planners (Cartesian, JointSpace)
+# planners — arm trajectory planners (Cartesian, JointSpace, RRTConnect)
 
 > **Summary**: A `moveit_planner` plugin that connects start joints to goal joints by a **straight tool-tip line (Cartesian)** or **joint-space interpolation**, and builds a trajectory timed with a trapezoidal velocity profile.
 
@@ -8,6 +8,7 @@
 |---|---|---|
 | `srf_moveit/CartesianPlanner` | `CartesianPlanner` | **Default.** With `cartesian=true` in the goal, for when the tool tip must move straight (grasp approach, lifting). With `cartesian=false`, joint space |
 | `srf_moveit/JointSpacePlanner` | `JointSpacePlanner` | **Always joint space**, regardless of the goal (fastest and most reliable; the tool tip path is curved) |
+| `srf_moveit/RRTConnectPlanner` | `RRTConnectPlanner` | **Goes round obstacles** seen in the 3D map. Joint space; needs `read_esdf_world` ([below](#obstacles-from-the-3d-map)), otherwise it refuses |
 
 ## Flow diagram
 
@@ -30,6 +31,22 @@ flowchart TD
 - **Cartesian**: gets two TCP points and two pitch values from FK of the start and goal joints, times "distance + 0.15 × pitch change" with a trapezoid, and runs IK at each point. If joint velocity exceeds 1.05× the limit or acceleration exceeds 1.25×, it lowers TCP velocity and acceleration and resamples.
 - A `Trajectory` holds the points (4 joints + time), the TCP path (for the viewer's `moveit_path`), the length, and `cartesian`, `fallback`, and `note`. On fallback, move_group appends "Cartesian 실패 → joint-space 대체" ("Cartesian failed → joint-space fallback") to the status text.
 
+## Obstacles from the 3D map
+
+With `read_esdf_world: true` (default `false`) `moveit_planner` asks `esdf_service_name` (`nvblox_msgs/srv/EsdfAndGradients`, served by `EsdfNode` of srf-point-cloud-reconstruction) for a box around the arm on every plan, and builds a planning scene ([`planning_scene.hpp`](../../include/srf_manipulation/planning_scene.hpp)). In this order a cell is:
+
+1. **free** inside the robot's present body and one cell around it,
+2. **blocked** by an object, or within `collision_padding` of one, also where the robot has passed before,
+3. **blocked** when nobody has seen it. Only with `unseen_space: swept_free` are the cells free that the robot's own body has passed through (and one cell around them).
+
+The arm's own links are checked against each other too, keeping `self_collision_padding` (pairs of the SRDF's `disable_collisions` are not). The path of every planner is checked, not only RRTConnect's: a straight path that hits something is refused with the reason in `error_msg`. No map, a map older than `esdf_max_age`, or a collision mesh that cannot be read → no plan.
+
+`RRTConnectPlanner` tries the straight joint-space line first, then grows two trees for up to `allowed_planning_time`, shortens the path, and stops at every corner. Poses are checked every 0.01 rad, so between two checked poses the arm can come up to about 5 mm closer than `collision_padding`. The seed is fixed: the same map and goal give the same path.
+
+A wrist camera cannot see all around its own arm. With `unseen_space: blocked` (the default, meant for a real robot) most goals are therefore refused, also after [looking around](move_group.md#services). `swept_free` lets the arm move, but something that moved into a place after the robot passed it, and that the camera has not seen, is **not** avoided.
+
+Not covered: an object held in the gripper, moving obstacles during execution, and grasping (an object closer than `collision_padding` blocks the goal).
+
 ## Interface (plugin contract)
 
 ```cpp
@@ -38,8 +55,11 @@ struct PlanningRequest {
   bool cartesian = true;
   double max_joint_speed = 0.35, max_joint_accel = 1.0, sample_time = 0.05;
   double cartesian_speed = 0.08, cartesian_accel = 0.25;
+  std::function<std::string(const std::array<double,4>&)> why_invalid;  // empty text = this pose is fine; unset = no 3D map
+  double allowed_planning_time = 5.0;
 };
-struct PlanningResult { bool success = false; manipulation::Trajectory trajectory; std::string error; };
+struct PlanningResult { bool success = false; manipulation::Trajectory trajectory; std::string error;
+                        bool checked = false; };  // true: the planner has checked the path with why_invalid itself
 
 class MoveItPlannerPlugin {
   virtual bool initialize(Node& node, const std::string& name, const manipulation::ArmChain& chain,
@@ -78,11 +98,11 @@ planners.add("my_pkg/SlowPlanner", [] { return std::make_unique<SlowPlanner>(); 
 ## Compared with ROS 2 MoveIt
 
 - **Same**: planners split out into a plugin like `PlannerManager`, the concept of a Cartesian path request (`computeCartesianPath`), and a time-parameterized `JointTrajectory` result.
-- **Different**: no sampling-based planning (OMPL) or optimization (CHOMP); only interpolation planning that **ignores obstacles and self-collision**. On Cartesian failure it automatically switches to joint space (MoveIt returns the failure).
+- **Different**: one sampling-based planner (RRTConnect) instead of OMPL, no optimization (CHOMP). Without `read_esdf_world` obstacles and self-collision are **ignored**. On Cartesian failure it automatically switches to joint space (MoveIt returns the failure).
 
 ## Caveats and limitations
 
-- On a joint-space path the tool tip moves along a curve and **can hit objects or the floor**. There is no collision checking, so have a higher-level node choose waypoints.
+- On a joint-space path the tool tip moves along a curve and **can hit objects or the floor**. Without `read_esdf_world` there is no collision checking, so have a higher-level node choose waypoints.
 - `success` is true even when a `fallback` occurs. If you need a straight line, check the result's `trajectory.fallback` or the status text (the `move_action` result does not carry this flag).
 
 ## Related docs

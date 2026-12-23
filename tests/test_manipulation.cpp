@@ -705,5 +705,5 @@ SRF_TEST(moveit_query_planner_interface) {
   const auto& item = response.planner_interfaces[0];
   CHECK_EQ(std::string("TCP 직선 궤적, 실패하면 관절 공간으로 대체"), item.name);
   CHECK_EQ(std::string("moveit_planner"), item.pipeline_id);
-  CHECK(item.planner_ids == (std::vector<std::string>{"srf_moveit/CartesianPlanner", "srf_moveit/JointSpacePlanner", "test/FakePlanner"}));
+  CHECK(item.planner_ids == (std::vector<std::string>{"srf_moveit/CartesianPlanner", "srf_moveit/JointSpacePlanner", "srf_moveit/RRTConnectPlanner", "test/FakePlanner"}));
 }

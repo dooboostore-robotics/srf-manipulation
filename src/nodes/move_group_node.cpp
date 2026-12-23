@@ -101,7 +101,11 @@ MoveGroupNode::MoveGroupNode(srf_engine::Context& context, std::string name,
       // 그리퍼 관절 범위 [하한, 상한] (m). 하한보다 작은 grip 요청은 "지금 그대로" (기본 -1)
       gripper_limits_(declare_parameter<std::vector<double>>("gripper_limits", std::vector<double>{0.0, 0.03})),
       min_tcp_z_(declare_parameter<double>("min_tcp_z", 0.02)),
-      arm_stop_topic_(declare_parameter<std::string>("arm_stop_topic", "arm_stop")) {
+      arm_stop_topic_(declare_parameter<std::string>("arm_stop_topic", "arm_stop")),
+      look_joint1_(declare_parameter<std::vector<double>>("look_around.joint1", {})),
+      look_joint4_(declare_parameter<std::vector<double>>("look_around.joint4", {})),
+      look_shape_(declare_parameter<std::vector<double>>("look_around.joint2_joint3", {})),
+      look_settle_time_(declare_parameter<double>("look_around.settle_time", 0.5, [](double value) { return value >= 0.0; })) {
   for (const char* topic : {"moveit_status", "moveit_state", "moveit_arm", "moveit_path", "moveit_target_pose"}) switch_topic(topic);
   switch_topic(arm_stop_topic_.value(), {.parameter = "enable_arm_stop", .warning = "취소하거나 팔에 오류가 나도 팔을 비상 정지시키지 않는다"});
   register_codecs();  // so remote peers can send these goals / calls
@@ -122,6 +126,10 @@ MoveGroupNode::MoveGroupNode(srf_engine::Context& context, std::string name,
   create_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(
       Node::name() + "/scrub",
       [this](const srf_engine::msgs::String& message) { return srf_engine::msgs::Bool{on_scrub(message)}; });
+  // 자세 사이에 쉬는 동안 누른 비상 정지도 둘러보기를 끝낸다 (움직이는 동안은 컨트롤러가 실패로 알려 온다)
+  subscribe<srf_engine::msgs::Empty>(arm_stop_topic_.value(), [this](const srf_engine::msgs::Empty&) { stop_looking_.store(true); }, srf_engine::QOS_DEFAULT);
+  create_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>(
+      Node::name() + "/look_around", [this](const srf_engine::msgs::SetBoolRequest& request) { return on_look_around(request); });
   // MoveIt query_planners capability: 계획 노드에 묻는다. 계획 노드가 없으면 빈 목록
   create_service<srf_manipulation::QueryPlannerInterfacesRequest, srf_manipulation::QueryPlannerInterfacesResponse>(
       Node::name() + "/" + srf_manipulation::QUERY_PLANNERS_SERVICE,
@@ -149,7 +157,9 @@ MoveGroupNode::MoveGroupNode(srf_engine::Context& context, std::string name,
 
 MoveGroupNode::~MoveGroupNode() {
   shutdown();  // 타이머 콜백이 멤버를 만지기 전에 멈춘다
+  stop_looking_.store(true);
   cancel_requested_.store(true);
+  if (look_thread_.joinable()) look_thread_.join();
   if (action_) {
     action_->shutdown();
   }
@@ -359,9 +369,10 @@ bool MoveGroupNode::build_plan_goal_locked(const srf_manipulation::MoveGroupGoal
 }
 
 srf_manipulation::PlanResult MoveGroupNode::plan_request(const srf_manipulation::MoveGroupGoal& request,
-                                                 bool preview) {
+                                                 bool preview, bool through_unseen) {
   srf_manipulation::PlanResult result;
   srf_manipulation::PlanGoal goal;
+  goal.through_unseen = through_unseen;
   std::string error;
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -775,6 +786,59 @@ void MoveGroupNode::on_execute(const srf_engine::msgs::Empty&) {
   }
 }
 
+srf_engine::msgs::SetBoolResponse MoveGroupNode::on_look_around(const srf_engine::msgs::SetBoolRequest& request) {
+  if (!request.data) {
+    stop_looking_.store(true);
+    return {true, looking_.load() ? "둘러보기를 멈춘다" : "둘러보는 중이 아니다"};
+  }
+  const auto &pan = look_joint1_.value(), &tilt = look_joint4_.value(), &shape = look_shape_.value();
+  if (pan.empty() || tilt.empty() || shape.size() != 2) return {false, "설정에 look_around.joint1 · joint4 · joint2_joint3 가 없다"};
+  std::lock_guard<std::mutex> lock(look_mutex_);
+  if (looking_.exchange(true)) return {false, "이미 둘러보는 중이다"};
+  if (look_thread_.joinable()) look_thread_.join();
+  std::vector<std::array<double, 4>> views;
+  for (std::size_t t = 0; t < tilt.size(); ++t)  // 층마다 왔다 갔다
+    for (std::size_t p = 0; p < pan.size(); ++p) views.push_back({pan[t % 2 == 0 ? p : pan.size() - 1 - p], shape[0], shape[1], tilt[t]});
+  stop_looking_.store(false);
+  look_thread_ = std::thread([this, views = std::move(views)]() mutable { look_around(std::move(views)); });
+  return {true, "둘러보기 시작: " + std::to_string(pan.size() * tilt.size()) + " 자세"};
+}
+
+void MoveGroupNode::look_around(std::vector<std::array<double, 4>> views) {
+  const auto say = [this](const std::string& text) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    publish_status_locked(text);
+  };
+  std::optional<std::array<double, 4>> home;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    home = current_;
+  }
+  if (home) views.push_back(*home);  // 끝나면 시작한 자세로
+  std::size_t seen = 0, skipped = 0;
+  std::string failed = home ? "" : "joint_states 대기 중";
+  for (std::size_t i = 0; i < views.size() && failed.empty() && !stop_looking_.load(); ++i) {
+    srf_manipulation::MoveGroupGoal goal;
+    goal.joint_goal.assign(views[i].begin(), views[i].end());
+    goal.cartesian = false;
+    const auto result = execute_move(goal, nullptr, true);
+    if (result.error_code == srf_manipulation::MoveGroupResult::PLANNING_FAILED) {
+      ++skipped;  // 본 물체 · 제 몸에 닿는 자세
+      if (skipped > 3 && seen == 0) failed = result.error_msg;
+      continue;
+    }
+    if (result.error_code != srf_manipulation::MoveGroupResult::NONE) {
+      failed = result.error_msg.empty() ? "실행 실패" : result.error_msg;
+      break;
+    }
+    ++seen;
+    for (double waited = 0.0; waited < look_settle_time_.value() && !stop_looking_.load(); waited += 0.05) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    if (i % 5 == 0) say("둘러보기 " + std::to_string(i + 1) + " / " + std::to_string(views.size()));
+  }
+  say((stop_looking_.load() ? "둘러보기 멈춤: " : failed.empty() ? "둘러보기 끝: " : "둘러보기 실패 (" + failed + "): ") + std::to_string(seen) + " 자세, 건너뜀 " + std::to_string(skipped));
+  looking_.store(false);
+}
+
 void MoveGroupNode::on_cancel(const srf_engine::msgs::Empty&) {
   std::shared_ptr<ExecuteHandle> handle;
   {
@@ -879,7 +943,7 @@ void MoveGroupNode::heartbeat() {
 }
 
 srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipulation::MoveGroupGoal& request,
-                                                      MoveHandle* handle) {
+                                                      MoveHandle* handle, bool through_unseen) {
   srf_manipulation::MoveGroupResult result;
   if (busy_.exchange(true)) {
     result.error_code = srf_manipulation::MoveGroupResult::CONTROLLER_FAILED;
@@ -905,7 +969,7 @@ srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipula
     }
     sync_request_locked(request);
   }
-  const auto plan = plan_request(request, false);
+  const auto plan = plan_request(request, false, through_unseen);
   if (plan.error_code != srf_manipulation::PlanResult::NONE) {
     busy_.store(false);
     result.error_code = move_error_from_plan(plan.error_code);
@@ -951,6 +1015,7 @@ srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipula
     if (handle != nullptr && handle->is_cancel_requested()) {
       cancel_requested_.store(true);
     }
+    if (through_unseen && stop_looking_.load()) cancel_requested_.store(true);
     if (cancel_requested_.load()) {
       std::shared_ptr<ExecuteHandle> executing;
       {

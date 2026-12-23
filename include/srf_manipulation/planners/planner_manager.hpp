@@ -24,12 +24,18 @@ struct PlanningRequest {
   double sample_time = 0.05;
   double cartesian_speed = 0.08;
   double cartesian_accel = 0.25;
+  std::function<std::string(const std::array<double, 4>&)> why_invalid;  // 이 자세면 안 되는 까닭 (빈 글 = 된다). 3D 지도를 안 쓰면 비어 있다
+  double allowed_planning_time = 5.0;  // s (MotionPlanRequest 의 이름)
 };
+
+// a 에서 b 로 곧게 (관절 공간) 가며 0.01 rad 마다 (손끝이 가장 멀리 가도 9 mm 안팎 — 사이의 자세는 본 자세에서 그 반보다 가깝다) 본 첫 까닭 (빈 글 = 갈 수 있다). a 는 보지 않는다
+[[nodiscard]] std::string first_invalid(const std::array<double, 4>& a, const std::array<double, 4>& b, const std::function<std::string(const std::array<double, 4>&)>& why_invalid);
 
 struct PlanningResult {
   bool success = false;
   srf_manipulation::Trajectory trajectory;
   std::string error;
+  bool checked = false;  // 계획기가 이 길을 why_invalid 로 끝까지 봤다. 아니면 moveit_planner 가 본다 (둘이 보면 보는 자리가 어긋나 스친 길을 버린다)
 };
 
 class MoveItPlannerPlugin {

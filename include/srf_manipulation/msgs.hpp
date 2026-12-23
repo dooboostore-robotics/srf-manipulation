@@ -60,6 +60,8 @@ struct PlanGoal {
   double grip = 0.0;
   // true면 IK 해만 돌려주고 궤적은 만들지 않는다 (드래그 미리보기).
   bool preview = false;
+  // 못 본 곳을 지나도 된다 (본 물체는 그대로 피한다). 둘러보기만 켠다 — 밖에서 오는 MoveGroupGoal 에는 없다
+  bool through_unseen = false;
 };
 
 struct PlanFeedback {

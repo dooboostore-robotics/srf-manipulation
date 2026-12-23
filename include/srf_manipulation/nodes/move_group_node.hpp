@@ -9,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "srf_engine/action.hpp"
@@ -80,7 +81,7 @@ class MoveGroupNode final : public srf_engine::Node {
                                             std::string& error) const;
   // planning action 호출. mutex를 잡지 않는다.
   [[nodiscard]] srf_manipulation::PlanResult plan_request(const srf_manipulation::MoveGroupGoal& request,
-                                                      bool preview);
+                                                      bool preview, bool through_unseen = false);
   // 현재 target_/joint_goal_ 기준으로 계획하고 preview/상태를 갱신한다.
   [[nodiscard]] bool plan_current(bool preview, std::string& error);
   void apply_plan_locked(const srf_manipulation::PlanResult& plan);
@@ -98,7 +99,12 @@ class MoveGroupNode final : public srf_engine::Node {
   void publish_path_locked(const std::string& topic,
                            const std::vector<std::pair<std::string, srf_engine::msgs::Transform>>& links);
   [[nodiscard]] srf_manipulation::MoveGroupResult execute_move(
-      const srf_manipulation::MoveGroupGoal& request, MoveHandle* handle);
+      const srf_manipulation::MoveGroupGoal& request, MoveHandle* handle, bool through_unseen = false);
+
+  // 둘러보기 (<노드>/look_around, std_srvs/SetBool — MoveIt 에는 없는 우리 것): 손목 카메라로 팔 둘레를 훑어 못 본 곳을 줄인다.
+  //   못 본 곳을 지나므로 사람이 둘레를 보고 true 로 부를 때만 돈다 — 스스로 시작하지 않는다. false 로 부르거나 팔이 멈추면 (arm_stop) 그 자리에서 끝난다
+  [[nodiscard]] srf_engine::msgs::SetBoolResponse on_look_around(const srf_engine::msgs::SetBoolRequest& request);
+  void look_around(std::vector<std::array<double, 4>> views);
 
   srf_engine::Parameter<std::string> base_link_;
   srf_engine::Parameter<std::string> tip_link_;
@@ -113,6 +119,12 @@ class MoveGroupNode final : public srf_engine::Node {
   }
   srf_engine::Parameter<double> min_tcp_z_;
   srf_engine::Parameter<std::string> arm_stop_topic_;
+  // 둘러보는 자세 = joint1 의 값마다 × joint4 의 값마다, joint2 · joint3 은 그대로 (rad). 비면 둘러보기가 없다
+  srf_engine::Parameter<std::vector<double>> look_joint1_, look_joint4_, look_shape_;
+  srf_engine::Parameter<double> look_settle_time_;
+  std::atomic<bool> looking_{false}, stop_looking_{false};
+  std::mutex look_mutex_;  // look_thread_
+  std::thread look_thread_;
 
   mutable std::mutex mutex_;
   std::string robot_description_;
