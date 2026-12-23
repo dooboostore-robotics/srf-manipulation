@@ -31,7 +31,7 @@ ROS 2 스타일 C++ 로보틱스 프레임워크인 [srf](https://github.com/doo
 | `move_group/scrub` | service | move_group | `std_msgs/String` (점 인덱스) → `std_msgs/Bool` |
 | `arm/reset` | service | 로봇 앱이 제공 (뷰어가 호출) | `srf_manipulation::ArmResetRequest` (`all` · joint 이름 · `gripper`) → `ArmResetResponse` |
 | `arm_servo/target` · `arm_servo/joint_target` | topic (입력) | arm_servo | `std_msgs/String` (JSON `{"x","y","z","pitch"}`) · `sensor_msgs/JointState` |
-| `arm_joint_command_servo` | topic (출력) | arm_servo | `sensor_msgs/JointState` (srf-engine의 `joint_state_mux`로) |
+| `arm_joint_command_servo` | topic (출력) | arm_servo | `sensor_msgs/JointState` ([srf-mux](https://github.com/dooboostore-robotics/srf-mux)의 `joint_state_mux`로) |
 
 자세한 내용, parameter, 오류 코드: [docs/moveit/move_group.md](docs/moveit/move_group.md).
 

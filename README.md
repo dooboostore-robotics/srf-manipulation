@@ -31,7 +31,7 @@ Everything is in the `srf_manipulation::srf_manipulation` namespace under `srf_m
 | `move_group/scrub` | service | move_group | `std_msgs/String` (point index) → `std_msgs/Bool` |
 | `arm/reset` | service | provided by the robot app (called by the viewer) | `srf_manipulation::ArmResetRequest` (`all` · joint name · `gripper`) → `ArmResetResponse` |
 | `arm_servo/target` · `arm_servo/joint_target` | topics (in) | arm_servo | `std_msgs/String` (JSON `{"x","y","z","pitch"}`) · `sensor_msgs/JointState` |
-| `arm_joint_command_servo` | topic (out) | arm_servo | `sensor_msgs/JointState` (to srf-engine's `joint_state_mux`) |
+| `arm_joint_command_servo` | topic (out) | arm_servo | `sensor_msgs/JointState` (to [srf-mux](https://github.com/dooboostore-robotics/srf-mux)'s `joint_state_mux`) |
 
 Details, parameters and error codes: [docs/moveit/move_group.md](docs/moveit/move_group.md).
 
