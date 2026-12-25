@@ -9,7 +9,7 @@ class JointSpacePlanner final : public MoveItPlannerPlugin {
  public:
   [[nodiscard]] PlanningResult plan(const PlanningRequest& request) override;
   [[nodiscard]] std::string type() const override { return "srf_moveit/JointSpacePlanner"; }
-  [[nodiscard]] std::string description() const override { return srf_engine::i18n::tr_later("Joint space: interpolates between the joint angles"); }
+  [[nodiscard]] std::string description() const override { return srf_engine::i18n::english("srf-manipulation.joint_space_planner.joint_space_interpolates_between_the"); }
 };
 
 }  // namespace srf_manipulation

@@ -9,7 +9,7 @@ class CartesianPlanner final : public MoveItPlannerPlugin {
  public:
   [[nodiscard]] PlanningResult plan(const PlanningRequest& request) override;
   [[nodiscard]] std::string type() const override { return "srf_moveit/CartesianPlanner"; }
-  [[nodiscard]] std::string description() const override { return srf_engine::i18n::tr_later("Straight line of the TCP, in joint space when that fails"); }
+  [[nodiscard]] std::string description() const override { return srf_engine::i18n::english("srf-manipulation.cartesian_planner.straight_line_of_the_tcp"); }
 };
 
 }  // namespace srf_manipulation

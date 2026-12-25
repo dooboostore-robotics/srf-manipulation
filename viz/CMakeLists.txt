@@ -20,4 +20,4 @@ if(TARGET srf_viz::web AND TARGET srf_manipulation::srf_manipulation AND NOT TAR
   target_compile_options(srf_manipulation_viz_web PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-srf_engine_translations(srf_manipulation_viz_core srf_manipulation_viz_qt srf_manipulation_viz_web)  # ../lang/ko.json
+srf_engine_translations(srf_manipulation_viz_core srf_manipulation_viz_qt srf_manipulation_viz_web)  # ../artifacts/lang

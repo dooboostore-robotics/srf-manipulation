@@ -50,7 +50,7 @@ export function poseButtons(row, names, titles, run, before = null) {
     button.type = 'button';
     button.dataset.pose = name;
     button.textContent = tr(titles['pose.' + name] || name.toUpperCase());
-    button.title = tr('Pose %s (MoveIt)', name);
+    button.title = tr('srf-manipulation.move_group.pose_moveit', name);
     if (index === 0) button.className = 'primary';
     button.addEventListener('click', () => run(name));
     row.insertBefore(button, before);
@@ -63,7 +63,7 @@ export function keptSelect(host, key) {
   select.className = 'value-button';
   const fill = (names, standard = '') => {
     const option = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
-    select.replaceChildren(option('', standard ? tr('Default (%s)', standard) : tr('Default')), ...names.map((name) => option(name, name.replace(/^.*\//, ''))));
+    select.replaceChildren(option('', standard ? tr('srf-manipulation.move_group.default', standard) : tr('srf-manipulation.common.default')), ...names.map((name) => option(name, name.replace(/^.*\//, ''))));
     const kept = host.router.getSearchParams().get(key) || '';
     select.value = names.includes(kept) ? kept : '';
   };

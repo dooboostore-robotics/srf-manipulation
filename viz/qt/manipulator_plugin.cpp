@@ -37,7 +37,7 @@ constexpr double kPi = 3.14159265358979323846;
 }
 
 ManipulatorPlugin::ManipulatorPlugin()
-    : VizPlugin({"manipulator", srf_viz::i18n::tr_later("Manipulator"), "1.0", {"joint_states", "arm_status"}}) {}
+    : VizPlugin({"manipulator", srf_viz::i18n::english("srf-manipulation.manipulator.manipulator"), "1.0", {"joint_states", "arm_status"}}) {}
 ManipulatorPlugin::~ManipulatorPlugin() { shutdown(); }
 
 void ManipulatorPlugin::initialize(VizHost& host) {
@@ -46,7 +46,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   }
   host_ = &host;
   register_codecs();  // move_action goals go to a robot over the peer network
-  dock_ = new QDockWidget(srf_viz::i18n::tr_later("Manipulator"), &host.window());
+  dock_ = new QDockWidget(srf_viz::i18n::english("srf-manipulation.manipulator.manipulator"), &host.window());
   dock_->setObjectName("manipulatorDock");
   dock_->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
   dock_->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable |
@@ -57,7 +57,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   layout->setSpacing(5);
 
   buttons_ = new QHBoxLayout();  // 자세 단추는 로봇이 말한 목록대로 E-STOP 앞에 들어간다 (load_poses)
-  torque_ = new QPushButton(QObject::tr("Torque on"), panel);
+  torque_ = new QPushButton(QObject::tr("srf-manipulation.manipulator.torque_on"), panel);
   auto* estop = new QPushButton("E-STOP", panel);
   for (auto* button : {torque_, estop}) {
     buttons_->addWidget(button);
@@ -65,18 +65,18 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   layout->addLayout(buttons_);
 
   auto* reset_row = new QHBoxLayout();
-  auto* reset_name = new QLabel(QObject::tr("reset"), panel);
+  auto* reset_name = new QLabel(QObject::tr("srf-manipulation.manipulator.reset"), panel);
   reset_name->setMinimumWidth(46);
   reset_target_ = new QComboBox(panel);
   reset_target_->addItems({"all", "joint1", "joint2", "joint3", "joint4", "gripper"});
-  reset_button_ = new QPushButton(QObject::tr("Reset (AR)"), panel);
+  reset_button_ = new QPushButton(QObject::tr("srf-manipulation.manipulator.reset_ar"), panel);
   reset_row->addWidget(reset_name);
   reset_row->addWidget(reset_target_, 1);
   reset_row->addWidget(reset_button_);
   layout->addLayout(reset_row);
 
   const auto set_torque_button = [this] {
-    torque_->setText(torque_on_ ? QObject::tr("Torque on") : QObject::tr("Torque off"));
+    torque_->setText(torque_on_ ? QObject::tr("srf-manipulation.manipulator.torque_on") : QObject::tr("srf-manipulation.manipulator.torque_off"));
     torque_->setStyleSheet(torque_on_ ? "background:#1f6b43;" : "background:#7a2a2a;");
   };
   const auto apply_torque = [this, set_torque_button](bool on) {
@@ -88,13 +88,13 @@ void ManipulatorPlugin::initialize(VizHost& host) {
       host_->model().node().call_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>(
           "arm/set_torque", srf_engine::msgs::SetBoolRequest{torque_on_});
     } catch (const std::exception& error) {
-      set_status(QObject::tr("torque not changed: %1").arg(QString::fromStdString(srf_engine::i18n::local_message(error))));
+      set_status(QObject::tr("srf-manipulation.manipulator.torque_not_changed").arg(QString::fromStdString(srf_engine::i18n::local_message(error))));
     }
     set_torque_button();
   };
   connect(torque_, &QPushButton::clicked, this, [this, apply_torque] {
     apply_torque(!torque_on_);
-    set_status(torque_on_ ? QObject::tr("Torque on") : QObject::tr("Torque off. The arm moves by hand"));
+    set_status(torque_on_ ? QObject::tr("srf-manipulation.manipulator.torque_on") : QObject::tr("srf-manipulation.manipulator.torque_off_the_arm_moves"));
   });
   set_torque_button();
 
@@ -130,7 +130,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
     });
   }
   auto* gripper_row = new QHBoxLayout();
-  auto* gripper_name = new QLabel(QObject::tr("gripper"), panel);
+  auto* gripper_name = new QLabel(QObject::tr("srf-manipulation.manipulator.gripper"), panel);
   gripper_name->setMinimumWidth(46);
   gripper_ = new QSlider(Qt::Horizontal, panel);
   gripper_->setRange(0, 27);
@@ -157,7 +157,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   });
 
   auto* speed_row = new QHBoxLayout();
-  auto* speed_name = new QLabel(QObject::tr("speed"), panel);
+  auto* speed_name = new QLabel(QObject::tr("srf-manipulation.manipulator.speed"), panel);
   speed_name->setMinimumWidth(46);
   speed_ = new QSlider(Qt::Horizontal, panel);
   speed_->setRange(10, 80);
@@ -174,7 +174,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
     speed_label_->setText(QString("%1 rad/s").arg(speed_value_, 0, 'f', 2));
   });
 
-  status_ = new QLabel(QObject::tr("arm: waiting for joint_states"), panel);
+  status_ = new QLabel(QObject::tr("srf-manipulation.manipulator.arm_waiting_for_joint_states"), panel);
   // 상태 줄이 길어져도 줄바꿈으로 높이가 변해 아래 컨트롤이 밀리지 않게 한 줄 고정.
   status_->setWordWrap(false);
   status_->setFixedHeight(20);
@@ -186,7 +186,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
     apply_torque(true);
     moving_ = false;  // 실제 이동은 MoveIt 이 한다 (슬라이더는 joint_states 를 따라간다)
     set_manual_mode(false);
-    set_status(QObject::tr("%1 → MoveIt").arg(QString::fromStdString(pose)));
+    set_status(QObject::tr("srf-manipulation.manipulator.moveit").arg(QString::fromStdString(pose)));
     send_move_preset(pose);
   };
   connect(estop, &QPushButton::clicked, this, [this] {
@@ -255,7 +255,7 @@ void ManipulatorPlugin::set_manual_mode(bool manual) {
              : host_->model().switch_controller({"joint_trajectory_controller"},
                                                 {"arm_command_controller"}, 1, error);
   if (!ok) {
-    set_status(QObject::tr("controller not switched: %1").arg(QString::fromStdString(error)));
+    set_status(QObject::tr("srf-manipulation.manipulator.controller_not_switched").arg(QString::fromStdString(error)));
     return;
   }
   manual_mode_ = manual;
@@ -281,7 +281,7 @@ void ManipulatorPlugin::send_move_preset(const std::string& preset) {
                          .arg(static_cast<int>(feedback.progress * 100.0)));
         });
   } catch (const std::exception& error) {  // move_group 이 없다 · 답이 없다
-    move_error_ = QObject::tr("MoveIt failed: %1").arg(QString::fromStdString(srf_engine::i18n::local_message(error)));
+    move_error_ = QObject::tr("srf-manipulation.common.moveit_failed").arg(QString::fromStdString(srf_engine::i18n::local_message(error)));
   }
 }
 
@@ -300,7 +300,7 @@ void ManipulatorPlugin::load_poses() {
       for (const auto& pose : response.values.front().string_array_value) {
         const QString name = QString::fromStdString(pose);
         auto* button = new QPushButton(name.toUpper(), dock_);
-        button->setToolTip(QObject::tr("Pose %1 (MoveIt)").arg(name));
+        button->setToolTip(QObject::tr("srf-manipulation.manipulator.pose_moveit").arg(name));
         connect(button, &QPushButton::clicked, this, [this, pose] { run_pose_(pose); });
         buttons_->insertWidget(buttons_->count() - 1, button);
         pose_buttons_.push_back(button);
@@ -397,12 +397,12 @@ void ManipulatorPlugin::refresh() {
     return;
   }
   if (move_handle_ && move_handle_->status() != srf_engine::GoalStatus::Accepted) {
-    if (const std::string why = srf_manipulation::move_failure(move_handle_->result(0.0)); !why.empty()) move_error_ = QObject::tr("MoveIt failed: %1").arg(QString::fromStdString(why));
+    if (const std::string why = srf_manipulation::move_failure(move_handle_->result(0.0)); !why.empty()) move_error_ = QObject::tr("srf-manipulation.common.moveit_failed").arg(QString::fromStdString(why));
     move_handle_.reset();
   }
   const auto states = host_->model().joint_states();
   if (!states) {
-    set_status(move_error_.isEmpty() ? QObject::tr("arm: no joint_states") : move_error_);
+    set_status(move_error_.isEmpty() ? QObject::tr("srf-manipulation.manipulator.arm_no_joint_states") : move_error_);
     return;
   }
   load_poses();
@@ -459,10 +459,10 @@ void ManipulatorPlugin::reset_arm() {
     const auto response = host_->model().node().call_service<srf_manipulation::ArmResetRequest,
                                                              srf_manipulation::ArmResetResponse>(
         "arm/reset", srf_manipulation::ArmResetRequest{target.toStdString()});
-    set_status(QObject::tr("reset (AR) %1: %2")
+    set_status(QObject::tr("srf-manipulation.manipulator.reset_ar_2")
                    .arg(target, QString::fromStdString(response.message)));
   } catch (const std::exception& error) {
-    set_status(QObject::tr("reset (AR) failed: %1").arg(QString::fromStdString(srf_engine::i18n::local_message(error))));
+    set_status(QObject::tr("srf-manipulation.manipulator.reset_ar_failed").arg(QString::fromStdString(srf_engine::i18n::local_message(error))));
     if (reset_button_ != nullptr) {
       reset_button_->setEnabled(true);
     }
@@ -482,7 +482,7 @@ void ManipulatorPlugin::reset_arm() {
       } catch (const std::exception&) {
       }
       if (torque_ != nullptr) {
-        torque_->setText(QObject::tr("Torque on"));
+        torque_->setText(QObject::tr("srf-manipulation.manipulator.torque_on"));
         torque_->setStyleSheet("background:#1f6b43;");
       }
     }

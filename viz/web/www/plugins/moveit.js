@@ -248,7 +248,7 @@ export function init(host, entry = {}) {
       context.clearRect(0, 0, width, height);
       context.fillStyle = '#5f7188';
       context.font = '12px system-ui';
-      context.fillText(tr('Drag the TCP · Shift: Z · Ctrl + sideways: pitch (+ down) · Ctrl + up/down or Alt: grip · empty place: turn the view'),
+      context.fillText(tr('srf-manipulation.moveit.drag_the_tcp_shift_z'),
                        12, height - 12);
 
       context.strokeStyle = '#141c27';
@@ -530,16 +530,16 @@ export function init(host, entry = {}) {
           context.font = '10px system-ui';
           context.lineWidth = 3;
           context.strokeStyle = 'rgba(0, 0, 0, 0.72)';
-          context.strokeText(tr('grip %s mm', gripMm.toFixed(1)), labelX, point.y + 18);
+          context.strokeText(tr('srf-manipulation.moveit.grip_mm', gripMm.toFixed(1)), labelX, point.y + 18);
           context.fillStyle = '#ffb36b';
-          context.fillText(tr('grip %s mm', gripMm.toFixed(1)), labelX, point.y + 18);
+          context.fillText(tr('srf-manipulation.moveit.grip_mm', gripMm.toFixed(1)), labelX, point.y + 18);
 
           context.font = '11px system-ui';
           context.lineWidth = 3;
           context.strokeStyle = 'rgba(0, 0, 0, 0.72)';
-          context.strokeText(tr('TCP target'), labelX, point.y - 10);
+          context.strokeText(tr('srf-manipulation.moveit.tcp_target'), labelX, point.y - 10);
           context.fillStyle = '#ffe178';
-          context.fillText(tr('TCP target'), labelX, point.y - 10);
+          context.fillText(tr('srf-manipulation.moveit.tcp_target'), labelX, point.y - 10);
         }
       }
 
@@ -559,8 +559,8 @@ export function init(host, entry = {}) {
   requestAnimationFrame(draw);
 
   const body = host.addPanel('MoveIt');
-  const status = row(body, tr('status'));
-  const state = row(body, tr('arm'));
+  const status = row(body, tr('srf-manipulation.moveit.status'));
+  const state = row(body, tr('srf-manipulation.common.arm'));
 
   const grid = document.createElement('div');
   grid.className = 'moveit-grid';
@@ -575,7 +575,7 @@ export function init(host, entry = {}) {
   editCurrent.className = 'edit-current';
   const editLabel = document.createElement('label');
   const editCaption = document.createElement('span');
-  editCaption.textContent = tr('new value');
+  editCaption.textContent = tr('srf-manipulation.moveit.new_value');
   const editInput = document.createElement('input');
   editInput.type = 'number';
   editInput.step = 'any';
@@ -611,20 +611,20 @@ export function init(host, entry = {}) {
   editDialog.addEventListener('close', () => finishEdit(null));
   const cancelEdit = document.createElement('button');
   cancelEdit.type = 'button';
-  cancelEdit.textContent = tr('Cancel');
+  cancelEdit.textContent = tr('srf-manipulation.moveit.cancel');
   cancelEdit.addEventListener('click', () => finishEdit(null));
   const applyEdit = document.createElement('button');
   applyEdit.type = 'button';
   applyEdit.className = 'primary';
-  applyEdit.textContent = tr('OK');
+  applyEdit.textContent = tr('srf-manipulation.moveit.ok');
   applyEdit.addEventListener('click', () => editForm.requestSubmit());
   editButtons.append(cancelEdit, applyEdit);
 
   const openNumberDialog = (caption, value, step) => new Promise((resolve) => {
     editResolve = resolve;
     editTitle.textContent = caption;
-    editCurrent.textContent = tr('now: %s', value);
-    editCaption.textContent = tr('new value');
+    editCurrent.textContent = tr('srf-manipulation.moveit.now', value);
+    editCaption.textContent = tr('srf-manipulation.moveit.new_value');
     editInput.step = step > 0 ? String(step) : 'any';
     editInput.value = String(value);
     editDialog.showModal();
@@ -640,7 +640,7 @@ export function init(host, entry = {}) {
     const field = document.createElement('button');
     field.type = 'button';
     field.className = 'value-button';
-    field.title = tr('Click to change it');
+    field.title = tr('srf-manipulation.moveit.click_to_change_it');
     const input = document.createElement('input');
     input.type = 'number';
     input.step = String(step);
@@ -670,15 +670,15 @@ export function init(host, entry = {}) {
   const xInput = numeric('X', 0.334, 0.0001);
   const yInput = numeric('Y', 0.0, 0.0001);
   const zInput = numeric('Z', 0.318, 0.0001);
-  const pitchInput = numeric(tr('Pitch'), 0.0, 0.01);
-  const toleranceInput = numeric(tr('Pitch ±°'), Number(host.router.getSearchParams().get('pitch_tolerance')) || 0, 1);  // goal_orientation_tolerance
-  toleranceInput.parentElement.title = tr('May tilt this much from the given pitch when it cannot get there (goal_orientation_tolerance). 0: only the given pitch');
-  const gripInput = numeric(tr('Grip'), 0.0, 0.1);
-  const speedInput = numeric(tr('Speed ×'), 1.0, 0.1);
+  const pitchInput = numeric(tr('srf-manipulation.moveit.pitch'), 0.0, 0.01);
+  const toleranceInput = numeric(tr('srf-manipulation.moveit.pitch_3'), Number(host.router.getSearchParams().get('pitch_tolerance')) || 0, 1);  // goal_orientation_tolerance
+  toleranceInput.parentElement.title = tr('srf-manipulation.moveit.may_tilt_this_much_from');
+  const gripInput = numeric(tr('srf-manipulation.moveit.grip'), 0.0, 0.1);
+  const speedInput = numeric(tr('srf-manipulation.moveit.speed'), 1.0, 0.1);
   const plannerWrap = document.createElement('div');
   plannerWrap.className = 'moveit-field';
   const plannerLabel = document.createElement('label');
-  plannerLabel.textContent = tr('Planner');
+  plannerLabel.textContent = tr('srf-manipulation.moveit.planner');
   const planner = keptSelect(host, 'planner');
   const plannerSelect = planner.select;
   plannerWrap.append(plannerLabel, plannerSelect);
@@ -686,7 +686,7 @@ export function init(host, entry = {}) {
   const controllerWrap = document.createElement('div');
   controllerWrap.className = 'moveit-field';
   const controllerLabel = document.createElement('label');
-  controllerLabel.textContent = tr('Controller');
+  controllerLabel.textContent = tr('srf-manipulation.moveit.controller');
   const controller = keptSelect(host, 'controller');
   const controllerSelect = controller.select;
   controllerWrap.append(controllerLabel, controllerSelect);
@@ -696,14 +696,14 @@ export function init(host, entry = {}) {
   const cartesian = document.createElement('input');
   cartesian.type = 'checkbox';
   cartesian.checked = !host.router.getSearchParams().getAll('moveit').includes('-cartesian');
-  cartesianRow.append(cartesian, document.createTextNode(tr('Straight line (Cartesian)')));
+  cartesianRow.append(cartesian, document.createTextNode(tr('srf-manipulation.moveit.straight_line_cartesian')));
   grid.append(cartesianRow);
   const workspaceRow = document.createElement('label');
   workspaceRow.className = 'moveit-check';
   const workspaceToggle = document.createElement('input');
   workspaceToggle.type = 'checkbox';
   workspaceToggle.checked = !host.router.getSearchParams().getAll('moveit').includes('-workspace');
-  workspaceRow.append(workspaceToggle, document.createTextNode(tr('Reachable space')));
+  workspaceRow.append(workspaceToggle, document.createTextNode(tr('srf-manipulation.moveit.reachable_space')));
   grid.append(workspaceRow);
   const keepOff = () => host.router.replaceUpsertSearchParam({ moveit: [...(cartesian.checked ? [] : ['-cartesian']), ...(workspaceToggle.checked ? [] : ['-workspace'])] });
   workspaceToggle.addEventListener('change', () => {
@@ -765,18 +765,18 @@ export function init(host, entry = {}) {
       plan_only: planOnly,
     };
     if (preset) params.preset = preset;
-    setLevel(status, planOnly ? tr('Planning…') : tr('Executing…'), 'warn');  // 답이 늦어도 (최대 10 초) 눌린 것은 보인다
+    setLevel(status, planOnly ? tr('srf-manipulation.moveit.planning') : tr('srf-manipulation.moveit.executing'), 'warn');  // 답이 늦어도 (최대 10 초) 눌린 것은 보인다
     try {
       const response = await host.rpc('moveit/send_goal', params);
       if (!response.accepted) {
-        setLevel(status, `MoveIt: ${response.error || tr('goal rejected')}`, 'warn');
+        setLevel(status, `MoveIt: ${response.error || tr('srf-manipulation.common.goal_rejected')}`, 'warn');
         return;
       }
       currentGoal = response.goal_id;
       const error = await goalError(host, response.goal_id);
-      if (error && !status.textContent.includes(error.replace(/ \(error_code \d+\)$/, ''))) setLevel(status, tr('MoveIt failed: %s', error), 'bad');  // 같은 까닭이 moveit_status 로 벌써 왔으면 그대로 둔다
+      if (error && !status.textContent.includes(error.replace(/ \(error_code \d+\)$/, ''))) setLevel(status, tr('srf-manipulation.common.moveit_failed_2', error), 'bad');  // 같은 까닭이 moveit_status 로 벌써 왔으면 그대로 둔다
     } catch (error) {
-      setLevel(status, tr('MoveIt failed: %s', error.message), 'bad');
+      setLevel(status, tr('srf-manipulation.common.moveit_failed_2', error.message), 'bad');
     }
   };
   const schedulePreview = () => {
@@ -805,7 +805,7 @@ export function init(host, entry = {}) {
   const gripRow = document.createElement('div');
   gripRow.className = 'field';
   const gripLabel = document.createElement('label');
-  gripLabel.textContent = tr('Grip');
+  gripLabel.textContent = tr('srf-manipulation.moveit.grip');
   const gripSlider = document.createElement('input');
   gripSlider.type = 'range';
   gripSlider.min = '0';
@@ -843,10 +843,10 @@ export function init(host, entry = {}) {
   const modeRow = buttonRow(body);
   const modeHint = document.createElement('div');
   modeHint.className = 'muted';
-  modeHint.textContent = tr('Choose what a drag of the TCP marker changes (pitch +: down)');
+  modeHint.textContent = tr('srf-manipulation.moveit.choose_what_a_drag_of');
   body.append(modeHint);
   const modeButtons = new Map();
-  for (const [label, mode] of [['XY', 'xy'], ['Z', 'z'], [tr('Pitch'), 'pitch'], [tr('Grip'), 'grip']]) {
+  for (const [label, mode] of [['XY', 'xy'], ['Z', 'z'], [tr('srf-manipulation.moveit.pitch'), 'pitch'], [tr('srf-manipulation.moveit.grip'), 'grip']]) {
     const modeButton = button(modeRow, label, () => {
       dragOverride = mode;
       for (const [key, item] of modeButtons) item.className = key === mode ? 'primary' : '';
@@ -965,19 +965,19 @@ export function init(host, entry = {}) {
   const lookRow = buttonRow(body);
   lookRow.style.display = 'none';  // .btn-row 의 display 가 hidden 을 이긴다
   const look = async (on) => {
-    if (on && !window.confirm(tr('The arm will move. Is the space around it clear?'))) return;
+    if (on && !window.confirm(tr('srf-manipulation.moveit.the_arm_will_move_is'))) return;
     try {
       const response = await host.rpc('moveit/look_around', { on });
-      setLevel(status, `${tr('Look around the arm')}: ${response.message || (on ? tr('started') : tr('stopped'))}`, response.success ? 'warn' : 'bad');
+      setLevel(status, `${tr('srf-manipulation.moveit.look_around_the_arm')}: ${response.message || (on ? tr('srf-manipulation.moveit.started') : tr('srf-manipulation.moveit.stopped'))}`, response.success ? 'warn' : 'bad');
     } catch (error) {
-      setLevel(status, `${tr('Look around the arm')}: ${error.message}`, 'bad');
+      setLevel(status, `${tr('srf-manipulation.moveit.look_around_the_arm')}: ${error.message}`, 'bad');
     }
   };
-  button(lookRow, tr('Look around the arm'), () => look(true)).title = tr('Looks around with the wrist camera and fills the 3D map (move_group/look_around)');
-  button(lookRow, tr('Stop'), () => look(false), 'danger');
+  button(lookRow, tr('srf-manipulation.moveit.look_around_the_arm'), () => look(true)).title = tr('srf-manipulation.moveit.looks_around_with_the_wrist');
+  button(lookRow, tr('srf-manipulation.common.stop'), () => look(false), 'danger');
   const lookNote = document.createElement('span');
   lookNote.className = 'muted';
-  lookNote.textContent = tr('The arm passes places it has not seen. Clear the space around it and watch while it moves');
+  lookNote.textContent = tr('srf-manipulation.moveit.the_arm_passes_places_it');
   lookRow.append(lookNote);
 
   onMoveGroup(host, (robot) => {
@@ -987,7 +987,7 @@ export function init(host, entry = {}) {
   });
 
   const actionRow = buttonRow(body);
-  button(actionRow, tr('Current pose'), () => {
+  button(actionRow, tr('srf-manipulation.moveit.current_pose'), () => {
     targetHold = false;
     lastLocalEdit = 0;
     followCurrent = true;
@@ -1002,20 +1002,20 @@ export function init(host, entry = {}) {
     updating = false;
     schedulePreview();
   });
-  const goalButtons = [button(actionRow, tr('Plan motion'), () => sendGoal(true)), button(actionRow, tr('Execute'), () => sendGoal(false), 'primary')];
-  button(actionRow, tr('Cancel'), async () => {
+  const goalButtons = [button(actionRow, tr('srf-manipulation.moveit.plan_motion'), () => sendGoal(true)), button(actionRow, tr('srf-manipulation.moveit.execute'), () => sendGoal(false), 'primary')];
+  button(actionRow, tr('srf-manipulation.moveit.cancel'), async () => {
     try {
       const response = await host.rpc('moveit/cancel', { goal_id: currentGoal || '' });
-      setLevel(status, response.ok ? tr('Cancelling…') : tr('There is no goal to cancel'), response.ok ? 'warn' : 'bad');
+      setLevel(status, response.ok ? tr('srf-manipulation.moveit.cancelling') : tr('srf-manipulation.moveit.there_is_no_goal_to'), response.ok ? 'warn' : 'bad');
     } catch (error) {
-      setLevel(status, tr('not cancelled: %s', error.message), 'bad');
+      setLevel(status, tr('srf-manipulation.moveit.not_cancelled', error.message), 'bad');
     }
   }, 'danger');
 
   const scrubRow = document.createElement('div');
   scrubRow.className = 'field';
   const scrubLabel = document.createElement('label');
-  scrubLabel.textContent = tr('trajectory');
+  scrubLabel.textContent = tr('srf-manipulation.moveit.trajectory');
   const scrub = document.createElement('input');
   scrub.type = 'range';
   scrub.min = '0';
@@ -1029,7 +1029,7 @@ export function init(host, entry = {}) {
     if (scrubTimer) clearTimeout(scrubTimer);
     scrubTimer = setTimeout(() => {
       host.rpc('moveit/scrub', { index: Number(scrub.value) }).catch((error) => {
-        setLevel(status, tr('The preview did not move: %s', error.message), 'bad');
+        setLevel(status, tr('srf-manipulation.moveit.the_preview_did_not_move_3', error.message), 'bad');
       });
     }, 60);
   });
@@ -1044,7 +1044,7 @@ export function init(host, entry = {}) {
     // 위치는 가까운데 pitch만 안 맞는 경우가 많다 — 4DOF wrist 한계.
     const ik = /IK 도달 불가 \(pos err ([\d.]+) m, pitch err ([\d.]+)°\)/.exec(text);
     const hint = ik && Number(ik[1]) < 0.06 && Number(ik[2]) > 1
-      ? ` · ${tr('The place is in reach but the pitch is not: lower the pitch or bring the target closer')}`
+      ? ` · ${tr('srf-manipulation.moveit.the_place_is_in_reach')}`
       : '';
     setLevel(status, text + hint, level);
   });
@@ -1061,8 +1061,8 @@ export function init(host, entry = {}) {
     for (const one of [...goalButtons, ...presetRow.querySelectorAll('[data-pose]')]) one.disabled = executing;  // 실행 중에는 거부된다 (Qt 와 같다)
     touchBoxes = (values.get('touch') || '').split('|').map((box) => box.split(',').map(Number)).filter((box) => box.length === 10 && box.every(Number.isFinite));
     if (Number.isFinite(Number(pitch))) currentPitch = Number(pitch);
-    setLevel(state, tr('tcp %s · pitch %s° · grip %s mm · points %s', tcp, pitch, grip, points) +
-                    `${executing ? ` · ${tr('executing')}` : hasPlan ? ` · ${tr('plan ready')}` : ''}`,
+    setLevel(state, tr('srf-manipulation.moveit.tcp_pitch_grip_mm_points', tcp, pitch, grip, points) +
+                    `${executing ? ` · ${tr('srf-manipulation.moveit.executing_2')}` : hasPlan ? ` · ${tr('srf-manipulation.moveit.plan_ready')}` : ''}`,
              executing ? 'warn' : hasPlan ? 'ok' : '');
     scrub.max = String(Math.max(0, points - 1));
     scrub.value = String(Math.min(index, Number(scrub.max)));

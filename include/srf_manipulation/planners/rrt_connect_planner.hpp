@@ -10,7 +10,7 @@ class RRTConnectPlanner final : public MoveItPlannerPlugin {
  public:
   [[nodiscard]] PlanningResult plan(const PlanningRequest& request) override;
   [[nodiscard]] std::string type() const override { return "srf_moveit/RRTConnectPlanner"; }
-  [[nodiscard]] std::string description() const override { return srf_engine::i18n::tr_later("RRTConnect in joint space: avoids the objects of the 3D map and the arm itself"); }
+  [[nodiscard]] std::string description() const override { return srf_engine::i18n::english("srf-manipulation.rrt_connect_planner.rrtconnect_in_joint_space_avoids"); }
 };
 
 }  // namespace srf_manipulation

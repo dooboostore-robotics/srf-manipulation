@@ -69,7 +69,7 @@ target_link_libraries(srf_manipulation PUBLIC srf_engine::srf_engine srf_tf::srf
 get_target_property(_srf_manipulation_engine_dir srf_engine SOURCE_DIR)
 target_include_directories(srf_manipulation PRIVATE ${_srf_manipulation_engine_dir}/src/net/codecs)
 target_compile_options(srf_manipulation PRIVATE -Wall -Wextra -Wpedantic)
-srf_engine_translations(srf_manipulation)  # lang/ko.json
+srf_engine_translations(srf_manipulation)  # artifacts/lang
 
 if(SRF_MANIPULATION_BUILD_TESTS)
   # srf_control::srf_control (controller_manager and its controllers, for the tests only): from the parent project, or a srf-control checkout next to this repo.

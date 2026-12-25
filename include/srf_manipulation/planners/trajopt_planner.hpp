@@ -17,7 +17,7 @@ class TrajOptPlanner final : public MoveItPlannerPlugin {
   bool initialize(srf_engine::Node& node, const std::string& name, const ArmChain& chain, const PlanOptions& options) override;
   [[nodiscard]] PlanningResult plan(const PlanningRequest& request) override;
   [[nodiscard]] std::string type() const override { return "srf_moveit/TrajOptPlanner"; }
-  [[nodiscard]] std::string description() const override { return srf_engine::i18n::tr_later("Trajectory optimization: smooth and fast, avoids objects and the arm itself"); }
+  [[nodiscard]] std::string description() const override { return srf_engine::i18n::english("srf-manipulation.trajopt_planner.trajectory_optimization_smooth_and_fast"); }
 
  private:
   RRTConnectPlanner rrt_;
