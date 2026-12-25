@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -466,7 +467,7 @@ PlanningScene::PlanningScene(std::shared_ptr<const RobotBody> body, const Map& m
     for (std::size_t i = 0; i < out.size(); ++i) out[i] = !own[i] && !skip[i] && map.cells[i] == Cell::kOccupied;
     return grown(std::move(out), size_, static_cast<int>(std::ceil(padding / voxel_size_ - 1e-6)));
   };
-  std::fill(mask.begin(), mask.end(), unseen == Unseen::kIgnored ? 1 : 0);
+  std::fill(mask.begin(), mask.end(), unseen == Unseen::kFree ? 1 : 0);
   if (unseen == Unseen::kSweptFree) {
     swept.each([&](const std::array<int, 3>& c) { mark(c[0], c[1], c[2]); });
     mask = grown(mask, size_, 1);
@@ -518,6 +519,12 @@ std::string PlanningScene::why_invalid(const std::array<double, 4>& q) const {
     const auto cell = inside ? blocked[index_of(size_, x, y, z)] : static_cast<std::uint8_t>(kUnseen);
     if (cell == kOpen) return true;
     why = body_->link_name(link) + (!inside ? " 이 지도 상자 밖으로 나간다 (grid_size_m)" : cell == kObject ? " 이 물체에 닿는다" : " 이 못 본 곳을 지난다 — 다른 각도에서 더 봐야 한다");
+    if (inside) {  // 어디인가: 집을 물건 · 바닥 · 다른 물체를 가른다
+      const auto at = srf_engine::math::apply(srf_engine::math::inverse(world_from_root_), srf_engine::msgs::Vector3{p[0], p[1], p[2]});
+      char where[96];
+      std::snprintf(where, sizeof(where), " (%s %.2f, %.2f, %.2f)", body_->root().c_str(), at.x, at.y, at.z);
+      why += where;
+    }
     return false;
   }, [&](const V3& p) {  // 묶음 둘레가 다 비었다
     const int x = static_cast<int>(std::floor(p[0] * scale)) - low_[0], y = static_cast<int>(std::floor(p[1] * scale)) - low_[1], z = static_cast<int>(std::floor(p[2] * scale)) - low_[2];

@@ -40,13 +40,13 @@ With `read_esdf_world: true` (default `false`) `moveit_planner` asks `esdf_servi
 
 1. **free** inside the robot's present body and one cell around it,
 2. **blocked** by an object, or within `collision_padding` of one, also where the robot has passed before,
-3. **blocked** when nobody has seen it. Only with `unseen_space: swept_free` are the cells free that the robot's own body has passed through (and one cell around them).
+3. **free** when nobody has seen it: only objects the map has seen block the arm (like `allow_unknown: true` of nav2). `unseen_space` can be stricter: `blocked`, or `swept_free` = blocked except where the robot's own body has passed (and one cell around it).
 
-The arm's own links are checked against each other too, keeping `self_collision_padding` (pairs of the SRDF's `disable_collisions` are not). The path of every planner is checked, not only RRTConnect's: a straight path that hits something is refused with the reason in `error_msg`. No map, a map older than `esdf_max_age`, or a collision mesh that cannot be read → no plan.
+The arm's own links are checked against each other too, keeping `self_collision_padding` (pairs of the SRDF's `disable_collisions` are not). The path of every planner is checked, not only RRTConnect's: a straight path that hits something is refused with the reason in `error_msg`. `read_esdf_world` can be switched while running; each time it is switched on, where the body has passed (`swept_free`) starts out empty. No map, a map older than `esdf_max_age`, or a collision mesh that cannot be read → no plan.
 
 `RRTConnectPlanner` tries the straight joint-space line first, then grows two trees for up to `allowed_planning_time`, shortens the path, and stops at every corner. Poses are checked every 0.01 rad, so between two checked poses the arm can come up to about 5 mm closer than `collision_padding`. The seed is fixed: the same map and goal give the same path.
 
-A wrist camera cannot see all around its own arm. With `unseen_space: blocked` (the default, meant for a real robot) most goals are therefore refused, also after [looking around](move_group.md#services). `swept_free` lets the arm move, but something that moved into a place after the robot passed it, and that the camera has not seen, is **not** avoided.
+A wrist camera cannot see all around its own arm. With `unseen_space: free` (the default) the arm moves anyway, so an object the camera has not seen is **not** avoided. With `blocked` most goals are refused, also after [looking around](move_group.md#services).
 
 To grasp, name the object's box in the goal's `allowed_touch_objects`: the hand may then touch what is inside it, for that goal only. Map cells spread up to 2 cm beyond an object (measured in simulation), so give a box 2 cm larger at the sides and top, without the table.
 
@@ -83,7 +83,7 @@ Simulation on a laptop, 2026-12-24 (`srf-examples/tests/arm-planning`): a Turtle
 - Planning time includes reading the map, and counts only plans that were found.
 - Looking around is 65 arm poses. How long that takes on a real arm has not been measured.
 - `smallest_piece` drops small floating pieces of the map. It hides false cells of the depth camera, and could hide a real small thing: do not switch it on for a real robot without measuring that.
-- Being measured, no numbers yet: `swept_free` without `smallest_piece`, grasping with `allowed_touch_objects`, and the success of `TrajOptPlanner` over many scenes.
+- No numbers yet: `unseen_space: free`, `swept_free` without `smallest_piece`, grasping with `allowed_touch_objects`, and the success of `TrajOptPlanner` over many scenes.
 
 ## Interface (plugin contract)
 

@@ -40,13 +40,13 @@ flowchart TD
 
 1. 로봇의 지금 몸 안과 그 둘레 한 칸은 **비었다**.
 2. 물체이거나 물체에서 `collision_padding` 안이면 **막혔다**. 로봇이 지나온 자리라도 그렇다.
-3. 아무도 못 본 곳은 **막혔다**. `unseen_space: swept_free` 일 때만 로봇의 몸이 지나온 칸 (과 그 둘레 한 칸) 이 빈 것이 된다.
+3. 아무도 못 본 곳은 **비었다**: 팔을 막는 것은 지도가 본 물체뿐이다 (nav2 의 `allow_unknown: true` 처럼). `unseen_space` 로 더 엄하게 할 수 있다: `blocked` 는 막힘, `swept_free` 는 로봇의 몸이 지나온 칸 (과 그 둘레 한 칸) 만 빼고 막힘.
 
-팔의 link 끼리도 `self_collision_padding` 만큼 떨어지는지 본다 (SRDF 의 `disable_collisions` 쌍은 뺀다). RRTConnect 뿐 아니라 모든 planner 의 길을 확인하므로, 곧은 길이 무엇에 닿으면 까닭을 `error_msg` 에 적고 거절한다. 지도가 없거나, `esdf_max_age` 보다 낡았거나, 충돌 mesh 를 못 읽으면 계획하지 않는다.
+팔의 link 끼리도 `self_collision_padding` 만큼 떨어지는지 본다 (SRDF 의 `disable_collisions` 쌍은 뺀다). RRTConnect 뿐 아니라 모든 planner 의 길을 확인하므로, 곧은 길이 무엇에 닿으면 까닭을 `error_msg` 에 적고 거절한다. `read_esdf_world` 는 실행 중에 켜고 끌 수 있고, 켤 때마다 지나온 칸은 빈 채로 시작한다. 지도가 없거나, `esdf_max_age` 보다 낡았거나, 충돌 mesh 를 못 읽으면 계획하지 않는다.
 
 `RRTConnectPlanner` 는 joint 공간의 곧은 줄을 먼저 해 보고, 안 되면 `allowed_planning_time` 까지 나무 둘을 키운 뒤 길을 줄이고 모퉁이마다 선다. 자세는 0.01 rad 마다 확인하므로, 확인한 두 자세 사이에서는 팔이 `collision_padding` 보다 5 mm 쯤 더 가까워질 수 있다. seed 가 고정이라 지도와 goal 이 같으면 길도 같다.
 
-손목 카메라는 제 팔 둘레를 다 볼 수 없다. 그래서 `unseen_space: blocked` (기본, 진짜 로봇을 위한 값) 면 [둘러본](move_group_KO.md#서비스) 뒤에도 goal 을 거의 다 거절한다. `swept_free` 면 팔이 움직일 수 있지만, 로봇이 지나간 뒤에 그 자리로 들어왔고 카메라가 못 본 것은 **피하지 않는다**.
+손목 카메라는 제 팔 둘레를 다 볼 수 없다. `unseen_space: free` (기본) 면 그래도 움직이므로, 카메라가 못 본 물체는 **피하지 않는다**. `blocked` 면 [둘러본](move_group_KO.md#서비스) 뒤에도 goal 을 거의 다 거절한다.
 
 쥐려면 goal 의 `allowed_touch_objects` 에 그 물체의 상자를 적는다. 그 goal 에서만 손이 상자 안의 것에 닿아도 된다. 지도의 칸은 물체 밖으로 2 cm 까지 번지므로 (시뮬에서 잰 값) 상자를 옆과 위로 2 cm 크게 주고, 책상은 넣지 않는다.
 
@@ -83,7 +83,7 @@ flowchart LR
 - 계획 시간은 지도 읽기를 넣은 것이고, 찾은 계획만 셌다.
 - 둘러보기는 팔 자세 65 개다. 진짜 팔에서 얼마나 걸리는지는 안 쟀다.
 - `smallest_piece` 는 지도에서 떠 있는 작은 조각을 버린다. 깊이 카메라의 가짜 칸을 가려 주지만, 진짜 작은 물건도 가릴 수 있다. 진짜 로봇에서는 그것을 재 보지 않고 켜면 안 된다.
-- 재는 중이라 아직 숫자가 없는 것: `smallest_piece` 없는 `swept_free`, `allowed_touch_objects` 로 쥐기, 많은 장면에서 `TrajOptPlanner` 의 성공률.
+- 아직 숫자가 없는 것: `unseen_space: free`, `smallest_piece` 없는 `swept_free`, `allowed_touch_objects` 로 쥐기, 많은 장면에서 `TrajOptPlanner` 의 성공률.
 
 ## 인터페이스 (플러그인 약속)
 

@@ -108,7 +108,7 @@ Simulation on a laptop, 2026-12-24: 379 goals on a desk with 3–6 boxes and can
 | `RRTConnectPlanner` with the 3D map, after looking around (65 arm poses), simulation settings | 326 / 379 | 0 / 0 | 53 | 254 ms |
 | the same, with space nobody has seen blocked | 0 / 379 | 0 / 0 | 379 | — |
 
-So the 3D map trades "touches sometimes" for "refuses sometimes", and it needs a robot that has seen the place. It is off by default (`read_esdf_world`).
+So the 3D map trades "touches sometimes" for "refuses sometimes", and avoids only what the camera has seen: space nobody has seen is passed (`unseen_space: free`, decided after this table; no row shows it). It is off by default (`read_esdf_world`).
 
 ## Getting started
 

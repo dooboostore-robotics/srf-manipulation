@@ -142,12 +142,12 @@ planner 는 `moveit/planner_list`, executor 는 `moveit/controller_list` 를 낸
 | `device` | string | `"auto"` | `TrajOptPlanner` 가 셈하는 곳: `auto`, `cuda`, `gpu`, `mps`, `cpu` (읽기 전용) |
 | `cartesian_speed` / `cartesian_accel` | double > 0 | `0.08` / `0.25` | TCP m/s, m/s² |
 | `sample_time` | double > 0 | `0.05` | 궤적 점 사이의 시간 [s] |
-| `read_esdf_world` | bool | `false` | 모든 길을 3D 지도와 맞춰 본다 ([planners.md](planners_KO.md#3d-지도의-장애물)); 아래 다섯처럼 읽기 전용 |
+| `read_esdf_world` | bool | `false` | 모든 길을 3D 지도와 맞춰 본다 ([planners.md](planners_KO.md#3d-지도의-장애물)); 실행 중에 켜고 끌 수 있다. 아래 다섯은 읽기 전용 |
 | `esdf_service_name` | string | `"esdf/get_esdf_and_gradient"` | 지도를 받는 곳 |
 | `world_frame` | string | `"odom"` | 지도의 프레임 |
 | `grid_center_m` / `grid_size_m` | double[3] | `[]` | 달라고 할 상자: `base_link` 에서 본 가운데, 변의 길이. 팔이 닿는 곳을 모두 담아야 한다 |
 | `robot_description_semantic` | string | `""` | SRDF 글 |
-| `unseen_space` | string | `"blocked"` | `blocked` 또는 `swept_free` |
+| `unseen_space` | string | `"free"` | 아무도 못 본 곳을 무엇으로 볼까: `free` (본 물체만 막는다), `swept_free`, `blocked` |
 | `collision_padding` | double, 0–0.2 | `0.01` | 물체에서 떨어질 거리 [m], 칸 단위로 올림 |
 | `self_collision_padding` | double, 0–0.05 | `0.004` | 로봇의 link 끼리 떨어질 거리 [m], 4 mm 단위로 올림; 0 = 겹칠 때만 친다 (읽기 전용) |
 | `self_collision_pairs` | string[] | `[]` | 거리를 따로 두는 link 쌍, `link4/wrist_bracket` 처럼 (읽기 전용) |

@@ -26,7 +26,7 @@ namespace srf_manipulation {
 //   moveit/plan action: (목표 자세, 시작 관절) → 관절 궤적.
 //   컨트롤러/실행 상태를 전혀 모른다. IK 실패와 컨트롤러 거부가 섞이지 않는다.
 //   read_esdf_world 를 켜면 (기본 끔) 어느 계획기의 길이든 3D 지도 · 못 본 곳 · 제 몸에 대 보고, 걸리면 까닭과 함께 거절한다 (planning_scene.hpp).
-//   지도를 못 읽거나 오래됐으면 계획하지 않는다 — 모르고 움직이지 않는다
+//   지도를 못 읽거나 오래됐으면 계획하지 않는다 — 모르고 움직이지 않는다. 실행 중에 켜고 끈다: 켤 때마다 지나온 곳은 빈 채로 시작한다
 class MoveItPlannerNode final : public srf_engine::Node {
  public:
   using PlanHandle = srf_engine::ServerGoalHandle<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback>;
@@ -43,6 +43,7 @@ class MoveItPlannerNode final : public srf_engine::Node {
  private:
   void on_robot_description(const srf_engine::msgs::String& message);
   void on_limits();
+  void on_read_esdf_world();
   void store_pose(const std::string& pose, const std::vector<double>& joints);
   [[nodiscard]] bool rebuild_chain(std::string& error);
   [[nodiscard]] bool solve_ik_locked(const srf_engine::msgs::Vector3& target, double pitch,
@@ -100,7 +101,7 @@ class MoveItPlannerNode final : public srf_engine::Node {
   std::map<std::string, double> joints_now_;
   std::optional<std::pair<srf_engine::msgs::Transform, std::vector<double>>> marked_;  // 마지막으로 적은 자세
   srf_tf::Buffer tf_buffer_;
-  std::unique_ptr<srf_tf::TransformListener> tf_listener_;
+  std::unique_ptr<srf_tf::TransformListener> tf_listener_;  // 처음 켤 때 만든다
 
   srf_engine::Subscription<srf_engine::msgs::String> robot_description_subscription_;
   std::unique_ptr<srf_engine::ActionServer<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback,

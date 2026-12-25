@@ -77,11 +77,11 @@ MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string n
       kinematics_registry_(std::move(kinematics)),
       planner_registry_(std::move(planners)),
       // 이름은 cuMotion (read_esdf_world · esdf_service_name · grid_*_m) 과 MoveIt (robot_description_semantic · allowed_planning_time)
-      read_esdf_world_(declare_parameter<bool>("read_esdf_world", false, kReadOnly)),
+      read_esdf_world_(declare_parameter<bool>("read_esdf_world", false, nullptr, [this](const bool&) { on_read_esdf_world(); })),
       esdf_service_name_(declare_parameter<std::string>("esdf_service_name", "esdf/get_esdf_and_gradient", kReadOnly)),
       world_frame_(declare_parameter<std::string>("world_frame", "odom", kReadOnly)),
       robot_description_semantic_(declare_parameter<std::string>("robot_description_semantic", "", kReadOnly)),  // SRDF 의 글
-      unseen_space_(declare_parameter<std::string>("unseen_space", "blocked", kReadOnly, [](const std::string& v) { return v == "blocked" || v == "swept_free"; })),
+      unseen_space_(declare_parameter<std::string>("unseen_space", "free", kReadOnly, [](const std::string& v) { return v == "free" || v == "swept_free" || v == "blocked"; })),  // free = nav2 의 allow_unknown: true
       grid_center_m_(declare_parameter<std::vector<double>>("grid_center_m", {}, kReadOnly)),  // base_link 에서 본 상자 가운데 (어깨)
       grid_size_m_(declare_parameter<std::vector<double>>("grid_size_m", {}, kReadOnly)),
       collision_padding_(declare_parameter<double>("collision_padding", 0.01, [](double v) { return v >= 0.0 && v <= 0.2; })),
@@ -101,14 +101,7 @@ MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string n
       upper_limits_.value().size() != 4) {
     logger().error("MoveItPlanner: joint_names/lower_limits/upper_limits는 4개여야 한다");
   }
-  if (read_esdf_world_.value()) {
-    if (grid_center_m_.value().size() != 3 || grid_size_m_.value().size() != 3 || robot_description_semantic_.value().empty())
-      logger().error("MoveItPlanner: read_esdf_world 에는 grid_center_m · grid_size_m (셋씩) 와 robot_description_semantic (SRDF 의 글) 이 있어야 한다");
-    swept_ = std::make_unique<SweptCells>(0.01);
-    tf_listener_ = std::make_unique<srf_tf::TransformListener>(tf_buffer_, *this);
-    subscribe<srf_engine::msgs::JointState>("joint_states", [this](const srf_engine::msgs::JointState& m) { on_joint_states(m); }, srf_engine::QOS_DEFAULT);
-    logger().info("MoveItPlanner: 3D 지도 %s, 못 본 곳 = %s, 여유 %.3f m", esdf_service_name_.value().c_str(), unseen_space_.value() == "blocked" ? "막힘" : "막힘 (몸이 지나온 곳은 빈 것)", collision_padding_.value());
-  }
+  if (read_esdf_world_.value()) on_read_esdf_world();
   robot_description_subscription_ = subscribe<srf_engine::msgs::String>(
       "robot_description",
       [this](const srf_engine::msgs::String& message) { on_robot_description(message); }, srf_engine::QOS_LATCHED);
@@ -176,6 +169,30 @@ void MoveItPlannerNode::store_pose(const std::string& pose, const std::vector<do
 void MoveItPlannerNode::on_limits() {
   std::lock_guard<std::mutex> lock(mutex_);
   apply_limits(chain_, lower_limits_.value(), upper_limits_.value());
+}
+
+// 켜면 몸의 모양을 만들고 지나온 곳을 적기 시작한다. 끄면 다 버린다
+void MoveItPlannerNode::on_read_esdf_world() {
+  const bool on = read_esdf_world_.value();
+  std::lock_guard<std::mutex> lock(mutex_);
+  {
+    std::lock_guard<std::mutex> scene_lock(scene_mutex_);
+    body_.reset(), joints_now_.clear(), marked_.reset();
+    swept_ = on ? std::make_unique<SweptCells>(0.01) : nullptr;
+  }
+  if (on) {
+    if (grid_center_m_.value().size() != 3 || grid_size_m_.value().size() != 3 || robot_description_semantic_.value().empty())
+      logger().error("MoveItPlanner: read_esdf_world needs grid_center_m and grid_size_m (3 values each) and robot_description_semantic (the SRDF text)");
+    if (!tf_listener_) {
+      tf_listener_ = std::make_unique<srf_tf::TransformListener>(tf_buffer_, *this);
+      subscribe<srf_engine::msgs::JointState>("joint_states", [this](const srf_engine::msgs::JointState& m) { on_joint_states(m); }, srf_engine::QOS_DEFAULT);
+    }
+    logger().info("MoveItPlanner: 3D map %s, unseen_space %s, padding %.3f m", esdf_service_name_.value().c_str(), unseen_space_.value().c_str(), collision_padding_.value());
+  } else {
+    logger().info("MoveItPlanner: the 3D map is not used (read_esdf_world)");
+  }
+  std::string error;
+  if (!robot_description_.empty() && !rebuild_chain(error)) logger().error("MoveItPlanner: %s", error.c_str());
 }
 
 bool MoveItPlannerNode::rebuild_chain(std::string& error) {
@@ -372,8 +389,9 @@ bool MoveItPlannerNode::nearest_pitch_hint_locked(const srf_manipulation::PlanGo
 
 void MoveItPlannerNode::on_joint_states(const srf_engine::msgs::JointState& message) {
   std::lock_guard<std::mutex> lock(scene_mutex_);
+  if (!swept_) return;  // 꺼져 있다
   for (std::size_t i = 0; i < message.name.size() && i < message.position.size(); ++i) joints_now_[message.name[i]] = message.position[i];
-  if (!body_) return;
+  if (!body_ || unseen_space_.value() != "swept_free") return;
   srf_engine::msgs::Transform root;
   try {
     root = tf_buffer_.lookup_transform(world_frame_.value(), body_->root()).transform;
@@ -440,7 +458,7 @@ std::unique_ptr<PlanningScene> MoveItPlannerNode::planning_scene(const srf_manip
       allowed.push_back({srf_engine::math::compose(tf_buffer_.lookup_transform(world_frame_.value(), frame.empty() ? base_link_.value() : frame).transform, srf_engine::msgs::Transform{{at.position.x, at.position.y, at.position.z}, at.orientation}), {object.dimensions.x, object.dimensions.y, object.dimensions.z}});
     }
     if (!allowed.empty() && !body_->has_hand()) return error = "allowed_touch_objects: SRDF 에 end_effector 가 없어 무엇이 닿아도 되는지 모른다", nullptr;
-    const auto unseen = goal.through_unseen ? PlanningScene::Unseen::kIgnored : unseen_space_.value() == "swept_free" ? PlanningScene::Unseen::kSweptFree : PlanningScene::Unseen::kBlocked;
+    const auto unseen = goal.through_unseen || unseen_space_.value() == "free" ? PlanningScene::Unseen::kFree : unseen_space_.value() == "swept_free" ? PlanningScene::Unseen::kSweptFree : PlanningScene::Unseen::kBlocked;
     return std::make_unique<PlanningScene>(body_, map, *swept_, tf_buffer_.lookup_transform(world_frame_.value(), body_->root()).transform, std::move(values), unseen, collision_padding_.value(), allowed);
   } catch (const std::exception& e) {
     error = std::string("3D 지도를 못 읽었다: ") + e.what();
@@ -453,6 +471,7 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
   (void)handle;
   srf_manipulation::PlanResult result;
   std::lock_guard<std::mutex> lock(mutex_);
+  const bool read_world = read_esdf_world_.value();  // 도중에 바뀌어도 이 계획은 처음 값으로
   if (!chain_ready_) {
     result.error_code = srf_manipulation::PlanResult::UNKNOWN;
     result.error_msg = "URDF 체인 대기 중";
@@ -491,8 +510,8 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
     joints = found->joints, reachable = true, result.error_msg.clear();
     logger().info("MoveItPlanner: 목표 자세가 막혀 숙인 각을 %+.0f 도 바꿨다 (goal_orientation_tolerance %.0f 도)", found->pitch_change * 180.0 / kPi, tolerance * 180.0 / kPi);
   };
-  if (!reachable && tolerance > 0.0 && (goal.preview || !read_esdf_world_.value())) look_nearby({});
-  if (!reachable && (tolerance <= 0.0 || goal.preview || !read_esdf_world_.value())) {
+  if (!reachable && tolerance > 0.0 && (goal.preview || !read_world)) look_nearby({});
+  if (!reachable && (tolerance <= 0.0 || goal.preview || !read_world)) {
     result.error_code = srf_manipulation::PlanResult::INVALID_GOAL;
     return result;
   }
@@ -531,7 +550,7 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
   request.cartesian_accel = cartesian_accel_.value() * speed;
   request.allowed_planning_time = allowed_planning_time_.value();
   std::unique_ptr<PlanningScene> scene;
-  if (read_esdf_world_.value()) {
+  if (read_world) {
     scene = planning_scene(goal, result.error_msg);
     if (!scene) {
       result.error_code = srf_manipulation::PlanResult::PLANNING_FAILED;

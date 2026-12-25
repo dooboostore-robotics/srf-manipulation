@@ -2,7 +2,7 @@
 // 계획 장면 (MoveIt PlanningScene 의 축소판): 팔이 이 자세로 있어도 되나 — 3D 지도 (ESDF 의 칸) · 못 본 곳 · 제 몸.
 //   칸을 가르는 차례 (tests/arm-planning 에서 잰 규칙 그대로):
 //     ① 지금 몸 (속까지) 과 둘레 1 칸 = 비었다  ② 물체 칸과 그 둘레 padding = 막힘 (전에 지나온 곳이어도)
-//     ③ 못 본 칸 = 막힘. unseen = kSweptFree 면 로봇 몸이 지나온 칸과 둘레 1 칸만 비었다고 본다
+//     ③ 못 본 칸 = unseen 대로: kFree 면 비었다 (막는 것은 본 물체뿐), kSweptFree 면 로봇 몸이 지나온 칸과 둘레 1 칸만 비었다, kBlocked 면 막힘
 //   allowed 상자 안의 칸은 손 (SRDF 의 end_effector) 에게만 비었다 — 집을 물건. 상자 밖 물체의 여유는 상자 안에서도 막는다
 //   쥔 물체는 모른다 (몸은 URDF 의 collision 뿐)
 #include <array>
@@ -137,7 +137,7 @@ class PlanningScene {
     srf_engine::msgs::Transform center;
     std::array<double, 3> size{};
   };
-  enum class Unseen { kBlocked, kSweptFree, kIgnored };  // kIgnored: 둘러보기만 쓴다 (못 본 곳을 지나야 볼 수 있다)
+  enum class Unseen { kBlocked, kSweptFree, kFree };
 
   PlanningScene(std::shared_ptr<const RobotBody> body, const Map& map, const SweptCells& swept, const srf_engine::msgs::Transform& world_from_root, std::vector<double> values, Unseen unseen, double padding, const std::vector<Box>& allowed = {});
   // 이 자세면 안 되는 까닭 (빈 글 = 된다). 시작 자세에 이미 닿아 있던 제 몸의 쌍은 허락한다

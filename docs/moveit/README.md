@@ -91,7 +91,7 @@ The planner creates its plugins **after** `robot_description` arrives and the ch
 | Robot model | URDF + SRDF, any DOF | Only a **4-joint chain** from the URDF (+ `gripper_left_joint`) |
 | IK | Plugins such as KDL, TRAC-IK | Closed form for the OpenMANIPULATOR-X geometry, numerical otherwise — 3 position + 1 pitch |
 | Planning | OMPL, Pilz, CHOMP | Default: TCP straight-line or joint-space interpolation (trapezoidal velocity), no obstacle avoidance. With the 3D map: `RRTConnectPlanner`, `TrajOptPlanner` |
-| Collision checking / planning scene | Yes | Off by default (only a `min_tcp_z` floor height check). `read_esdf_world: true` checks every path against the 3D map, unseen space and the arm itself; no objects by name, no attached object |
+| Collision checking / planning scene | Yes | Off by default (only a `min_tcp_z` floor height check). `read_esdf_world: true` checks every path against the objects in the 3D map and the arm itself; no objects by name, no attached object |
 | Execution | MoveItSimpleControllerManager → FollowJointTrajectory | Same structure (`SimpleControllerManager`) |
 | Plugin loading | pluginlib | Static registry |
 

@@ -78,13 +78,13 @@ SRF_TEST(planning_scene_cells_follow_the_measured_order) {
   CHECK(has(why(b, unseen, none, U::kBlocked, side), "못 본 곳"));
   CHECK(has(why(b, unseen, swept, U::kBlocked, side), "못 본 곳"));   // 진짜 로봇: 지나온 곳도 막힘
   CHECK_EQ(std::string(), why(b, unseen, swept, U::kSweptFree, side));  // 시뮬: 지나온 곳은 빈 것
-  CHECK_EQ(std::string(), why(b, unseen, none, U::kIgnored, side));     // 둘러보기
+  CHECK_EQ(std::string(), why(b, unseen, none, U::kFree, side));        // 기본: 막는 것은 본 물체뿐
   auto cup = unseen;
   const double c = std::cos(0.8), s = std::sin(0.8);
   put(cup, {0.3 * c - 0.02, 0.3 * s - 0.02, 0.15}, {0.3 * c + 0.02, 0.3 * s + 0.02, 0.25}, Cell::kOccupied);
-  for (const auto u : {U::kBlocked, U::kSweptFree, U::kIgnored}) CHECK(!why(b, cup, swept, u, side).empty());
+  for (const auto u : {U::kBlocked, U::kSweptFree, U::kFree}) CHECK(!why(b, cup, swept, u, side).empty());
   CHECK(has(why(b, cup, swept, U::kSweptFree, side), "물체"));  // 지나온 곳이어도 본 물체가 이긴다
-  CHECK(has(why(b, cup, swept, U::kIgnored, side), "물체"));
+  CHECK(has(why(b, cup, swept, U::kFree, side), "물체"));
   // 여유 1 cm: 팔 아래 8 mm 떨어진 판은 막히고, 여유가 0 이면 지난다
   auto shelf = space(Cell::kFree);
   put(shelf, {-0.5, 0.1, 0.1}, {0.5, 0.5, 0.18}, Cell::kOccupied);
@@ -312,9 +312,42 @@ SRF_TEST(planner_node_touches_the_object_only_for_the_goal_that_allows_it) {
   CHECK_EQ(srf_manipulation::PlanResult::PLANNING_FAILED, plan({wrong}).error_code);
 }
 
-SRF_TEST(planner_node_refuses_what_it_does_not_know) {
+SRF_TEST(planner_node_starts_and_stops_reading_the_map_while_running) {
+  Rig rig({{"read_esdf_world", false}});
+  put(rig.map, {0.1, 0.1, -0.3}, {0.5, 0.16, 0.3}, Cell::kOccupied);
+  const Q over{1.2, 0, 0, 0};
+  const auto direct = [&] { return rig.plan(over, false, "srf_moveit/JointSpacePlanner"); };
+  CHECK_EQ(std::string(), direct().error_msg);
+  auto& parameters = rig.context.parameters();
+  parameters.set("moveit_planner", "read_esdf_world", true);
+  CHECK(has(direct().error_msg, "joint_states"));  // 켠 뒤의 관절값이 올 때까지 안 움직인다
+  srf_engine::msgs::JointState joints;
+  joints.name = kJoints, joints.position = {0, 0, 0, 0};
+  for (int i = 0; i < 20; ++i) rig.world.publish("joint_states", joints, srf_engine::QOS_DEFAULT), std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  CHECK(has(direct().error_msg, "물체"));
+  CHECK_EQ(std::string(), rig.plan(over).error_msg);
+  parameters.set("moveit_planner", "read_esdf_world", false);
+  CHECK_EQ(std::string(), direct().error_msg);
+  CHECK(has(rig.plan(over).error_msg, "read_esdf_world"));  // RRTConnect 는 지도 없이 안 한다
+}
+
+SRF_TEST(planner_node_passes_unseen_space_but_not_an_object_it_has_seen) {
   const Q side{1.0, 0, 0, 0};
   Rig rig;
+  rig.map = space(Cell::kUnseen);
+  for (const auto* planner : {"", "srf_moveit/JointSpacePlanner", "srf_moveit/TrajOptPlanner"}) CHECK_EQ(std::string(), rig.plan(side, false, planner).error_msg);
+  put(rig.map, {0.1, 0.1, -0.3}, {0.5, 0.16, 0.3}, Cell::kOccupied);  // 가는 길의 벽: 목표 자세는 비었다
+  const Q over{1.2, 0, 0, 0};
+  const auto direct = rig.plan(over, false, "srf_moveit/JointSpacePlanner");
+  CHECK(has(direct.error_msg, "가는 길에서") && has(direct.error_msg, "물체에 닿는다 (base"));  // 어디인지도 말한다
+  CHECK_EQ(std::string(), rig.plan(over).error_msg);  // RRTConnect 는 못 본 곳으로 돌아간다
+  rig.map = space(Cell::kUnseen), rig.stamp_offset = -10.0;  // 죽은 지도는 못 본 곳이 아니다
+  CHECK(has(rig.plan(side).error_msg, "오래됐다"));
+}
+
+SRF_TEST(planner_node_refuses_what_it_does_not_know) {
+  const Q side{1.0, 0, 0, 0};
+  Rig rig({{"unseen_space", std::string("blocked")}});
   put(rig.map, {-0.5, 0.05, -0.3}, {0.5, 0.5, 0.7}, Cell::kUnseen);
   CHECK(has(rig.plan(side).error_msg, "다른 각도에서"));
   CHECK_EQ(srf_manipulation::PlanResult::NONE, rig.plan(side, true).error_code);  // 둘러보기만 지난다

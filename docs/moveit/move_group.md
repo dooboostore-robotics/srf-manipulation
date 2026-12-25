@@ -138,12 +138,12 @@ The planner publishes `moveit/planner_list` and the executor `moveit/controller_
 | `device` | string | `"auto"` | Where `TrajOptPlanner` computes: `auto`, `cuda`, `gpu`, `mps` or `cpu` (read-only) |
 | `cartesian_speed` / `cartesian_accel` | double > 0 | `0.08` / `0.25` | TCP m/s, m/s² |
 | `sample_time` | double > 0 | `0.05` | Trajectory point spacing [s] |
-| `read_esdf_world` | bool | `false` | Check every path against the 3D map ([planners.md](planners.md#obstacles-from-the-3d-map)); read-only, like the five below |
+| `read_esdf_world` | bool | `false` | Check every path against the 3D map ([planners.md](planners.md#obstacles-from-the-3d-map)); can be switched while running. The five below are read-only |
 | `esdf_service_name` | string | `"esdf/get_esdf_and_gradient"` | Where the map comes from |
 | `world_frame` | string | `"odom"` | Frame of the map |
 | `grid_center_m` / `grid_size_m` | double[3] | `[]` | Box to ask for: center in `base_link`, edge lengths. Must hold everything the arm can reach |
 | `robot_description_semantic` | string | `""` | The SRDF text |
-| `unseen_space` | string | `"blocked"` | `blocked` or `swept_free` |
+| `unseen_space` | string | `"free"` | What space nobody has seen is: `free` (only seen objects block), `swept_free` or `blocked` |
 | `collision_padding` | double, 0–0.2 | `0.01` | Distance to keep from objects [m], rounded up to whole cells |
 | `self_collision_padding` | double, 0–0.05 | `0.004` | Distance to keep between the robot's own links [m], rounded up to 4 mm steps; 0 = only an overlap counts (read-only) |
 | `self_collision_pairs` | string[] | `[]` | Link pairs with a distance of their own, as `link4/wrist_bracket` (read-only) |
