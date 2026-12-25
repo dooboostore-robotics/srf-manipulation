@@ -1,6 +1,6 @@
 // ★ 로봇의 MoveIt 이 가진 것을 한 번 읽는다 (moveit.js · manipulator.js 가 같이 쓴다): 자세 이름 · 관절 한계 · 손 조작 컨트롤러 · 플래너 목록
 //   이름은 화면에 적어 두지 않는다. moveit_state 가 오면 묻고, 답이 없으면 (계획 노드가 아직 없다) 3 초마다 다시, ★ 이 바뀌면 새로
-import { tr } from '../i18n.js';
+import { say, t } from '../i18n.js';
 const RETRY_MS = 3000;
 
 export function onMoveGroup(host, callback) {
@@ -49,8 +49,8 @@ export function poseButtons(row, names, titles, run, before = null) {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.pose = name;
-    button.textContent = tr(titles['pose.' + name] || name.toUpperCase());
-    button.title = tr('srf-manipulation.move_group.pose_moveit', name);
+    say(button, t(titles['pose.' + name] || name.toUpperCase()));
+    say(button, t('srf-manipulation.move_group.pose_moveit', name), 'title');
     if (index === 0) button.className = 'primary';
     button.addEventListener('click', () => run(name));
     row.insertBefore(button, before);
@@ -62,8 +62,8 @@ export function keptSelect(host, key) {
   const select = document.createElement('select');
   select.className = 'value-button';
   const fill = (names, standard = '') => {
-    const option = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
-    select.replaceChildren(option('', standard ? tr('srf-manipulation.move_group.default', standard) : tr('srf-manipulation.common.default')), ...names.map((name) => option(name, name.replace(/^.*\//, ''))));
+    const option = (value, text) => { const o = document.createElement('option'); o.value = value; return say(o, text); };
+    select.replaceChildren(option('', standard ? t('srf-manipulation.move_group.default', standard) : t('srf-manipulation.common.default')), ...names.map((name) => option(name, name.replace(/^.*\//, ''))));
     const kept = host.router.getSearchParams().get(key) || '';
     select.value = names.includes(kept) ? kept : '';
   };

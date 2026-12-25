@@ -1,4 +1,4 @@
-import { tr } from '../i18n.js';
+import { say, t } from '../i18n.js';
 import { button, buttonRow, row, setLevel, select, numberDialog } from './util.js';
 import { goalError, onMoveGroup, poseButtons } from './move_group.js';
 
@@ -11,9 +11,9 @@ const RANGES = [[-180, 180], [-180, 180], [-180, 180], [-180, 180]];  // 로봇�
 export function init(host, entry = {}) {
   const options = entry.options || {};
   let robot = null;  // onMoveGroup 이 읽은 것
-  const body = host.addPanel(tr('srf-manipulation.manipulator.manipulator'));
+  const body = host.addPanel(t('srf-manipulation.manipulator.manipulator'));
   const openNumber = numberDialog(body);  // 값 숫자를 누르면 정확한 값을 넣는다
-  const status = row(body, tr('srf-manipulation.common.arm'));
+  const status = row(body, t('srf-manipulation.common.arm'));
   status.classList.add('nowrap');
   // 지금 값 (복사용): 도 · rad (manipulator.json joints 꼴) · 그리퍼 — 누르고 있는 동안은 안 바꾼다
   const nowRow = buttonRow(body);
@@ -23,7 +23,7 @@ export function init(host, entry = {}) {
   nowText.style.cssText = 'flex:1;min-width:0;font:11px monospace';
   nowText.addEventListener('focus', () => nowText.select());
   nowRow.append(nowText);
-  button(nowRow, tr('srf-manipulation.manipulator.copy'), () => { nowText.select(); navigator.clipboard?.writeText(nowText.value).catch(() => document.execCommand('copy')); });
+  button(nowRow, t('srf-manipulation.manipulator.copy'), () => { nowText.select(); navigator.clipboard?.writeText(nowText.value).catch(() => document.execCommand('copy')); });
 
   const actions = buttonRow(body);
   let torqueOn = true;  // 하나라도 켜져 있다
@@ -32,9 +32,9 @@ export function init(host, entry = {}) {
   const torqueToggles = [];
   function renderJointTorque() {
     torqueToggles.forEach((b, i) => {
-      b.textContent = jointTorque[i] ? 'T' : tr('srf-manipulation.manipulator.off');
+      say(b, jointTorque[i] ? 'T' : t('srf-manipulation.manipulator.off'));
       b.className = jointTorque[i] ? '' : 'danger';
-      b.title = `${NAMES[i]}: ${jointTorque[i] ? tr('srf-manipulation.manipulator.torque_on') : tr('srf-manipulation.manipulator.torque_off_the_arm_moves')} (${tr('srf-manipulation.manipulator.press_to_change_it')})`;
+      say(b, t((tr) => `${NAMES[i]}: ${jointTorque[i] ? tr('srf-manipulation.manipulator.torque_on') : tr('srf-manipulation.manipulator.torque_off_the_arm_moves')} (${tr('srf-manipulation.manipulator.press_to_change_it')})`), 'title');
     });
   }
   function setAllTorque(on) {
@@ -48,17 +48,17 @@ export function init(host, entry = {}) {
     if (!options.joint_torque) return setAllTorque(on);
     jointTorque[index] = on;
     host.rpc('arm/set_torque_joints', { mask: jointTorque.map((_, k) => (k === index ? (on ? '1' : '0') : '')).join(',') })
-      .catch((error) => setLevel(status, tr('srf-manipulation.manipulator.torque_not_changed_2', error.message), 'bad'));
+      .catch((error) => setLevel(status, t('srf-manipulation.manipulator.torque_not_changed_2', error.message), 'bad'));
     torqueOn = jointTorque.some(Boolean);
     renderTorque();
     renderJointTorque();
   }
-  const torqueButton = button(actions, tr('srf-manipulation.manipulator.torque_on'), () => {
+  const torqueButton = button(actions, t('srf-manipulation.manipulator.torque_on'), () => {
     setAllTorque(!torqueOn);
     if (!torqueOn) moving = false;
   }, 'primary');
   function renderTorque() {
-    torqueButton.textContent = torqueOn ? tr('srf-manipulation.manipulator.torque_on') : tr('srf-manipulation.manipulator.torque_off');
+    say(torqueButton, torqueOn ? t('srf-manipulation.manipulator.torque_on') : t('srf-manipulation.manipulator.torque_off'));
     torqueButton.className = torqueOn ? 'primary' : 'danger';
   }
   renderTorque();
@@ -69,9 +69,9 @@ export function init(host, entry = {}) {
     if (moving || !robot?.manualController) return;
     try {
       const response = await host.rpc('controller/switch', { start: [robot.manualController], stop: [robot.trajectoryController], strictness: 1 });
-      if (!response.ok) setLevel(status, tr('srf-manipulation.manipulator.controller_not_switched_2', response.message), 'bad');
+      if (!response.ok) setLevel(status, t('srf-manipulation.manipulator.controller_not_switched_2', response.message), 'bad');
     } catch (error) {
-      setLevel(status, tr('srf-manipulation.manipulator.controller_not_switched_2', error.message), 'bad');
+      setLevel(status, t('srf-manipulation.manipulator.controller_not_switched_2', error.message), 'bad');
     }
   };
   let moveError = '';  // 자세 단추 · E-STOP 이 안 된 까닭: 다음에 누를 때까지 관절 글 앞에 보인다
@@ -88,10 +88,10 @@ export function init(host, entry = {}) {
       });
       moving = false;
       if (response.accepted) setLevel(status, `${mode} → MoveIt`);
-      const error = response.accepted ? await goalError(host, response.goal_id) : response.error || tr('srf-manipulation.common.goal_rejected');
-      if (error) moveError = `${mode}: ${error}`;
+      const error = response.accepted ? await goalError(host, response.goal_id) : response.error || t('srf-manipulation.common.goal_rejected');
+      if (error) moveError = t((tr) => `${mode}: ${tr(error)}`);
     } catch (error) {
-      moveError = tr('srf-manipulation.common.moveit_failed_2', error.message);
+      moveError = t('srf-manipulation.common.moveit_failed_2', error.message);
     }
     if (moveError) setLevel(status, moveError, 'bad');
   };
@@ -99,24 +99,24 @@ export function init(host, entry = {}) {
     moving = false;
     setLevel(status, 'E-STOP …', 'warn');
     const response = await host.stopArm();
-    moveError = response.success ? '' : `E-STOP: ${response.message || tr('srf-manipulation.manipulator.it_did_not_reach_the')}`;  // 관절 글이 덮지 않게 남긴다
+    moveError = response.success ? '' : t((tr) => `E-STOP: ${response.message || tr('srf-manipulation.manipulator.it_did_not_reach_the')}`);  // 관절 글이 덮지 않게 남긴다
     setLevel(status, moveError || `E-STOP: ${response.message}`, moveError ? 'bad' : 'warn');
   }, 'danger');
 
   const resetRow = document.createElement('div');
   resetRow.className = 'field';
   const resetLabel = document.createElement('label');
-  resetLabel.textContent = tr('srf-manipulation.manipulator.reset');
+  say(resetLabel, t('srf-manipulation.manipulator.reset'));
   const resetTarget = select(resetRow, ['all', 'joint1', 'joint2', 'joint3', 'joint4', 'gripper']);
   const resetButton = document.createElement('button');
   resetButton.type = 'button';
-  resetButton.textContent = tr('srf-manipulation.manipulator.reset_ar');
+  say(resetButton, t('srf-manipulation.manipulator.reset_ar'));
   resetRow.append(resetTarget, resetButton);
   body.append(resetRow);
   resetButton.addEventListener('click', () => {
     moving = false;
     host.resetArm(resetTarget.value);
-    setLevel(status, `${tr('srf-manipulation.manipulator.reset')} ${resetTarget.value} …`, 'warn');
+    setLevel(status, t((tr) => `${tr('srf-manipulation.manipulator.reset')} ${resetTarget.value} …`), 'warn');
     resetButton.disabled = true;
     setTimeout(() => {
       resetButton.disabled = false;
@@ -130,12 +130,12 @@ export function init(host, entry = {}) {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = 'R';
-    b.title = tr('srf-manipulation.manipulator.resets_only_clears_a_motor', RESET_TARGETS[index]);
+    say(b, t('srf-manipulation.manipulator.resets_only_clears_a_motor', RESET_TARGETS[index]), 'title');
     b.style.cssText = 'flex:none;min-width:26px;padding:2px 4px;font-size:11px';
     b.addEventListener('click', () => {
       moving = false;
       host.resetArm(RESET_TARGETS[index]);
-      setLevel(status, `${tr('srf-manipulation.manipulator.reset')} ${RESET_TARGETS[index]} …`, 'warn');
+      setLevel(status, t((tr) => `${tr('srf-manipulation.manipulator.reset')} ${RESET_TARGETS[index]} …`), 'warn');
       b.disabled = true;
       setTimeout(() => { b.disabled = false; setJointTorque(index, true); }, 2000);
     });
@@ -160,7 +160,7 @@ export function init(host, entry = {}) {
   servoLabel.textContent = 'servo';
   const servoBox = document.createElement('input');
   servoBox.type = 'checkbox';
-  servoBox.title = tr('srf-manipulation.manipulator.sends_the_joint_sliders_to');
+  say(servoBox, t('srf-manipulation.manipulator.sends_the_joint_sliders_to'), 'title');
   servoWrapper.append(servoLabel, servoBox);
   if (options.arm_servo) body.append(servoWrapper);
   servo = servoBox.checked = Boolean(options.arm_servo) && host.router.getSearchParams().getAll('manipulator').includes('servo');
@@ -187,9 +187,9 @@ export function init(host, entry = {}) {
     value.className = 'value';
     value.textContent = '0.0°';
     value.style.cursor = 'pointer';
-    value.title = tr('srf-manipulation.manipulator.click_to_type_the_angle');
+    say(value, t('srf-manipulation.manipulator.click_to_type_the_angle'), 'title');
     value.addEventListener('click', async () => {
-      const v = await openNumber(tr('srf-manipulation.manipulator.joint_angle_degrees', index + 1, range.min, range.max), Number(range.value));
+      const v = await openNumber(t('srf-manipulation.manipulator.joint_angle_degrees', index + 1, range.min, range.max), Number(range.value));
       if (v === null) return;
       range.value = String(v);  // 범위 밖이면 슬라이더 끝으로
       range.dispatchEvent(new Event('input'));
@@ -220,7 +220,7 @@ export function init(host, entry = {}) {
   gripperWrapper.className = 'field';
   gripperWrapper.style.cssText = JOINT_ROW;
   const gripperLabel = document.createElement('label');
-  gripperLabel.textContent = tr('srf-manipulation.manipulator.gripper');
+  say(gripperLabel, t('srf-manipulation.manipulator.gripper'));
   const gripper = document.createElement('input');
   gripper.type = 'range';
   gripper.min = '0';
@@ -231,9 +231,9 @@ export function init(host, entry = {}) {
   gripperValue.className = 'value';
   gripperValue.textContent = '0.0 mm';
   gripperValue.style.cursor = 'pointer';
-  gripperValue.title = tr('srf-manipulation.manipulator.click_to_type_the_opening');
+  say(gripperValue, t('srf-manipulation.manipulator.click_to_type_the_opening'), 'title');
   gripperValue.addEventListener('click', async () => {
-    const v = await openNumber(tr('srf-manipulation.manipulator.gripper_opening_mm_0_27'), Number(gripper.value));
+    const v = await openNumber(t('srf-manipulation.manipulator.gripper_opening_mm_0_27'), Number(gripper.value));
     if (v === null) return;
     gripper.value = String(v);
     gripper.dispatchEvent(new Event('input'));
@@ -260,7 +260,7 @@ export function init(host, entry = {}) {
   const speedWrapper = document.createElement('div');
   speedWrapper.className = 'field';
   const speedLabel = document.createElement('label');
-  speedLabel.textContent = tr('srf-manipulation.manipulator.speed');
+  say(speedLabel, t('srf-manipulation.manipulator.speed'));
   const speedRange = document.createElement('input');
   speedRange.type = 'range';
   speedRange.min = '10';
@@ -283,7 +283,7 @@ export function init(host, entry = {}) {
   const recordTitle = document.createElement('div');
   recordTitle.className = 'muted';
   recordTitle.style.cssText = 'font-size:11px;margin-bottom:4px';
-  recordTitle.textContent = tr('srf-manipulation.manipulator.record_the_arm');
+  say(recordTitle, t('srf-manipulation.manipulator.record_the_arm'));
   const recordRow = buttonRow(recordSection);
   recordSection.prepend(recordTitle);
   const recordBox = document.createElement('textarea');
@@ -303,13 +303,13 @@ export function init(host, entry = {}) {
     recording = { start: Date.now(), last: 0, lines: [] };
     recordBox.value = `# arm ${new Date().toISOString()}: time (s) · joint1~4 (degrees) · gripper (mm)\n`;
     recordBox.style.display = '';
-    recordState.textContent = `● ${tr('srf-manipulation.manipulator.recording_lines', 0)}`;
+    say(recordState, t((tr) => `● ${tr('srf-manipulation.manipulator.recording_lines', 0)}`));
     host.beep(2000, 150);  // 로봇이 삑 — 손으로 움직이기 시작하라는 신호
   };
   const stopRecording = () => {
     if (countdown) clearInterval(countdown.timer);
     if (recording) recordBox.value += `# end: ${recording.lines.length} lines (${((Date.now() - recording.start) / 1000).toFixed(1)} s)\n`;
-    recordState.textContent = recording ? tr('srf-manipulation.manipulator.stopped_lines', recording.lines.length) : tr('srf-manipulation.manipulator.cancelled');
+    say(recordState, recording ? t('srf-manipulation.manipulator.stopped_lines', recording.lines.length) : t('srf-manipulation.manipulator.cancelled'));
     if (recording) { host.beep(1500, 100); setTimeout(() => host.beep(1500, 100), 250); }  // 멈춤은 삑삑 (두 번)
     countdown = null;
     recording = null;
@@ -318,26 +318,26 @@ export function init(host, entry = {}) {
     if (recording || countdown) return stopRecording();
     if (!seconds) return startRecording();
     countdown = { left: seconds, timer: setInterval(() => {
-      if (--countdown.left > 0) { recordState.textContent = tr('srf-manipulation.manipulator.recording_in_s', countdown.left); host.beep(1000, 80); return; }  // 1 초마다 띵 (낮고 짧게)
+      if (--countdown.left > 0) { say(recordState, t('srf-manipulation.manipulator.recording_in_s', countdown.left)); host.beep(1000, 80); return; }  // 1 초마다 띵 (낮고 짧게)
       clearInterval(countdown.timer);
       startRecording();
     }, 1000) };
-    recordState.textContent = tr('srf-manipulation.manipulator.recording_in_s', seconds);
+    say(recordState, t('srf-manipulation.manipulator.recording_in_s', seconds));
     host.beep(1000, 80);
   };
-  button(recordRow, `● ${tr('srf-manipulation.manipulator.record_now')}`, () => arm(0), 'primary');
-  button(recordRow, tr('srf-manipulation.manipulator.in_s', 5), () => arm(5));
-  button(recordRow, tr('srf-manipulation.manipulator.in_s', 10), () => arm(10));
-  button(recordRow, `■ ${tr('srf-manipulation.common.stop')}`, () => stopRecording(), 'danger');
-  button(recordRow, tr('srf-manipulation.manipulator.copy'), () => { recordBox.select(); navigator.clipboard?.writeText(recordBox.value).catch(() => document.execCommand('copy')); });
-  button(recordRow, tr('srf-manipulation.manipulator.clear'), () => { if (!recording) { recordBox.value = ''; recordBox.style.display = 'none'; recordState.textContent = ''; } });
+  button(recordRow, t((tr) => `● ${tr('srf-manipulation.manipulator.record_now')}`), () => arm(0), 'primary');
+  button(recordRow, t('srf-manipulation.manipulator.in_s', 5), () => arm(5));
+  button(recordRow, t('srf-manipulation.manipulator.in_s', 10), () => arm(10));
+  button(recordRow, t((tr) => `■ ${tr('srf-manipulation.common.stop')}`), () => stopRecording(), 'danger');
+  button(recordRow, t('srf-manipulation.manipulator.copy'), () => { recordBox.select(); navigator.clipboard?.writeText(recordBox.value).catch(() => document.execCommand('copy')); });
+  button(recordRow, t('srf-manipulation.manipulator.clear'), () => { if (!recording) { recordBox.value = ''; recordBox.style.display = 'none'; recordState.textContent = ''; } });
   recordRow.append(recordState);
 
   // 모터 상태 (arm_status err= · temp=, joint1~4 · gripper 순서): Dynamixel 하드웨어 에러 비트 → 이름. 관절 줄에 빨갛게
   const faults = ['', '', '', '', ''];
-  const FAULT_BITS = [[1, tr('srf-manipulation.manipulator.voltage')], [4, tr('srf-manipulation.manipulator.too_hot')], [8, tr('srf-manipulation.manipulator.encoder')], [16, tr('srf-manipulation.manipulator.electric_shock')], [32, tr('srf-manipulation.manipulator.overload')]];
+  const FAULT_BITS = [[1, t('srf-manipulation.manipulator.voltage')], [4, t('srf-manipulation.manipulator.too_hot')], [8, t('srf-manipulation.manipulator.encoder')], [16, t('srf-manipulation.manipulator.electric_shock')], [32, t('srf-manipulation.manipulator.overload')]];
   const temps = [NaN, NaN, NaN, NaN, NaN];  // 모터 온도 (°C, arm_status temp=) — 관절 줄에 늘 보인다
-  const faultText = (index) => (Number.isFinite(temps[index]) ? ` · ${temps[index]}°C` : '') + (faults[index] ? ` · ⚠ ${faults[index]}` : '');
+  const faultText = (tr, index) => (Number.isFinite(temps[index]) ? ` · ${temps[index]}°C` : '') + (faults[index] ? ` · ⚠ ${tr(faults[index])}` : '');
   function applyJointStates(message) {
     if (!message || !Array.isArray(message.names) || !Array.isArray(message.positions)) return;
     const values = new Map();
@@ -346,7 +346,7 @@ export function init(host, entry = {}) {
       values.set(message.names[index], message.positions[index]);
       if (Array.isArray(message.efforts) && Number.isFinite(message.efforts[index])) loads.set(message.names[index], message.efforts[index]);
     }
-    const loadText = (name) => (loads.has(name) ? ` · ${Math.abs(loads.get(name)).toFixed(2)} A` : '') + faultText(NAMES.indexOf(name));
+    const loadText = (tr, name) => (loads.has(name) ? ` · ${Math.abs(loads.get(name)).toFixed(2)} A` : '') + faultText(tr, NAMES.indexOf(name));
     const loadColor = (name) => (faults[NAMES.indexOf(name)] || Math.abs(loads.get(name) || 0) >= 1.0 ? '#ff6b6b' : Math.abs(loads.get(name) || 0) >= 0.5 ? '#ffb84d' : '');
     for (let index = 0; index < 4; ++index) if (Number.isFinite(values.get(NAMES[index]))) measured[index] = values.get(NAMES[index]);
     if (recording && Date.now() - recording.last >= 100) {
@@ -356,7 +356,7 @@ export function init(host, entry = {}) {
       recording.lines.push(line);
       recordBox.value += line + '\n';
       recordBox.scrollTop = recordBox.scrollHeight;
-      recordState.textContent = `● ${tr('srf-manipulation.manipulator.recording_lines', recording.lines.length)}`;
+      say(recordState, t((tr) => `● ${tr('srf-manipulation.manipulator.recording_lines', recording.lines.length)}`));
     }
     if (moving || Date.now() < servoUntil) return;
     for (let index = 0; index < 4; ++index) {
@@ -366,7 +366,7 @@ export function init(host, entry = {}) {
         target[index] = value;
         updating = true;
         sliders[index].value = (value * DEG).toFixed(1);  // 0.1° 단위 (숫자 입력 다이얼로그가 이 값을 보여 준다)
-        labels[index].textContent = `${(value * DEG).toFixed(1)}°${loadText(NAMES[index])}`;
+        say(labels[index], t((tr) => `${(value * DEG).toFixed(1)}°${loadText(tr, NAMES[index])}`));
         labels[index].style.color = loadColor(NAMES[index]);
         updating = false;
       }
@@ -377,7 +377,7 @@ export function init(host, entry = {}) {
       target[4] = grip;
       updating = true;
       gripper.value = String(Math.round(grip * 1000));
-      gripperValue.textContent = `${(grip * 1000).toFixed(1)} mm${loadText(NAMES[4])}`;
+      say(gripperValue, t((tr) => `${(grip * 1000).toFixed(1)} mm${loadText(tr, NAMES[4])}`));
       gripperValue.style.color = loadColor(NAMES[4]);
       updating = false;
     }
@@ -386,8 +386,8 @@ export function init(host, entry = {}) {
     }
     const angle = (value) => `${Math.round(value * DEG)}`.padStart(4, ' ');
     const gripText = `${(output[4] * 1000).toFixed(1)}`.padStart(5, ' ');
-    setLevel(status, `${moveError && `${moveError}  |  `}j1 ${angle(output[0])}°  j2 ${angle(output[1])}°  ` +
-                     `j3 ${angle(output[2])}°  j4 ${angle(output[3])}°  grip ${gripText} mm`, moveError ? 'bad' : '');
+    setLevel(status, t((tr) => `${moveError && `${tr(moveError)}  |  `}j1 ${angle(output[0])}°  j2 ${angle(output[1])}°  ` +
+                     `j3 ${angle(output[2])}°  j4 ${angle(output[3])}°  grip ${gripText} mm`), moveError ? 'bad' : '');
   }
 
   onMoveGroup(host, (found) => {
@@ -412,7 +412,7 @@ export function init(host, entry = {}) {
       const bits = Number(errs[index]);  // x = 모른다 (막 켰다)
       const names = Number.isFinite(bits) ? FAULT_BITS.filter(([bit]) => bits & bit).map(([, name]) => name) : [];
       if (temps[index] >= 70) names.push(`${temps[index]}°C`);  // XM430 한계 80°C
-      faults[index] = names.join(' · ');
+      faults[index] = names.length ? t((tr) => names.map((name) => tr(name)).join(' · ')) : '';
     }
     if (error && !/^[0x](,[0x])*$/.test(error[1])) {
       setLevel(status, `ARM ERR ${error[1]}  |  ${text}`, 'bad');
