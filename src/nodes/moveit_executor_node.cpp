@@ -245,6 +245,20 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
       result.error_msg = "취소";
       return result;
     }
+    bool arm_error = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      arm_error = arm_error_;
+    }
+    if (arm_error) {
+      (void)manager->cancel(follow);
+      std::lock_guard<std::mutex> lock(mutex_);
+      follow_.reset();
+      busy_.store(false);
+      result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
+      result.error_msg = "ARM ERR — 움직이다 멈췄다, 먼저 Reset (AR)";
+      return result;
+    }
     if (follow->status() != srf_engine::GoalStatus::Accepted) {
       break;
     }
@@ -271,7 +285,8 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
     busy_.store(false);
   }
   const srf_engine::ActionResult action_result = follow->result(1.0);
-  int code = srf_engine::msgs::control::FollowJointTrajectoryResult::INVALID_GOAL;
+  const bool canceled = action_result.status == srf_engine::GoalStatus::Canceled;  // 다른 쪽이 controller 의 goal 을 취소했다. 시작 전이면 결과가 없다
+  int code = canceled ? srf_engine::msgs::control::FollowJointTrajectoryResult::SUCCESSFUL : srf_engine::msgs::control::FollowJointTrajectoryResult::INVALID_GOAL;
   std::string message;
   if (action_result.result.has_value()) {
     try {
@@ -283,8 +298,9 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
     }
   }
   if (code == srf_engine::msgs::control::FollowJointTrajectoryResult::SUCCESSFUL) {
-    result.error_code = srf_manipulation::ExecuteResult::NONE;
-  } else {
+    result.error_code = canceled ? srf_manipulation::ExecuteResult::CANCELLED : srf_manipulation::ExecuteResult::NONE;
+    if (canceled) result.error_msg = "취소";
+  } else {  // controller 가 꺼져서 취소된 것도 여기다: 까닭이 error_string 에 있다
     result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
     result.error_msg = message.empty() ? "controller 실패" : message;
   }

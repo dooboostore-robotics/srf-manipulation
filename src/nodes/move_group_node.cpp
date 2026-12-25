@@ -101,18 +101,17 @@ MoveGroupNode::MoveGroupNode(srf_engine::Context& context, std::string name,
       // 그리퍼 관절 범위 [하한, 상한] (m). 하한보다 작은 grip 요청은 "지금 그대로" (기본 -1)
       gripper_limits_(declare_parameter<std::vector<double>>("gripper_limits", std::vector<double>{0.0, 0.03})),
       min_tcp_z_(declare_parameter<double>("min_tcp_z", 0.02)),
-      arm_stop_topic_(declare_parameter<std::string>("arm_stop_topic", "arm_stop")),
       look_joint1_(declare_parameter<std::vector<double>>("look_around.joint1", {})),
       look_joint4_(declare_parameter<std::vector<double>>("look_around.joint4", {})),
       look_shape_(declare_parameter<std::vector<double>>("look_around.joint2_joint3", {})),
       look_settle_time_(declare_parameter<double>("look_around.settle_time", 0.5, [](double value) { return value >= 0.0; })) {
   for (const char* topic : {"moveit_status", "moveit_state", "moveit_arm", "moveit_path", "moveit_target_pose"}) switch_topic(topic);
-  switch_topic(arm_stop_topic_.value(), {.parameter = "enable_arm_stop", .warning = "취소하거나 팔에 오류가 나도 팔을 비상 정지시키지 않는다"});
   register_codecs();  // so remote peers can send these goals / calls
   if (joint_names_.value().size() != 4 || lower_limits_.value().size() != 4 ||
       upper_limits_.value().size() != 4) {
     logger().error("MoveGroup: joint_names/lower_limits/upper_limits는 4개여야 한다");
   }
+  tf_listener_ = std::make_unique<srf_tf::TransformListener>(tf_buffer_, *this);
   plan_client_ = std::make_unique<PlanClient>(*this, srf_manipulation::PLAN_ACTION);
   execute_client_ = std::make_unique<ExecuteClient>(*this, srf_manipulation::EXECUTE_ACTION);
   robot_description_subscription_ = subscribe<srf_engine::msgs::String>(
@@ -126,8 +125,6 @@ MoveGroupNode::MoveGroupNode(srf_engine::Context& context, std::string name,
   create_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(
       Node::name() + "/scrub",
       [this](const srf_engine::msgs::String& message) { return srf_engine::msgs::Bool{on_scrub(message)}; });
-  // 자세 사이에 쉬는 동안 누른 비상 정지도 둘러보기를 끝낸다 (움직이는 동안은 컨트롤러가 실패로 알려 온다)
-  subscribe<srf_engine::msgs::Empty>(arm_stop_topic_.value(), [this](const srf_engine::msgs::Empty&) { stop_looking_.store(true); }, srf_engine::QOS_DEFAULT);
   create_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>(
       Node::name() + "/look_around", [this](const srf_engine::msgs::SetBoolRequest& request) { return on_look_around(request); });
   // MoveIt query_planners capability: 계획 노드에 묻는다. 계획 노드가 없으면 빈 목록
@@ -147,6 +144,12 @@ MoveGroupNode::MoveGroupNode(srf_engine::Context& context, std::string name,
       *this, srf_manipulation::MOVE_ACTION,
       [this](MoveHandle& handle) { return execute_move(handle.goal(), &handle); },
       [this](const srf_manipulation::MoveGroupGoal&) { return !busy_.load(); });
+  // MoveIt 의 정지 토픽: "stop" 이면 받아 둔 goal 을 모두 취소한다 (누가 보냈든, 아직 시작하지 않았어도). 둘러보기도 끝낸다
+  subscribe<srf_engine::msgs::String>("trajectory_execution_event", [this](const srf_engine::msgs::String& event) {
+    if (event.data != "stop") return;
+    stop_looking_.store(true);
+    (void)this->context().services().call<srf_engine::CancelGoalRequest, srf_engine::CancelGoalResponse>(action_->name() + "/cancel_goal", {});
+  }, srf_engine::QOS_DEFAULT);
   tick_timer_ = create_timer(0.05, [this] { tick(); });
   status_timer_ = create_timer(1.0, [this] { heartbeat(); });
   logger().info("MoveGroup: base=%s tip=%s joints=%zu planner=%s executor=%s",
@@ -330,6 +333,7 @@ void MoveGroupNode::sync_request_locked(const srf_manipulation::MoveGroupGoal& r
   target_.reset();
   joint_goal_.reset();
   preset_.clear();
+  touch_ = touch_text(request.allowed_touch_objects);
   if (!request.preset.empty()) {
     preset_ = request.preset;
     return;
@@ -524,6 +528,28 @@ void MoveGroupNode::publish_status_locked(const std::string& text) {
   publish("moveit_status", srf_engine::msgs::String{text}, srf_engine::QOS_DEFAULT);
 }
 
+// x,y,z,qx,qy,qz,qw,dx,dy,dz|… : 목표를 받은 때의 base_link 기준, 온 길이 (m). 화면에 그리는 데만 쓴다. 허락은 계획 노드가 제 TF 로 한다
+std::string MoveGroupNode::touch_text(const std::vector<srf_manipulation::CollisionObject>& objects) {
+  std::string text;
+  for (const auto& object : objects) {
+    const auto &frame = object.pose.header.frame_id, &base = base_link_.value();
+    const auto& pose = object.pose.pose;
+    srf_engine::msgs::Transform at{{pose.position.x, pose.position.y, pose.position.z}, pose.orientation};
+    try {
+      if (!frame.empty() && frame != base) at = srf_engine::math::compose(tf_buffer_.lookup_transform(base, frame).transform, at);
+    } catch (const std::exception& e) {
+      logger().warn("MoveGroup: allowed_touch_objects %s 를 화면에 못 보인다: %s", object.id.c_str(), e.what());
+      continue;
+    }
+    const auto &p = at.translation, &d = object.dimensions;
+    const auto& q = at.rotation;
+    char box[256];
+    std::snprintf(box, sizeof(box), "%s%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f", text.empty() ? "" : "|", p.x, p.y, p.z, q.x, q.y, q.z, q.w, d.x, d.y, d.z);
+    text += box;
+  }
+  return text;
+}
+
 void MoveGroupNode::publish_state_locked() {
   std::ostringstream stream;
   stream.precision(4);
@@ -541,7 +567,7 @@ void MoveGroupNode::publish_state_locked() {
   stream << ";points=" << points << ";duration=" << duration << ";index=" << preview_index_;
   stream << ";executing=" << (executing_ ? 1 : 0)
          << ";has_plan=" << (trajectory_.has_value() ? 1 : 0);
-  stream << ";err=" << (has_arm_error_locked() ? 1 : 0);
+  stream << ";err=" << (has_arm_error_locked() ? 1 : 0) << ";touch=" << touch_;
   publish("moveit_state", srf_engine::msgs::String{stream.str()}, srf_engine::QOS_DEFAULT);
   last_state_ = now();
 }
@@ -839,20 +865,6 @@ void MoveGroupNode::look_around(std::vector<std::array<double, 4>> views) {
   looking_.store(false);
 }
 
-void MoveGroupNode::on_cancel(const srf_engine::msgs::Empty&) {
-  std::shared_ptr<ExecuteHandle> handle;
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    cancel_requested_.store(true);
-    handle = execute_handle_;
-    publish_status_locked(handle ? "Cancel 요청" : "Cancel: 실행 중이 아니다");
-  }
-  publish(arm_stop_topic_.value(), srf_engine::msgs::Empty{}, srf_engine::QOS_DEFAULT);
-  if (handle) {
-    (void)handle->cancel();
-  }
-}
-
 bool MoveGroupNode::on_scrub(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (executing_ || busy_.load()) {
@@ -951,6 +963,9 @@ srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipula
     return result;
   }
   cancel_requested_.store(false);
+  const auto stopped = [&] {
+    return cancel_requested_.load() || (handle != nullptr && handle->is_cancel_requested()) || (through_unseen && stop_looking_.load());
+  };
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!current_) {
@@ -995,7 +1010,7 @@ srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipula
     busy_.store(false);
     return result;
   }
-  if (cancel_requested_.load()) {
+  if (stopped()) {
     busy_.store(false);
     result.error_code = srf_manipulation::MoveGroupResult::CANCELLED;
     result.error_msg = "취소";
@@ -1012,11 +1027,7 @@ srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipula
   }
   double last_feedback = -1e18;
   for (;;) {
-    if (handle != nullptr && handle->is_cancel_requested()) {
-      cancel_requested_.store(true);
-    }
-    if (through_unseen && stop_looking_.load()) cancel_requested_.store(true);
-    if (cancel_requested_.load()) {
+    if (stopped()) {
       std::shared_ptr<ExecuteHandle> executing;
       {
         std::lock_guard<std::mutex> lock(mutex_);

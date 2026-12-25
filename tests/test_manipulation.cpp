@@ -4,6 +4,7 @@
 #include <cmath>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -14,12 +15,14 @@
 #include "srf_manipulation/nodes/moveit_executor_node.hpp"
 #include "srf_manipulation/nodes/moveit_planner_node.hpp"
 #include "srf_manipulation/nodes/arm_servo_node.hpp"
+#include "srf_manipulation/stop_arm.hpp"
 #include "srf_engine/msgs/control_msgs.hpp"
 #include "srf_manipulation/msgs.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/time/time.hpp"
 #include "srf_control/nodes/controller_manager_node.hpp"
+#include "srf_tf/tf_topics.hpp"
 #include "srf_engine/urdf.hpp"
 
 #include "test_framework.hpp"
@@ -181,19 +184,21 @@ class FakePlanner final : public srf_manipulation::MoveItPlannerPlugin {
     srf_manipulation::PlanningResult result;
     result.success = true;
     constexpr int kPoints = 5;
+    std::this_thread::sleep_for(std::chrono::duration<double>(delay.load()));
     for (int index = 0; index < kPoints; ++index) {
       const double t = static_cast<double>(index) / (kPoints - 1);
       srf_manipulation::TrajectoryPoint point;
       for (std::size_t joint = 0; joint < 4; ++joint) {
         point.position[joint] = request.start[joint] + (request.goal[joint] - request.start[joint]) * t;
       }
-      point.time = 0.2 * t;
+      point.time = seconds.load() * t;
       result.trajectory.points.push_back(point);
     }
-    result.trajectory.duration = 0.2;
+    result.trajectory.duration = seconds.load();
     return result;
   }
   [[nodiscard]] std::string type() const override { return "test/FakePlanner"; }
+  static inline std::atomic<double> seconds{0.2}, delay{0.0};  // 궤적 길이 · 계획에 걸리는 시간 (s)
 };
 
 template <class Predicate>
@@ -212,7 +217,8 @@ bool wait_until(Predicate predicate, double seconds = 3.0) {
 
 }  // namespace
 
-static void run_moveit_move_group_action_with_plugins(std::vector<srf_engine::Remapping> remappings = {}) {
+// quit: 팔이 움직이는 중에 App 이 끝나는 것만 본다 (Context 를 먼저 닫고 노드를 거꾸로 지운다). 닫은 때를 적는다
+static void run_moveit_move_group_action_with_plugins(std::vector<srf_engine::Remapping> remappings = {}, std::chrono::steady_clock::time_point* quit = nullptr) {
   srf_engine::Context::Options options;
   options.remappings = std::move(remappings);
   srf_engine::Context context(options);
@@ -260,8 +266,17 @@ static void run_moveit_move_group_action_with_plugins(std::vector<srf_engine::Re
   srf_engine::Node sim(context, "sim");
   std::atomic<int> state_messages{0};
   std::atomic<int> joint_states{0};
-  sim.subscribe<srf_engine::msgs::String>(
-      "moveit_state", [&](const srf_engine::msgs::String&) { state_messages.fetch_add(1); });
+  std::mutex state_mutex;
+  std::string state;
+  sim.subscribe<srf_engine::msgs::String>("moveit_state", [&](const srf_engine::msgs::String& message) {
+    std::lock_guard<std::mutex> lock(state_mutex);
+    state = message.data, state_messages.fetch_add(1);
+  });
+  const auto touch = [&] {
+    std::lock_guard<std::mutex> lock(state_mutex);
+    const auto at = state.find(";touch=");
+    return at == std::string::npos ? std::string("?") : state.substr(at + 7);
+  };
   sim.subscribe<srf_engine::msgs::JointState>(
       "joint_states", [&](const srf_engine::msgs::JointState& message) {
         joint_states.store(static_cast<int>(message.name.size()));
@@ -283,6 +298,16 @@ static void run_moveit_move_group_action_with_plugins(std::vector<srf_engine::Re
   CHECK_EQ(srf_manipulation::MoveGroupResult::NONE, move_result.error_code);
   CHECK_EQ(5u, move_result.trajectory.points.size());
   CHECK(wait_until([&] { return std::abs(hardware->command("joint4") - 0.4) < 1e-6; }, 2.0));
+  if (quit) {
+    FakePlanner::seconds.store(3.0);
+    goal.joint_goal[3] = 1.4;
+    (void)client.send_goal(goal);
+    CHECK(wait_until([&] { return hardware->command("joint4") > 0.45; }, 2.0));
+    FakePlanner::seconds.store(0.2);
+    *quit = std::chrono::steady_clock::now();
+    context.shutdown();
+    return;
+  }
 
   // plan_only는 컨트롤러를 움직이지 않고 궤적만 돌려준다.
   srf_manipulation::MoveGroupGoal plan_only;
@@ -293,9 +318,167 @@ static void run_moveit_move_group_action_with_plugins(std::vector<srf_engine::Re
   CHECK(plan_result.status == srf_engine::GoalStatus::Succeeded);
   CHECK_EQ(srf_manipulation::MoveGroupResult::NONE,
            std::any_cast<srf_manipulation::MoveGroupResult>(plan_result.result).error_code);
+
+  // 손이 닿아도 되는 상자는 moveit_state 로 화면에: base_link 로 바꿔서, 다음 목표에는 남지 않는다
+  CHECK_EQ(std::string(), touch());
+  srf_tf::StaticTransformBroadcaster tf(sim);
+  tf.send_transform(std::vector<srf_engine::msgs::TransformStamped>{{{0.0, "odom"}, "base_link", {{1.0, 0.0, 0.0}, {0.0, 0.0, 1.0, 0.0}}}});
+  auto pick = plan_only;
+  pick.allowed_touch_objects.resize(2);
+  pick.allowed_touch_objects[0].pose.pose.position = {0.2, 0.0, 0.1}, pick.allowed_touch_objects[0].dimensions = {0.07, 0.08, 0.15};
+  pick.allowed_touch_objects[1] = pick.allowed_touch_objects[0], pick.allowed_touch_objects[1].pose.header.frame_id = "odom";  // 180 도 돌아 1 m 앞에 선 로봇: 0.8 m 앞
+  const std::string near_box = "0.2000,0.0000,0.1000,0.0000,0.0000,0.0000,1.0000,0.0700,0.0800,0.1500|0.8000,";
+  CHECK(wait_until([&] { return client.send_goal(pick)->result(5.0).status == srf_engine::GoalStatus::Succeeded && touch().rfind(near_box, 0) == 0; }, 5.0));
+  (void)client.send_goal(plan_only)->result(5.0);
+  CHECK(wait_until([&] { return touch().empty(); }, 2.0));
+
+  // 움직이는 중에 멈추기: 명령이 목표에 닿기 전에 서고, 그대로 있고, 까닭이 결과에 적힌다
+  FakePlanner::seconds.store(3.0);
+  const auto joint4 = [&] { return hardware->command("joint4"); };
+  const auto stands = [&](double target) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const double at = joint4();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    return at == joint4() && std::abs(at - target) > 0.1;
+  };
+  const auto stop_moving = [&](auto stop, bool while_planning = false) {
+    const double from = joint4();
+    srf_manipulation::MoveGroupGoal far;
+    far.joint_goal = {0.0, 0.0, 0.0, from + 1.0};
+    far.cartesian = false;
+    const auto moving = client.send_goal(far);
+    if (while_planning) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    else CHECK(wait_until([&] { return joint4() > from + 0.05; }, 2.0));
+    stop(*moving);
+    const auto done = moving->result(5.0);
+    CHECK(done.result.has_value());
+    CHECK(stands(from + 1.0));
+    if (while_planning) CHECK_EQ(from, joint4());
+    return done.result.has_value() ? std::any_cast<srf_manipulation::MoveGroupResult>(done.result) : srf_manipulation::MoveGroupResult{};
+  };
+  const auto stop_event = [&] { sim.publish("trajectory_execution_event", srf_engine::msgs::String{"stop"}); };
+  // 액션 취소
+  CHECK_EQ(srf_manipulation::MoveGroupResult::CANCELLED, stop_moving([](auto& moving) { CHECK(moving.cancel()); }).error_code);
+  // 비상 정지 단추의 길: arm/stop 이 없는 로봇도, 자세를 한 번 쓸 뿐인 로봇도 (recycling-ws 처럼) 멈춘다. 답이 없으면 성공이라 하지 않는다
+  CHECK_EQ(srf_manipulation::MoveGroupResult::CANCELLED, stop_moving([&](auto&) { CHECK(!srf_manipulation::stop_arm(context).success); }).error_code);
+  {
+    srf_engine::Context alone;  // 로봇이 없다
+    const auto unheard = srf_manipulation::stop_arm(alone);
+    CHECK(!unheard.success);
+    CHECK(unheard.message.find("멈췄는지 확인 못 했다") != std::string::npos);
+  }
+  {
+    const auto held = sim.create_service<srf_engine::msgs::TriggerRequest, srf_engine::msgs::TriggerResponse>("arm/stop", [](const srf_engine::msgs::TriggerRequest&) { return srf_engine::msgs::TriggerResponse{true, "현재 자세 유지"}; });
+    CHECK_EQ(srf_manipulation::MoveGroupResult::CANCELLED, stop_moving([&](auto&) { CHECK_EQ(std::string("현재 자세 유지"), srf_manipulation::stop_arm(context).message); }).error_code);
+  }
+  // 정지 토픽: 누가 보낸 goal 이든, 계획하는 중이어도
+  CHECK_EQ(srf_manipulation::MoveGroupResult::CANCELLED, stop_moving([&](auto&) { stop_event(); }).error_code);
+  FakePlanner::delay.store(0.4);
+  CHECK_EQ(srf_manipulation::MoveGroupResult::CANCELLED, stop_moving([&](auto&) { stop_event(); }, true).error_code);
+  FakePlanner::delay.store(0.0);
+  // 받자마자 온 정지: 실행 스레드가 시작하기 전이어도 놓치지 않는다
+  for (int i = 0; i < 30; ++i) {
+    const double from = joint4();
+    srf_manipulation::MoveGroupGoal far;
+    far.joint_goal = {0.0, 0.0, 0.0, from + 1.0};
+    far.cartesian = false;
+    const auto moving = client.send_goal(far);
+    stop_event();
+    const bool cancelled = moving->result(5.0).status == srf_engine::GoalStatus::Canceled;
+    CHECK(cancelled);
+    CHECK(std::abs(joint4() - from) < 0.05);
+    if (!cancelled) break;
+  }
+  // 다른 쪽이 controller 의 goal 을 취소했다: 성공이 아니라 취소. 움직이는 중에 controller 가 꺼진 것은 취소가 아니라 실패다
+  srf_engine::ActionClient<srf_engine::msgs::control::FollowJointTrajectoryGoal, srf_engine::msgs::control::FollowJointTrajectoryFeedback, srf_engine::msgs::control::FollowJointTrajectoryResult>
+      controller(context, "joint_trajectory_controller/follow_joint_trajectory");
+  CHECK_EQ(srf_manipulation::MoveGroupResult::CANCELLED, stop_moving([&](auto&) { CHECK(controller.cancel_all_goals()); }).error_code);
+  CHECK_EQ(srf_manipulation::MoveGroupResult::CONTROLLER_FAILED, stop_moving([&](auto&) { CHECK(manager.switch_controller({}, {"joint_trajectory_controller"}, 1)); }).error_code);
+  // 모터 오류
+  const auto error = stop_moving([&](auto&) { sim.publish("arm_status", srf_engine::msgs::String{"err=0,0,1,0,0;"}); });
+  CHECK_EQ(srf_manipulation::MoveGroupResult::CONTROLLER_FAILED, error.error_code);
+  CHECK(error.error_msg.find("ARM ERR") != std::string::npos);
+  FakePlanner::seconds.store(0.2);
 }
 
 SRF_TEST(moveit_move_group_action_with_plugins) { run_moveit_move_group_action_with_plugins(); }
+SRF_TEST(moving_arm_does_not_hold_up_shutdown) {
+  std::chrono::steady_clock::time_point quit;
+  run_moveit_move_group_action_with_plugins({}, &quit);
+  CHECK(std::chrono::steady_clock::now() - quit < std::chrono::seconds(1));
+}
+// 로봇의 arm/stop 이 다시 내는 stop 은 제 App 안에만 간다: 중계 (relay) 를 켠 viz 를 거쳐 다른 로봇까지 세우지 않는다
+SRF_TEST(arm_stop_stays_in_its_own_robot) {
+  const auto options = [](const std::string& name, std::uint16_t port) {
+    srf_engine::Context::Options o;
+    o.name = name, o.network.name = name, o.network.host = "127.0.0.1", o.network.port = port, o.network.announce = false;
+    return o;
+  };
+  srf_engine::Context a(options("a", 9583)), b(options("b", 9584));
+  auto with_relay = options("viz", 9585);
+  with_relay.network.relay = true, with_relay.network.add_server("127.0.0.1", 9583), with_relay.network.add_server("127.0.0.1", 9584);
+  srf_engine::Context viz(with_relay);
+  srf_engine::Node status(a, "robot_status"), other(b, "other");
+  std::atomic<int> heard_a{0}, heard_b{0};
+  status.subscribe<srf_engine::msgs::String>("trajectory_execution_event", [&](const srf_engine::msgs::String&) { ++heard_a; });
+  other.subscribe<srf_engine::msgs::String>("trajectory_execution_event", [&](const srf_engine::msgs::String&) { ++heard_b; });
+  const auto stop = status.create_service<srf_engine::msgs::TriggerRequest, srf_engine::msgs::TriggerResponse>("arm/stop", [&](const srf_engine::msgs::TriggerRequest&) {
+    status.publish("trajectory_execution_event", srf_engine::msgs::String{"stop"}, srf_engine::QOS_DEFAULT, srf_engine::net::app_id(a.id()));
+    return srf_engine::msgs::TriggerResponse{true, ""};
+  });
+  // 길이 이어졌나: 대상 없이 낸 것은 둘 다 받는다
+  CHECK(wait_until([&] { viz.topics().publish("trajectory_execution_event", srf_engine::msgs::String{"ping"}); return heard_a > 0 && heard_b > 0; }, 5.0));
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  heard_a = heard_b = 0;
+  {
+    const srf_engine::net::detail::PublishTargetScope watched(srf_engine::net::app_named("a"));  // 단추: 보는 로봇에게
+    CHECK(srf_manipulation::stop_arm(viz).success);
+  }
+  CHECK(wait_until([&] { return heard_a == 2; }, 2.0));  // 단추가 낸 것 + arm/stop 이 낸 것
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  CHECK_EQ(0, heard_b.load());
+}
+// 둘러보기는 움직이는 중에도, 자세 사이에 쉬는 중에도 정지 토픽에 끝난다 (계획 · 실행 노드는 흉내: 둘러보기는 3D 지도가 있어야 계획한다)
+SRF_TEST(look_around_ends_at_the_stop_event) {
+  srf_engine::Context context;
+  srf_engine::Node sim(context, "sim");
+  std::atomic<bool> instant{false};
+  std::atomic<int> executed{0}, cancelled{0};
+  srf_engine::ActionServer<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback, srf_manipulation::PlanResult> planner(sim, srf_manipulation::PLAN_ACTION, [](auto& handle) {
+    srf_manipulation::PlanResult result;
+    result.trajectory.points.resize(2);
+    result.trajectory.points[0].positions.assign(4, 0.0);
+    result.trajectory.points[1].positions = {handle.goal().request.joint_goal.begin(), handle.goal().request.joint_goal.end()};
+    return result;
+  });
+  srf_engine::ActionServer<srf_manipulation::ExecuteGoal, srf_manipulation::ExecuteFeedback, srf_manipulation::ExecuteResult> executor(sim, srf_manipulation::EXECUTE_ACTION, [&](auto& handle) {
+    ++executed;
+    srf_manipulation::ExecuteResult result;
+    if (!instant && wait_until([&] { return handle.is_cancel_requested(); }, 3.0)) ++cancelled, result.error_code = srf_manipulation::ExecuteResult::CANCELLED;
+    return result;
+  });
+  srf_manipulation::MoveGroupNode move(context, "move_group", {{"look_around.joint1", std::vector<double>{0.5, -0.5}}, {"look_around.joint4", std::vector<double>{1.0}},
+                                                               {"look_around.joint2_joint3", std::vector<double>{0.0, 0.0}}, {"look_around.settle_time", 5.0}});
+  std::atomic<int> stopped{0};
+  sim.subscribe<srf_engine::msgs::String>("moveit_status", [&](const srf_engine::msgs::String& message) {
+    if (message.data.find("둘러보기 멈춤") != std::string::npos) ++stopped;
+  });
+  sim.publish("robot_description", srf_engine::msgs::String{kArmUrdf}, srf_engine::QOS_LATCHED);
+  srf_engine::msgs::JointState joints;
+  joints.name = {"joint1", "joint2", "joint3", "joint4"}, joints.position = {0.0, 0.0, 0.0, 0.0};
+  sim.publish("joint_states", joints);
+  for (const bool resting : {false, true}) {
+    instant = resting, executed = 0, stopped = 0;
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK((sim.call_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>("move_group/look_around", {true}).success));
+    CHECK(wait_until([&] { return executed == 1; }, 2.0));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));  // resting: 첫 자세 뒤 5 s 쉬는 중
+    sim.publish("trajectory_execution_event", srf_engine::msgs::String{"stop"});
+    CHECK(wait_until([&] { return stopped > 0; }, 1.5));
+    CHECK_EQ(1, executed.load());
+  }
+  CHECK_EQ(1, cancelled.load());
+}
 // 노드의 액션 이름을 바꿔도 서버 · 클라이언트가 같이 바뀌어 그대로 돈다 (Context::Options::remappings)
 SRF_TEST(moveit_move_group_action_with_plugins_remapped) {
   run_moveit_move_group_action_with_plugins({{srf_manipulation::PLAN_ACTION, "robot1/plan"}, {srf_manipulation::EXECUTE_ACTION, "robot1/execute"}});
@@ -523,7 +706,7 @@ SRF_TEST(arm_servo_command_can_be_switched_off) {
   // move_group 의 스위치는 처음부터 목록에 있다
   srf_manipulation::MoveGroupNode group(context, "move_group");
   const auto declared = context.parameters().declared("move_group");
-  for (const char* name : {"enable_moveit_status", "enable_moveit_state", "enable_moveit_arm", "enable_moveit_path", "enable_moveit_target_pose", "enable_arm_stop"}) CHECK(declared.count(name) == 1);
+  for (const char* name : {"enable_moveit_status", "enable_moveit_state", "enable_moveit_arm", "enable_moveit_path", "enable_moveit_target_pose"}) CHECK(declared.count(name) == 1);
 }
 
 // joint1 원점을 z축 180° 돌린 팔 (q1 = 0 이 몸 뒤를 본다 — recycling-ws 2026-12-09): 폐형해가 그대로 쓰이고 FK 와 맞는다
@@ -705,5 +888,5 @@ SRF_TEST(moveit_query_planner_interface) {
   const auto& item = response.planner_interfaces[0];
   CHECK_EQ(std::string("TCP 직선 궤적, 실패하면 관절 공간으로 대체"), item.name);
   CHECK_EQ(std::string("moveit_planner"), item.pipeline_id);
-  CHECK(item.planner_ids == (std::vector<std::string>{"srf_moveit/CartesianPlanner", "srf_moveit/JointSpacePlanner", "srf_moveit/RRTConnectPlanner", "test/FakePlanner"}));
+  CHECK(item.planner_ids == (std::vector<std::string>{"srf_moveit/CartesianPlanner", "srf_moveit/JointSpacePlanner", "srf_moveit/RRTConnectPlanner", "srf_moveit/TrajOptPlanner", "test/FakePlanner"}));
 }

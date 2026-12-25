@@ -1,4 +1,6 @@
-# planners — arm trajectory planners (Cartesian, JointSpace, RRTConnect)
+English · [한국어](planners_KO.md)
+
+# planners — arm trajectory planners (Cartesian, JointSpace, RRTConnect, TrajOpt)
 
 > **Summary**: A `moveit_planner` plugin that connects start joints to goal joints by a **straight tool-tip line (Cartesian)** or **joint-space interpolation**, and builds a trajectory timed with a trapezoidal velocity profile.
 
@@ -9,6 +11,7 @@
 | `srf_moveit/CartesianPlanner` | `CartesianPlanner` | **Default.** With `cartesian=true` in the goal, for when the tool tip must move straight (grasp approach, lifting). With `cartesian=false`, joint space |
 | `srf_moveit/JointSpacePlanner` | `JointSpacePlanner` | **Always joint space**, regardless of the goal (fastest and most reliable; the tool tip path is curved) |
 | `srf_moveit/RRTConnectPlanner` | `RRTConnectPlanner` | **Goes round obstacles** seen in the 3D map. Joint space; needs `read_esdf_world` ([below](#obstacles-from-the-3d-map)), otherwise it refuses |
+| `srf_moveit/TrajOptPlanner` | `TrajOptPlanner` | The same obstacles, with one smooth path instead of stopping at corners. Needs `read_esdf_world`. **New: compared with the others only in unit tests so far** ([below](#trajectory-optimisation)) |
 
 ## Flow diagram
 
@@ -45,37 +48,79 @@ The arm's own links are checked against each other too, keeping `self_collision_
 
 A wrist camera cannot see all around its own arm. With `unseen_space: blocked` (the default, meant for a real robot) most goals are therefore refused, also after [looking around](move_group.md#services). `swept_free` lets the arm move, but something that moved into a place after the robot passed it, and that the camera has not seen, is **not** avoided.
 
-Not covered: an object held in the gripper, moving obstacles during execution, and grasping (an object closer than `collision_padding` blocks the goal).
+To grasp, name the object's box in the goal's `allowed_touch_objects`: the hand may then touch what is inside it, for that goal only. Map cells spread up to 2 cm beyond an object (measured in simulation), so give a box 2 cm larger at the sides and top, without the table.
+
+Not covered: an object held in the gripper, and moving obstacles during execution.
+
+## Trajectory optimisation
+
+`TrajOptPlanner` starts from 12 seeds (the straight line, the RRTConnect path, and bent copies of them) and smooths all of them at the same time: cubic B-splines, L-BFGS, a cost for time, speed / acceleration / jerk limits and distance to obstacles. The method follows the cuRobo papers (arXiv 2310.17274, 2603.05493); the code is our own. It runs on OpenCL when srf-engine was built with it, otherwise on the CPU (`device`).
+
+```mermaid
+flowchart LR
+  S["12 seeds<br/>straight · RRTConnect · bent"] --> O["optimise together<br/>OpenCL or CPU"]
+  O --> C{"fastest first:<br/>every point passes<br/>the scene check?"}
+  C -- yes --> OK["smooth path"]
+  C -- "none passes" --> R{"RRTConnect<br/>found a path?"}
+  R -- yes --> P["RRTConnect path"]
+  R -- no --> F["refused"]
+```
+
+The final check is the same one every planner gets, so a wrong cost can make a path slower or missing, not unchecked.
+
+How often it succeeds, and how much shorter its motions are, has not been measured over many scenes, which is why it is not the default.
+
+## Measured
+
+Simulation on a laptop, 2026-12-24 (`srf-examples/tests/arm-planning`): a TurtleBot3 with OpenMANIPULATOR-X and a wrist depth camera in front of a low desk with 3–6 boxes and cans, simulated depth noise, the robot's position known exactly. 108 scenes, 379 joint goals that have a path; 163 of them only by going round something. "Reached" = MuJoCo saw no contact and the joints ended within 0.05 rad. **Not measured on a real robot yet.**
+
+| Planner and settings | Reached | Touched an object / itself | Refused | Planning time, median / 95 % |
+|---|---|---|---|---|
+| `CartesianPlanner`, no map (the default) | 350 / 379 | 14 / 15 | 0 | 0.4 / 0.7 ms |
+| `RRTConnectPlanner`, after looking around, `swept_free`, `smallest_piece: 10` | 326 / 379 | 0 / 0 | 53 (24 itself, 18 object, 11 unseen) | 254 / 648 ms |
+| `RRTConnectPlanner`, after looking around, unseen space blocked, `smallest_piece` off | 0 / 379 | 0 / 0 | 379 (235 unseen, 131 object, 13 itself) | — |
+
+- Planning time includes reading the map, and counts only plans that were found.
+- Looking around is 65 arm poses. How long that takes on a real arm has not been measured.
+- `smallest_piece` drops small floating pieces of the map. It hides false cells of the depth camera, and could hide a real small thing: do not switch it on for a real robot without measuring that.
+- Being measured, no numbers yet: `swept_free` without `smallest_piece`, grasping with `allowed_touch_objects`, and the success of `TrajOptPlanner` over many scenes.
 
 ## Interface (plugin contract)
 
 ```cpp
+#include "srf_manipulation/planners/planner_manager.hpp"  // declares these, in namespace srf_manipulation
+
 struct PlanningRequest {
   std::array<double,4> start{}, goal{};
   bool cartesian = true;
   double max_joint_speed = 0.35, max_joint_accel = 1.0, sample_time = 0.05;
+  double max_joint_jerk = 5.0;               // TrajOptPlanner only
   double cartesian_speed = 0.08, cartesian_accel = 0.25;
   std::function<std::string(const std::array<double,4>&)> why_invalid;  // empty text = this pose is fine; unset = no 3D map
+  const srf_manipulation::PlanningScene* scene = nullptr;      // the scene behind why_invalid (TrajOptPlanner reads distances from it)
   double allowed_planning_time = 5.0;
 };
-struct PlanningResult { bool success = false; manipulation::Trajectory trajectory; std::string error;
+struct PlanningResult { bool success = false; srf_manipulation::Trajectory trajectory; std::string error;
                         bool checked = false; };  // true: the planner has checked the path with why_invalid itself
 
 class MoveItPlannerPlugin {
-  virtual bool initialize(Node& node, const std::string& name, const manipulation::ArmChain& chain,
-                          const manipulation::PlanOptions& options);
+  virtual bool initialize(srf_engine::Node& node, const std::string& name, const srf_manipulation::ArmChain& chain,
+                          const srf_manipulation::PlanOptions& options);
   virtual PlanningResult plan(const PlanningRequest& request) = 0;
   virtual std::string type() const = 0;
+  virtual std::string description() const;  // default: type(); shown by query_planner_interface
  protected:
   PlanningResult run(const PlanningRequest& request, bool cartesian) const;  // default implementation (algorithm above)
 };
 ```
 
-The request's limits are filled from `moveit_planner` parameters (`max_joint_speed`, `max_joint_accel`, `sample_time`, `cartesian_speed`, `cartesian_accel`) on every call, scaled by the goal's `speed`; a goal's `planner_id` selects another registered planner ([move_group.md](move_group.md#parameters)). The plugin has no parameters or topics of its own. The rest of `PlanOptions`, such as the TCP straight-line sample spacing, use code defaults.
+The request's limits are filled from `moveit_planner` parameters (`max_joint_speed`, `max_joint_accel`, `max_joint_jerk`, `sample_time`, `cartesian_speed`, `cartesian_accel`) on every call, scaled by the goal's `speed`; a goal's `planner_id` selects another registered planner ([move_group.md](move_group.md#parameters)). The plugin has no parameters or topics of its own. The rest of `PlanOptions`, such as the TCP straight-line sample spacing, use code defaults.
 
 ## Example
 
 ```cpp
+#include "srf_manipulation/nodes/moveit_planner_node.hpp"
+
 // Always joint space
 srf_manipulation::MoveItPlannerNode planner_node(context, "moveit_planner",
                           {{"planner.plugin", std::string("srf_moveit/JointSpacePlanner")}});
@@ -98,7 +143,7 @@ planners.add("my_pkg/SlowPlanner", [] { return std::make_unique<SlowPlanner>(); 
 ## Compared with ROS 2 MoveIt
 
 - **Same**: planners split out into a plugin like `PlannerManager`, the concept of a Cartesian path request (`computeCartesianPath`), and a time-parameterized `JointTrajectory` result.
-- **Different**: one sampling-based planner (RRTConnect) instead of OMPL, no optimization (CHOMP). Without `read_esdf_world` obstacles and self-collision are **ignored**. On Cartesian failure it automatically switches to joint space (MoveIt returns the failure).
+- **Different**: one sampling-based planner (RRTConnect) instead of OMPL, one optimiser (`TrajOptPlanner`) instead of CHOMP / STOMP. Without `read_esdf_world` obstacles and self-collision are **ignored**. On Cartesian failure it automatically switches to joint space (MoveIt returns the failure).
 
 ## Caveats and limitations
 

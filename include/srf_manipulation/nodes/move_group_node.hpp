@@ -18,6 +18,7 @@
 #include "srf_manipulation/msgs.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_engine/time/timer.hpp"
+#include "srf_tf/tf_topics.hpp"
 
 namespace srf_manipulation {
 
@@ -62,7 +63,6 @@ class MoveGroupNode final : public srf_engine::Node {
   void on_preset(const srf_engine::msgs::String& message);
   void on_plan(const srf_engine::msgs::Empty& message);
   void on_execute(const srf_engine::msgs::Empty& message);
-  void on_cancel(const srf_engine::msgs::Empty& message);
   bool on_scrub(const srf_engine::msgs::String& message);
   void tick();
   void heartbeat();
@@ -93,6 +93,7 @@ class MoveGroupNode final : public srf_engine::Node {
   void on_execute_feedback(const srf_manipulation::ExecuteFeedback& feedback);
   void finish_execution_locked(const srf_manipulation::ExecuteResult& result);
   void publish_status_locked(const std::string& text);
+  [[nodiscard]] std::string touch_text(const std::vector<srf_manipulation::CollisionObject>& objects);
   void publish_state_locked();
   void publish_preview_locked(int index, bool include_planned_path = true);
   void publish_target_pose_locked();
@@ -102,7 +103,7 @@ class MoveGroupNode final : public srf_engine::Node {
       const srf_manipulation::MoveGroupGoal& request, MoveHandle* handle, bool through_unseen = false);
 
   // 둘러보기 (<노드>/look_around, std_srvs/SetBool — MoveIt 에는 없는 우리 것): 손목 카메라로 팔 둘레를 훑어 못 본 곳을 줄인다.
-  //   못 본 곳을 지나므로 사람이 둘레를 보고 true 로 부를 때만 돈다 — 스스로 시작하지 않는다. false 로 부르거나 팔이 멈추면 (arm_stop) 그 자리에서 끝난다
+  //   못 본 곳을 지나므로 사람이 둘레를 보고 true 로 부를 때만 돈다 — 스스로 시작하지 않는다. false 로 부르거나 정지 (trajectory_execution_event "stop") 가 오면 그 자리에서 끝난다
   [[nodiscard]] srf_engine::msgs::SetBoolResponse on_look_around(const srf_engine::msgs::SetBoolRequest& request);
   void look_around(std::vector<std::array<double, 4>> views);
 
@@ -118,7 +119,6 @@ class MoveGroupNode final : public srf_engine::Node {
     return range.size() == 2 ? std::clamp(grip, range[0], range[1]) : std::clamp(grip, 0.0, 0.03);
   }
   srf_engine::Parameter<double> min_tcp_z_;
-  srf_engine::Parameter<std::string> arm_stop_topic_;
   // 둘러보는 자세 = joint1 의 값마다 × joint4 의 값마다, joint2 · joint3 은 그대로 (rad). 비면 둘러보기가 없다
   srf_engine::Parameter<std::vector<double>> look_joint1_, look_joint4_, look_shape_;
   srf_engine::Parameter<double> look_settle_time_;
@@ -143,6 +143,9 @@ class MoveGroupNode final : public srf_engine::Node {
   std::optional<Target> target_;
   std::optional<std::array<double, 4>> joint_goal_;
   std::string preset_;
+  std::string touch_;  // 지금 · 마지막 목표의 allowed_touch_objects (moveit_state 의 touch)
+  srf_tf::Buffer tf_buffer_;
+  std::unique_ptr<srf_tf::TransformListener> tf_listener_;
   std::optional<std::array<double, 4>> goal_;
   std::optional<srf_manipulation::Trajectory> trajectory_;
   std::optional<srf_engine::msgs::control::JointTrajectory> plan_message_;

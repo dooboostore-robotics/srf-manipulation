@@ -50,11 +50,11 @@ class MoveItPlannerNode final : public srf_engine::Node {
                                      std::array<double, 4>& goal, std::string& error) const;
   [[nodiscard]] bool goal_from_request_locked(const srf_manipulation::PlanGoal& goal,
                                               std::array<double, 4>& joints,
-                                              std::string& error) const;
+                                              std::string& error, bool with_hint = true) const;
   [[nodiscard]] bool nearest_pitch_hint_locked(const srf_manipulation::PlanGoal& goal,
                                                double requested_pitch, std::string& hint) const;
   void on_joint_states(const srf_engine::msgs::JointState& message);  // 몸이 지나온 칸을 적는다
-  [[nodiscard]] std::unique_ptr<PlanningScene> planning_scene(const std::array<double, 4>& start, bool through_unseen, std::string& error);
+  [[nodiscard]] std::unique_ptr<PlanningScene> planning_scene(const srf_manipulation::PlanGoal& goal, std::string& error);
   [[nodiscard]] srf_manipulation::PlanResult plan(const srf_manipulation::PlanGoal& goal,
                                               PlanHandle* handle);
 
@@ -66,6 +66,8 @@ class MoveItPlannerNode final : public srf_engine::Node {
   srf_engine::Parameter<std::vector<double>> gripper_limits_;  // [하한, 상한] m
   srf_engine::Parameter<double> max_joint_speed_;
   srf_engine::Parameter<double> max_joint_accel_;
+  srf_engine::Parameter<double> max_joint_jerk_;
+  srf_engine::Parameter<std::string> device_;
   srf_engine::Parameter<double> cartesian_speed_;
   srf_engine::Parameter<double> cartesian_accel_;
   srf_engine::Parameter<double> sample_time_;

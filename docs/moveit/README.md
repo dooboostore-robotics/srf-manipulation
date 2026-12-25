@@ -1,3 +1,5 @@
+English · [한국어](README_KO.md)
+
 # moveit — arm motion planning and execution (MoveGroup)
 
 > **Summary**: A scaled-down MoveIt `move_group`. Given "move the tool tip here" or "move the joints to these angles" over `move_action`, it uses an arm chain built from the URDF to go all the way from **IK → trajectory planning → execution on JointTrajectoryController**.
@@ -12,9 +14,9 @@
 
 | Doc | Contents |
 |---|---|
-| [move_group.md](move_group.md) | `MoveGroupNode` node — `move_action`, topics, `scrub` service, parameters of all three nodes |
-| [kinematics.md](kinematics.md) | Kinematics plugin — `ArmChainKinematics` (URDF chain, numerical IK/FK) |
-| [planners.md](planners.md) | Planner plugins — `CartesianPlanner` (straight line, joint-space fallback on failure), `JointSpacePlanner` |
+| [move_group.md](move_group.md) | `MoveGroupNode` node — `move_action`, topics, `scrub` and `look_around` services, parameters of all three nodes |
+| [kinematics.md](kinematics.md) | Kinematics plugin — `ArmChainKinematics` (URDF chain, closed-form or numerical IK, FK) |
+| [planners.md](planners.md) | Planner plugins — `CartesianPlanner` (straight line, joint-space fallback on failure), `JointSpacePlanner`, `RRTConnectPlanner` and `TrajOptPlanner` (go round obstacles in the 3D map); measured results |
 | [controllers.md](controllers.md) | Execution plugin — `SimpleControllerManager` (sends via FollowJointTrajectory) |
 
 ## Big picture
@@ -31,8 +33,9 @@ flowchart LR
   JSB -- "joint_states" --> MG & EX
   RD[["robot_description"]] --> MG & PL
   AS[["arm_status"]] --> MG & EX
+  ESDF[["3D map (EsdfNode)<br/>only with read_esdf_world"]] -.-> PL
   MG -- "moveit_status / moveit_state / moveit_arm<br/>moveit_path / moveit_target_pose" --> VIZ["viewer"]
-  VIZ -- "move_group/scrub" --> MG
+  VIZ -- "scrub · look_around" --> MG
 ```
 
 ## One move_action, step by step
@@ -84,16 +87,17 @@ The planner creates its plugins **after** `robot_description` arrives and the ch
 
 | | MoveIt 2 | SRF |
 |---|---|---|
-| Action | `move_action` (`moveit_msgs/MoveGroup`, full MotionPlanRequest) | `move_action` — only `target_pose`, `joint_goal`, `preset`, `cartesian`, `plan_only`, `grip`, `speed`, `planner_id`, `controller` |
+| Action | `move_action` (`moveit_msgs/MoveGroup`, full MotionPlanRequest) | `move_action` — only `target_pose`, `joint_goal`, `preset`, `cartesian`, `plan_only`, `grip`, `speed`, `planner_id`, `controller`, `goal_orientation_tolerance`, `allowed_touch_objects` |
 | Robot model | URDF + SRDF, any DOF | Only a **4-joint chain** from the URDF (+ `gripper_left_joint`) |
-| IK | Plugins such as KDL, TRAC-IK | Numerical IK (damped least squares, multiple start points) — 3 position + 1 pitch |
-| Planning | OMPL, Pilz, CHOMP | TCP straight-line or joint-space interpolation (trapezoidal velocity) — **no obstacle avoidance** |
-| Collision checking / planning scene | Yes | No (only a `min_tcp_z` floor height check) |
+| IK | Plugins such as KDL, TRAC-IK | Closed form for the OpenMANIPULATOR-X geometry, numerical otherwise — 3 position + 1 pitch |
+| Planning | OMPL, Pilz, CHOMP | Default: TCP straight-line or joint-space interpolation (trapezoidal velocity), no obstacle avoidance. With the 3D map: `RRTConnectPlanner`, `TrajOptPlanner` |
+| Collision checking / planning scene | Yes | Off by default (only a `min_tcp_z` floor height check). `read_esdf_world: true` checks every path against the 3D map, unseen space and the arm itself; no objects by name, no attached object |
 | Execution | MoveItSimpleControllerManager → FollowJointTrajectory | Same structure (`SimpleControllerManager`) |
 | Plugin loading | pluginlib | Static registry |
 
 ## Related docs
 
+- [architecture](../architecture.md) — parts, threads, cancel and failure, states · [messages](../messages.md) — every field
 - [Node list](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README.md)
 - [control](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md) — JointTrajectoryController, JointStateBroadcaster, controller_manager
 - [nav2](https://github.com/dooboostore-robotics/srf-nav/blob/main/docs/nav2/README.md) — the driving stack, with the same plugin structure

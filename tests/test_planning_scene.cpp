@@ -1,6 +1,8 @@
 // 계획 장면: 칸을 가르는 차례 · 제 몸 · RRTConnect 가 벽을 돌아가나 · 계획 노드가 지도 없이는 움직이지 않나
 #include <chrono>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 #include <thread>
 
 #include "srf_engine/action.hpp"
@@ -30,7 +32,8 @@ const std::string kUrdf = R"(<robot name="arm">
   <joint name="j3" type="revolute"><parent link="l2"/><child link="l3"/><origin xyz="0.15 0 0"/><axis xyz="0 1 0"/><limit lower="-3" upper="3"/></joint>
   <joint name="j4" type="revolute"><parent link="l3"/><child link="l4"/><origin xyz="0.15 0 0"/><axis xyz="0 1 0"/><limit lower="-2" upper="2"/></joint>
   <joint name="t" type="fixed"><parent link="l4"/><child link="tip"/><origin xyz="0.1 0 0"/></joint></robot>)";
-const std::string kSrdf = R"(<robot name="arm"><disable_collisions link1="l2" link2="l3" reason="Adjacent"/><disable_collisions link1="l3" link2="l4" reason="Adjacent"/></robot>)";
+const std::string kSrdf = R"(<robot name="arm"><disable_collisions link1="l2" link2="l3" reason="Adjacent"/><disable_collisions link1="l3" link2="l4" reason="Adjacent"/>
+  <group name="hand"><!-- <link name="l3"/> --><joint name="j4"/></group><end_effector name="tip" parent_link="tip" group="hand"/></robot>)";
 const std::vector<std::string> kJoints{"j1", "j2", "j3", "j4"};
 
 std::shared_ptr<const RobotBody> body() {
@@ -162,8 +165,9 @@ struct Rig {  // 지도 서비스 · TF · joint_states 를 흉내낸 계획 노
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
   }
-  srf_manipulation::PlanResult plan(const Q& to, bool through_unseen = false, const std::string& planner_id = "") {
+  srf_manipulation::PlanResult plan(const Q& to, bool through_unseen = false, const std::string& planner_id = "", const Q& from = {}) {
     srf_manipulation::PlanGoal goal;
+    goal.start = from;
     goal.request.joint_goal.assign(to.begin(), to.end()), goal.request.cartesian = false, goal.request.planner_id = planner_id;
     goal.has_start = true, goal.through_unseen = through_unseen;
     srf_engine::ActionClient<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback, srf_manipulation::PlanResult> client(world, srf_manipulation::PLAN_ACTION);
@@ -191,6 +195,121 @@ SRF_TEST(planner_node_goes_round_a_wall_it_has_seen) {
     last = p.time_from_start;
   }
   CHECK(!round.trajectory.points.empty() && std::abs(round.trajectory.points.back().positions[0] - 1.2) < 1e-9);
+}
+
+SRF_TEST(planner_node_leaves_a_pose_outside_the_limits_but_cannot_go_back) {
+  const Q folded{0, -1.8, 0, 0};  // 한계 (-1.5) 밖: 순정 한계의 수납 자세
+  Rig rig;
+  CHECK_EQ(std::string(), rig.plan({0, 0, 0, 0}, false, "", folded).error_msg);
+  CHECK_EQ(srf_manipulation::PlanResult::INVALID_GOAL, rig.plan(folded).error_code);
+  Rig wide({{"lower_limits", std::vector<double>{-3, -3, -3, -2}}});
+  CHECK_EQ(std::string(), wide.plan(folded).error_msg);
+}
+
+SRF_TEST(nearby_goal_ends_for_any_tolerance) {
+  for (const double tolerance : {1e7, std::numeric_limits<double>::infinity()}) {
+    int tried = 0;
+    const auto never = [&](double, const Q&, Q&) { return ++tried > 1000 ? throw std::runtime_error("끝나지 않는다") : false; };
+    CHECK(!srf_manipulation::nearby_goal(never, {}, tolerance, {}));
+    CHECK_EQ(37 * 2 * 3, tried);  // 0 – 180 도를 5 도씩, 양쪽, 씨앗 셋
+  }
+}
+
+SRF_TEST(planner_node_bends_the_goal_only_as_far_as_the_caller_allows) {
+  Rig rig;
+  srf_manipulation::PlanGoal goal;
+  goal.request.target_pose.pose.position = {0.30, 0, 0.12}, goal.has_start = true, goal.request.cartesian = false;
+  const auto plan = [&](double pitch, double tolerance) {
+    goal.request.target_pose.pose.orientation = srf_engine::math::from_rpy(0, pitch, 0), goal.request.goal_orientation_tolerance = tolerance;
+    srf_engine::ActionClient<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback, srf_manipulation::PlanResult> client(rig.world, srf_manipulation::PLAN_ACTION);
+    return std::any_cast<srf_manipulation::PlanResult>(client.send_goal(goal)->result(20.0).result);
+  };
+  const auto pitch_of = [](const srf_manipulation::PlanResult& r) { return r.goal_joints[1] + r.goal_joints[2] + r.goal_joints[3]; };
+  const auto free = plan(1.2, 0.6);
+  CHECK_EQ(std::string(), free.error_msg);
+  CHECK_NEAR(1.2, pitch_of(free), 0.02);  // 갈 수 있으면 허용해도 안 바꾼다
+  // 팔꿈치 자리의 위 · 아래 선반: 어느 쪽으로 굽혀도 걸리고, 더 숙여 팔을 펴면 사이로 지난다
+  put(rig.map, {0.08, -0.1, 0.27}, {0.20, 0.1, 0.32}, Cell::kOccupied), put(rig.map, {0.08, -0.1, 0.05}, {0.20, 0.1, 0.14}, Cell::kOccupied);
+  CHECK_EQ(srf_manipulation::PlanResult::PLANNING_FAILED, plan(1.2, 0.0).error_code);
+  CHECK_EQ(srf_manipulation::PlanResult::PLANNING_FAILED, plan(1.2, 0.09).error_code);  // 5 도로는 모자란다
+  const auto bent = plan(1.2, 1.5);
+  CHECK_EQ(std::string(), bent.error_msg);
+  CHECK(std::abs(pitch_of(bent) - 1.2) > 0.09);
+  const auto q = bent.goal_joints;  // 손끝은 그대로
+  const double a = q[1], c = a + q[2], d = c + q[3];
+  CHECK_NEAR(0.30, 0.15 * std::cos(a) + 0.15 * std::cos(c) + 0.1 * std::cos(d), 2e-3);
+  CHECK_NEAR(0.12, 0.2 - 0.15 * std::sin(a) - 0.15 * std::sin(c) - 0.1 * std::sin(d), 2e-3);
+  // joint_goal 은 허용값이 있어도 안 바꾼다
+  goal.request.joint_goal.assign(free.goal_joints.begin(), free.goal_joints.end());
+  CHECK_EQ(srf_manipulation::PlanResult::PLANNING_FAILED, plan(1.2, 1.5).error_code);
+}
+
+SRF_TEST(planning_scene_lets_only_the_hand_touch_only_the_allowed_box) {
+  const auto b = body();
+  const SweptCells none(0.01);
+  using U = PlanningScene::Unseen;
+  const PlanningScene::Box can{{{0.40, 0, 0.15}, {}}, {0.06, 0.06, 0.10}};  // 손 (x 0.31 – 0.39) 앞 끝을 덮는다
+  const Q down{0, 0.3, 0, 0};  // 손이 그리로 내려간다
+  const auto at = [&](const PlanningScene::Map& map, const std::vector<PlanningScene::Box>& allowed, const Q& q) { return PlanningScene(b, map, none, {}, b->values({{"j2", -1.0}}), U::kBlocked, 0.01, allowed).why_invalid(q); };
+  auto map = space(Cell::kFree);
+  put(map, {0.37, -0.03, 0.05}, {0.43, 0.03, 0.15}, Cell::kOccupied);
+  const PlanningScene::Box here{{{0.40, 0, 0.10}, {}}, {0.06, 0.06, 0.10}};
+  CHECK(has(at(map, {}, down), "l4 이 물체"));
+  CHECK_EQ(std::string(), at(map, {here}, down));
+  CHECK(has(at(map, {can}, down), "물체"));  // 상자가 덮지 못한 아래쪽 칸은 그대로 막는다
+  auto hidden = map;                          // 겉만 보인 물건: 속은 못 본 칸
+  put(hidden, {0.38, -0.02, 0.06}, {0.42, 0.02, 0.14}, Cell::kUnseen);
+  CHECK_EQ(std::string(), at(hidden, {here}, down));
+  // 옆 물체: 상자 밖 1 칸에 서 있으면 그 여유가 상자 안까지 막는다
+  auto lone = space(Cell::kFree);
+  put(lone, {0.37, -0.03, 0.05}, {0.43, 0.02, 0.15}, Cell::kOccupied);
+  auto crowded = lone;
+  put(crowded, {0.37, 0.02, 0.05}, {0.43, 0.05, 0.15}, Cell::kOccupied);
+  const PlanningScene::Box slim{{{0.39, -0.005, 0.10}, {}}, {0.10, 0.05, 0.12}};
+  CHECK_EQ(std::string(), at(lone, {slim}, down));
+  CHECK(has(at(crowded, {slim}, down), "l4 이 물체"));
+  // 팔 (l3) 은 허락한 상자에도 못 닿는다
+  auto low = space(Cell::kFree);
+  put(low, {0.20, -0.03, 0.05}, {0.26, 0.03, 0.15}, Cell::kOccupied);
+  CHECK(has(at(low, {{{{0.23, 0, 0.10}, {}}, {0.08, 0.08, 0.12}}}, {0, 0.4, 0, 0}), "l3 이 물체"));
+  // 돌린 상자: 45 도면 모서리의 칸은 밖이다
+  CHECK(has(at(map, {{{{0.40, 0, 0.10}, srf_engine::math::from_rpy(0, 0, 0.785)}, {0.05, 0.05, 0.12}}}, down), "물체"));
+  // 궤적 최적화가 보는 거리장도 손과 팔이 다르다
+  const auto model = PlanningScene(b, map, none, {}, b->values({}), U::kBlocked, 0.01, {here}).collision_model();
+  const auto cell = static_cast<std::size_t>(90 + 100 * (50 + 100 * 40));
+  CHECK(model.distances[cell] < 0.0F && model.distances[1000000 + cell] > 0.0F);
+  bool arm = false, hand = false;
+  for (std::size_t i = 0; i < model.pairs.size(); i += 4) arm = arm || model.pairs[i + 1] == 0.0F, hand = hand || model.pairs[i + 1] == 1.0F;
+  CHECK(arm && hand);
+}
+
+SRF_TEST(planner_node_touches_the_object_only_for_the_goal_that_allows_it) {
+  Rig rig;
+  put(rig.map, {0.05, 0.33, 0.13}, {0.11, 0.40, 0.27}, Cell::kOccupied);  // 집을 물건: 1.3 rad 돌린 손끝 자리
+  const Q grasp{1.35, 0, 0, 0};
+  const auto plan = [&](std::vector<srf_manipulation::CollisionObject> allowed, const std::string& planner = "") {
+    srf_manipulation::PlanGoal goal;
+    goal.request.joint_goal.assign(grasp.begin(), grasp.end()), goal.has_start = true, goal.request.planner_id = planner, goal.request.allowed_touch_objects = std::move(allowed);
+    srf_engine::ActionClient<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback, srf_manipulation::PlanResult> client(rig.world, srf_manipulation::PLAN_ACTION);
+    return std::any_cast<srf_manipulation::PlanResult>(client.send_goal(goal)->result(20.0).result);
+  };
+  srf_manipulation::CollisionObject can{"can", {}, {0.08, 0.09, 0.16}};
+  can.pose.pose.position = {0.08, 0.365, 0.20};
+  CHECK(has(plan({}).error_msg, "물체"));
+  for (const auto* planner : {"", "srf_moveit/TrajOptPlanner"}) {
+    const auto touched = plan({can}, planner);
+    CHECK_EQ(std::string(), touched.error_msg);
+    CHECK(!touched.trajectory.points.empty() && std::abs(touched.trajectory.points.back().positions[0] - 1.35) < 1e-6);
+  }
+  CHECK(has(plan({}).error_msg, "물체"));  // 다음 목표에는 남지 않는다
+  put(rig.map, {-0.01, 0.30, 0.13}, {0.045, 0.40, 0.27}, Cell::kOccupied);  // 옆 물체가 붙었다: 허락한 것은 can 뿐
+  put(rig.map, {0.05, 0.25, 0.13}, {0.12, 0.32, 0.27}, Cell::kOccupied);
+  CHECK(has(plan({can}).error_msg, "물체"));
+  auto wrong = can;
+  wrong.dimensions = {80, 90, 160};  // mm 로 준 값
+  CHECK_EQ(srf_manipulation::PlanResult::INVALID_GOAL, plan({wrong}).error_code);
+  wrong = can, wrong.pose.header.frame_id = "nowhere";
+  CHECK_EQ(srf_manipulation::PlanResult::PLANNING_FAILED, plan({wrong}).error_code);
 }
 
 SRF_TEST(planner_node_refuses_what_it_does_not_know) {

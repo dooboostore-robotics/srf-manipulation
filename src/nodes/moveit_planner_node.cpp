@@ -60,6 +60,9 @@ MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string n
                                                  [](double value) { return value > 0.0; })),
       max_joint_accel_(declare_parameter<double>("max_joint_accel", 1.0,
                                                  [](double value) { return value > 0.0; })),
+      max_joint_jerk_(declare_parameter<double>("max_joint_jerk", 5.0,  // rad/s³, 재 본 값이 아니다. TrajOptPlanner 만 쓴다
+                                                [](double value) { return value > 0.0; })),
+      device_(declare_parameter<std::string>("device", "auto", kReadOnly)),  // TrajOptPlanner 의 계산 장치: auto | cuda | gpu | mps | cpu
       cartesian_speed_(declare_parameter<double>("cartesian_speed", 0.08,
                                                  [](double value) { return value > 0.0; })),
       cartesian_accel_(declare_parameter<double>("cartesian_accel", 0.25,
@@ -195,6 +198,8 @@ bool MoveItPlannerNode::rebuild_chain(std::string& error) {
     }
     options_.max_joint_speed = max_joint_speed_.value();
     options_.max_joint_accel = max_joint_accel_.value();
+    options_.max_joint_jerk = max_joint_jerk_.value();
+    options_.device = device_.value();
     options_.sample_time = sample_time_.value();
     options_.cartesian_speed = cartesian_speed_.value();
     options_.cartesian_accel = cartesian_accel_.value();
@@ -242,7 +247,7 @@ bool MoveItPlannerNode::solve_ik_locked(const srf_engine::msgs::Vector3& target,
 
 bool MoveItPlannerNode::goal_from_request_locked(const srf_manipulation::PlanGoal& goal,
                                              std::array<double, 4>& joints,
-                                             std::string& error) const {
+                                             std::string& error, bool with_hint) const {
   const auto& request = goal.request;
   if (!srf_engine::strings::trim(request.preset).empty()) {
     if (const auto it = poses_.find(preset_key(request.preset)); it != poses_.end()) {
@@ -306,7 +311,7 @@ bool MoveItPlannerNode::goal_from_request_locked(const srf_manipulation::PlanGoa
     return false;
   }
   std::string hint;
-  if (nearest_pitch_hint_locked(goal, pitch, hint)) {
+  if (with_hint && nearest_pitch_hint_locked(goal, pitch, hint)) {
     error += " — " + hint;
   }
   return false;
@@ -395,7 +400,7 @@ void MoveItPlannerNode::on_joint_states(const srf_engine::msgs::JointState& mess
 }
 
 // 지금의 지도 · 몸 · 지나온 곳으로 계획 장면을 만든다. 하나라도 모르면 nullptr 과 까닭
-std::unique_ptr<PlanningScene> MoveItPlannerNode::planning_scene(const std::array<double, 4>& start, bool through_unseen, std::string& error) {
+std::unique_ptr<PlanningScene> MoveItPlannerNode::planning_scene(const srf_manipulation::PlanGoal& goal, std::string& error) {
   namespace nvblox = srf_engine::msgs::nvblox_msgs;
   const auto &center = grid_center_m_.value(), &size = grid_size_m_.value();
   if (center.size() != 3 || size.size() != 3) return error = "grid_center_m · grid_size_m 이 없다", nullptr;
@@ -427,9 +432,16 @@ std::unique_ptr<PlanningScene> MoveItPlannerNode::planning_scene(const std::arra
     if (!body_ || joints_now_.empty()) return error = "로봇 몸 · joint_states 를 기다린다", nullptr;
     if (std::abs(map.voxel_size - swept_->voxel_size()) > 1e-6) swept_ = std::make_unique<SweptCells>(map.voxel_size), marked_.reset();
     auto values = body_->values(joints_now_);
-    body_->set_arm(values, start);
-    const auto unseen = through_unseen ? PlanningScene::Unseen::kIgnored : unseen_space_.value() == "swept_free" ? PlanningScene::Unseen::kSweptFree : PlanningScene::Unseen::kBlocked;
-    return std::make_unique<PlanningScene>(body_, map, *swept_, tf_buffer_.lookup_transform(world_frame_.value(), body_->root()).transform, std::move(values), unseen, collision_padding_.value());
+    body_->set_arm(values, goal.start);
+    std::vector<PlanningScene::Box> allowed;
+    for (const auto& object : goal.request.allowed_touch_objects) {
+      const auto& frame = object.pose.header.frame_id;
+      const auto& at = object.pose.pose;
+      allowed.push_back({srf_engine::math::compose(tf_buffer_.lookup_transform(world_frame_.value(), frame.empty() ? base_link_.value() : frame).transform, srf_engine::msgs::Transform{{at.position.x, at.position.y, at.position.z}, at.orientation}), {object.dimensions.x, object.dimensions.y, object.dimensions.z}});
+    }
+    if (!allowed.empty() && !body_->has_hand()) return error = "allowed_touch_objects: SRDF 에 end_effector 가 없어 무엇이 닿아도 되는지 모른다", nullptr;
+    const auto unseen = goal.through_unseen ? PlanningScene::Unseen::kIgnored : unseen_space_.value() == "swept_free" ? PlanningScene::Unseen::kSweptFree : PlanningScene::Unseen::kBlocked;
+    return std::make_unique<PlanningScene>(body_, map, *swept_, tf_buffer_.lookup_transform(world_frame_.value(), body_->root()).transform, std::move(values), unseen, collision_padding_.value(), allowed);
   } catch (const std::exception& e) {
     error = std::string("3D 지도를 못 읽었다: ") + e.what();
     return nullptr;
@@ -451,8 +463,36 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
     result.error_msg = "시작 관절값이 없다";
     return result;
   }
+  for (const auto& object : goal.request.allowed_touch_objects) {
+    const auto& d = object.dimensions;
+    const auto& p = object.pose.pose.position;
+    const auto& q = object.pose.pose.orientation;
+    // 한 변 30 cm 까지: 그보다 크면 집을 물건이 아니다 (mm 로 준 값이 손의 물체 검사를 통째로 끄지 않게)
+    const bool sound = d.x > 0 && d.y > 0 && d.z > 0 && std::max({d.x, d.y, d.z}) <= 0.3 && std::isfinite(p.x + p.y + p.z) && std::abs(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1.0) < 0.01;
+    if (sound) continue;
+    result.error_code = srf_manipulation::PlanResult::INVALID_GOAL;
+    result.error_msg = "allowed_touch_objects: " + object.id + " 의 상자가 이상하다 (한 변 0 – 0.3 m, 자세는 단위 쿼터니언)";
+    return result;
+  }
   std::array<double, 4> joints{};
-  if (!goal_from_request_locked(goal, joints, result.error_msg)) {
+  bool reachable = goal_from_request_locked(goal, joints, result.error_msg);
+  const bool pose_goal = srf_engine::strings::trim(goal.request.preset).empty() && goal.request.joint_goal.size() != 4;
+  const double tolerance = pose_goal ? std::max(0.0, goal.request.goal_orientation_tolerance) : 0.0;
+  const auto look_nearby = [&](const std::function<std::string(const std::array<double, 4>&)>& why_invalid) {
+    const auto rpy = srf_engine::math::to_rpy(goal.request.target_pose.pose.orientation);
+    const auto found = nearby_goal([&](double change, const std::array<double, 4>& seed, std::array<double, 4>& q) {
+      if (std::abs(rpy.pitch + change) > 1.5) return false;
+      auto other = goal;
+      other.start = seed, other.request.target_pose.pose.orientation = srf_engine::math::from_rpy(rpy.roll, rpy.pitch + change, rpy.yaw);
+      std::string ignored;
+      return goal_from_request_locked(other, q, ignored, false);
+    }, goal.start, tolerance, why_invalid);
+    if (!found) return;
+    joints = found->joints, reachable = true, result.error_msg.clear();
+    logger().info("MoveItPlanner: 목표 자세가 막혀 숙인 각을 %+.0f 도 바꿨다 (goal_orientation_tolerance %.0f 도)", found->pitch_change * 180.0 / kPi, tolerance * 180.0 / kPi);
+  };
+  if (!reachable && tolerance > 0.0 && (goal.preview || !read_esdf_world_.value())) look_nearby({});
+  if (!reachable && (tolerance <= 0.0 || goal.preview || !read_esdf_world_.value())) {
     result.error_code = srf_manipulation::PlanResult::INVALID_GOAL;
     return result;
   }
@@ -485,18 +525,28 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
   const double speed = std::clamp(goal.request.speed, 0.1, 4.0);
   request.max_joint_speed = max_joint_speed_.value() * speed;
   request.max_joint_accel = max_joint_accel_.value() * speed;
+  request.max_joint_jerk = max_joint_jerk_.value() * speed;
   request.sample_time = sample_time_.value();
   request.cartesian_speed = cartesian_speed_.value() * speed;
   request.cartesian_accel = cartesian_accel_.value() * speed;
   request.allowed_planning_time = allowed_planning_time_.value();
   std::unique_ptr<PlanningScene> scene;
   if (read_esdf_world_.value()) {
-    scene = planning_scene(goal.start, goal.through_unseen, result.error_msg);
+    scene = planning_scene(goal, result.error_msg);
     if (!scene) {
       result.error_code = srf_manipulation::PlanResult::PLANNING_FAILED;
       return result;
     }
+    request.scene = scene.get();
     request.why_invalid = [&scene](const std::array<double, 4>& q) { return scene->why_invalid(q); };
+    if (pose_goal && (!reachable || !request.why_invalid(joints).empty())) {
+      look_nearby(request.why_invalid);
+      if (!reachable) {  // 허용한 각 안의 어느 자세도 못 가거나 막혔다. 말한 각이 안 닿는 까닭은 error_msg 에 있다
+        result.error_code = srf_manipulation::PlanResult::INVALID_GOAL;
+        return result;
+      }
+      result.goal_joints = request.goal = joints;
+    }
   } else if (goal.through_unseen) {  // 지도 없이 둘러보면 본 물체에서도 못 멈춘다
     result.error_code = srf_manipulation::PlanResult::PLANNING_FAILED;
     result.error_msg = "둘러보기에는 3D 지도가 있어야 한다 (read_esdf_world)";

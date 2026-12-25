@@ -20,9 +20,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `srf::manipulation::register_codecs()` (`srf/manipulation/codecs.hpp`): the `move_action` wire codec, moved from srf-engine with the same name and byte layout (a test pins the bytes). `MoveGroup` and the viewer plugin register it on construction.
 - `<move_group>/query_planner_interface` (`moveit_msgs/srv/QueryPlannerInterfaces`), answered by the planner's `moveit/query_planner_interface`; planner plugins get `description()`. Wire codec in `register_codecs()`.
 - Viewer plugin under `viz/` (moved from srf-viz): Qt `srf::manipulation_viz_qt` (`manipulator` dock).
+- Web viewer panels `moveit` and `manipulator` (`srf_manipulation::viz_web`) with their gateway RPCs, and the Qt `moveit` tab, moved from the example apps. The planner list, pose names, joint limits and controllers come from the robot; a button for `look_around`. Qt panels are registered with `register_qt_plugins(registry, ids)` (was `register_qt_plugin(registry)`).
+- `srf_moveit/TrajOptPlanner` (off by default, pick it with `planner_id`): trajectory optimisation on OpenCL or the CPU, seeded with straight lines and an RRT path. The path is checked like any other and falls back to the RRT path. Parameters `max_joint_jerk` (not a measured value) and `device`.
+- `MoveGroupGoal::goal_orientation_tolerance` (rad, default 0): when the asked pose is blocked or out of reach the planner may change its pitch by up to this much; the fingertip stays where it was.
+- `MoveGroupGoal::allowed_touch_objects` (boxes, default none; named after MoveIt's `Pickup`): the hand (the SRDF `end_effector`) may touch what is inside the box, for this goal only. The arm, and everything outside the box with its padding, still block.
+- Web panel and Qt tab `moveit`: a field `Pitch ±°` for `goal_orientation_tolerance` (web: kept in the address as `pitch_tolerance`), and the `allowed_touch_objects` of the present goal as see-through boxes (from the field `touch` of `moveit_state`).
 
 ### Changed
 
+- The stop topic is MoveIt's `trajectory_execution_event` (`std_msgs/String`, `"stop"`): `move_group` cancels whatever is being planned or run, whoever sent the goal, and ends `look_around`. It replaces `arm_stop`, `arm_stop_topic` and `enable_arm_stop`, which nothing published and which only ended `look_around`. A stop that comes right after a goal was accepted is not lost.
+- **Wire format of the `move_action` goal**: `goal_orientation_tolerance` and `allowed_touch_objects` follow `speed`, and a goal without `speed` is no longer read. Rebuild every app that sends or receives it.
 - The tests need [srf-control](https://github.com/dooboostore-robotics/srf-control) (controller manager and controllers, moved out of srf-engine); the library itself does not.
 - `MoveGroupNode` creates its plan and execute action clients from the node, so name remapping (`Context::Options::remappings`) covers them and they show up in the node's diagnostics.
 - Node classes and their files end in `Node`: `MoveGroup`, `MoveItPlanner`, `MoveItExecutor`, `ArmServo` → `…Node` (`nodes/move_group.hpp` → `nodes/move_group_node.hpp`, …). Node names, topics, services and parameters are unchanged.
@@ -33,4 +40,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The Qt `manipulator` panel makes its pose buttons from the robot's `pose_names`, as the web does. `STOW` and `HOME` were fixed, so a robot without a pose of that name refused the button.
+- A goal sent from the web or Qt panels that fails always says why (`move_failure()`): refused, ended without a result, robot gone, or built from another version. The web panels never asked for the result (new gateway RPC `moveit/get_result`), the Qt `moveit` tab overwrote the reason with the last `moveit_status`, and with no `move_group` the Qt buttons let the exception out of their slot. The web shows a request at once, and turns Plan, Execute and the pose buttons off while the arm moves, as Qt does.
+- E-STOP in the web and Qt `manipulator` panels stops a MoveIt motion (`stop_arm()`: `trajectory_execution_event` "stop", then `arm/stop`). `arm/stop` alone writes the present pose once, and the running trajectory overwrote it. Without an answer from `arm/stop` it is a failure, shown in red: the stop is not confirmed.
+- A motion whose controller goal another client cancels ends as `CANCELLED`, not as success.
+- A motor error in `arm_status` **during** a motion now stops the arm (`CONTROLLER_FAILED`, "ARM ERR"); before, only the next goal was refused and the motion ran to its end.
 - Destroying a node inside a running Context while one of its callbacks was running could touch members already freed: `moveit_planner`, `moveit_executor` now wait for their callbacks first.

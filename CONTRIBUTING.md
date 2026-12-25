@@ -17,12 +17,14 @@ Please read and follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Getting the code
 
-This repository needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine) (`srf_engine::srf_engine`).
-CMake looks for it next to this checkout (`../srf-engine`); pass `-DSRF_ENGINE_DIR=/path/to/srf-engine`
-to use another location.
+This repository needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine) (`srf_engine::srf_engine`) and
+[srf-tf](https://github.com/dooboostore-robotics/srf-tf) (`srf_tf::srf_tf`). CMake looks for them next to this checkout
+(`../srf-engine`, `../srf-tf`); pass `-DSRF_ENGINE_DIR=…` / `-DSRF_TF_DIR=…` to use another location. What is missing is
+fetched from GitHub.
 
 ```bash
 git clone https://github.com/dooboostore-robotics/srf-engine.git
+git clone https://github.com/dooboostore-robotics/srf-tf.git
 git clone https://github.com/dooboostore-robotics/srf-control.git   # for the tests
 git clone https://github.com/dooboostore-robotics/srf-manipulation.git
 cd srf-manipulation
@@ -38,7 +40,8 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The tests are `srf_manipulation_tests`: move_group with plugins, the arm chain IK and the arm servo. They need no robot.
+The tests are `srf_manipulation_tests`: move_group with plugins, the arm chain IK, the arm servo, the wire codecs, the
+planning scene and `TrajOptPlanner`. They need no robot.
 
 Tests use srf-engine's small test framework (`tests/test_framework.hpp` in srf-engine): write a test with
 `SRF_TEST(name) { ... }` and check with `CHECK(...)`, `CHECK_EQ(...)`, `CHECK_NEAR(...)` and friends. Tests are
@@ -82,8 +85,8 @@ Please do **not** report security vulnerabilities in public issues — see [SECU
 
 ## Documentation
 
-[`README.md`](README.md) — what this repository provides, and [`docs/`](docs/) — one page per node: topics, parameters,
-actions and how it works.
+[`README.md`](README.md) and [`README_KO.md`](README_KO.md) (the same content, keep both in step) — what this repository
+provides, and [`docs/`](docs/) — architecture, messages, and one page per node: topics, parameters, actions and how it works.
 
 ## License
 

@@ -13,12 +13,15 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <string>
 
 #include "srf_manipulation/codecs.hpp"
+#include "srf_manipulation/move_failure.hpp"
+#include "srf_manipulation/stop_arm.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_viz/qt/viz_model.hpp"
@@ -52,15 +55,13 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   layout->setContentsMargins(8, 8, 8, 8);
   layout->setSpacing(5);
 
-  auto* buttons = new QHBoxLayout();
+  buttons_ = new QHBoxLayout();  // 자세 단추는 로봇이 말한 목록대로 E-STOP 앞에 들어간다 (load_poses)
   torque_ = new QPushButton("Torque ON", panel);
-  auto* stow = new QPushButton("STOW", panel);
-  auto* home = new QPushButton("HOME", panel);
   auto* estop = new QPushButton("E-STOP", panel);
-  for (auto* button : {torque_, stow, home, estop}) {
-    buttons->addWidget(button);
+  for (auto* button : {torque_, estop}) {
+    buttons_->addWidget(button);
   }
-  layout->addLayout(buttons);
+  layout->addLayout(buttons_);
 
   auto* reset_row = new QHBoxLayout();
   auto* reset_name = new QLabel("reset", panel);
@@ -179,46 +180,22 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
   layout->addWidget(status_);
 
-  const auto set_preset = [this](const std::array<double, 5>& positions) {
-    updating_ = true;
-    for (int i = 0; i < 4; ++i) {
-      sliders_[static_cast<std::size_t>(i)]->setValue(
-          static_cast<int>(std::lround(positions[static_cast<std::size_t>(i)] * 180.0 / kPi)));
-    }
-    if (std::isfinite(positions[4])) {
-      gripper_->setValue(static_cast<int>(std::lround(positions[4] * 1000.0)));
-    }
-    updating_ = false;
-    target_ = positions;
-    moving_ = false;  // 실제 이동은 MoveIt 프리셋이 담당한다.
+  run_pose_ = [this, apply_torque](const std::string& pose) {
+    cancel_moveit_if_executing();
+    apply_torque(true);
+    moving_ = false;  // 실제 이동은 MoveIt 이 한다 (슬라이더는 joint_states 를 따라간다)
+    set_manual_mode(false);
+    set_status(QString("%1 → MoveIt 실행").arg(QString::fromStdString(pose)));
+    send_move_preset(pose);
   };
-  connect(stow, &QPushButton::clicked, this, [this, set_preset, apply_torque] {
-    cancel_moveit_if_executing();
-    apply_torque(true);
-    set_preset({0.0, -1.9024, 1.3440, 0.9023, 0.0});
-    set_manual_mode(false);
-    send_move_preset("stow");
-    set_status("STOW → MoveIt 실행");
-  });
-  connect(home, &QPushButton::clicked, this, [this, set_preset, apply_torque] {
-    cancel_moveit_if_executing();
-    apply_torque(true);
-    set_preset({0.5000, -1.8000, 1.4000, 0.8000, 0.0});
-    set_manual_mode(false);
-    send_move_preset("home");
-    set_status("HOME (safe) → MoveIt 실행");
-  });
   connect(estop, &QPushButton::clicked, this, [this] {
     cancel_moveit_if_executing();
     moving_ = false;
-    try {
-      const auto response = host_->model().node().call_service<srf_engine::msgs::TriggerRequest,
-                                                               srf_engine::msgs::TriggerResponse>(
-          "arm/stop", srf_engine::msgs::TriggerRequest{});
-      set_status(QString("E-STOP: %1").arg(QString::fromStdString(response.message)));
-    } catch (const std::exception& error) {
-      set_status(QString("E-STOP service: %1").arg(error.what()));
-    }
+    const auto response = srf_manipulation::stop_arm(host_->model().node().context());
+    const QString text = QString("E-STOP: %1").arg(QString::fromStdString(response.message));
+    move_error_ = response.success ? QString() : text;  // refresh() 가 덮지 않게 남긴다
+    status_->setStyleSheet(response.success ? "" : "color:#ff7070;");
+    set_status(text);
   });
   connect(reset_button_, &QPushButton::clicked, this, [this] { reset_arm(); });
 
@@ -294,12 +271,44 @@ void ManipulatorPlugin::send_move_preset(const std::string& preset) {
   goal.preset = preset;
   goal.cartesian = false;
   goal.plan_only = false;
-  move_handle_ = move_client_->send_goal(
-      goal, [this](const srf_manipulation::MoveGroupFeedback& feedback) {
-        set_status(QString("MoveIt %1 %2%")
-                       .arg(QString::fromStdString(feedback.state))
-                       .arg(static_cast<int>(feedback.progress * 100.0)));
-      });
+  move_error_.clear();
+  try {
+    move_handle_ = move_client_->send_goal(
+        goal, [this](const srf_manipulation::MoveGroupFeedback& feedback) {
+          set_status(QString("MoveIt %1 %2%")
+                         .arg(QString::fromStdString(feedback.state))
+                         .arg(static_cast<int>(feedback.progress * 100.0)));
+        });
+  } catch (const std::exception& error) {  // move_group 이 없다 · 답이 없다
+    move_error_ = QString("MoveIt 실패: %1").arg(error.what());
+  }
+}
+
+void ManipulatorPlugin::load_poses() {
+  const std::string robot = host_->model().focus_robot();
+  if ((poses_loaded_ && robot == poses_robot_) || std::chrono::steady_clock::now() < poses_retry_) return;
+  poses_retry_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  poses_loaded_ = false;
+  qDeleteAll(pose_buttons_);  // 앞 로봇의 자세를 남기지 않는다
+  pose_buttons_.clear();
+  namespace rcl = srf_engine::msgs::rcl_interfaces;
+  try {
+    const auto response = host_->model().node().call_service<rcl::GetParametersRequest, rcl::GetParametersResponse>(
+        "moveit_planner/get_parameters", rcl::GetParametersRequest{{"pose_names"}});
+    if (!response.values.empty()) {
+      for (const auto& pose : response.values.front().string_array_value) {
+        const QString name = QString::fromStdString(pose);
+        auto* button = new QPushButton(name.toUpper(), dock_);
+        button->setToolTip(name + QString::fromUtf8(" 자세 (MoveIt)"));
+        connect(button, &QPushButton::clicked, this, [this, pose] { run_pose_(pose); });
+        buttons_->insertWidget(buttons_->count() - 1, button);
+        pose_buttons_.push_back(button);
+      }
+    }
+    poses_robot_ = robot;
+    poses_loaded_ = true;
+  } catch (const std::exception&) {  // moveit_planner 가 아직 없다
+  }
 }
 
 void ManipulatorPlugin::send_target() {
@@ -386,11 +395,16 @@ void ManipulatorPlugin::refresh() {
   if (host_ == nullptr || status_ == nullptr) {
     return;
   }
+  if (move_handle_ && move_handle_->status() != srf_engine::GoalStatus::Accepted) {
+    if (const std::string why = srf_manipulation::move_failure(move_handle_->result(0.0)); !why.empty()) move_error_ = "MoveIt 실패: " + QString::fromStdString(why);
+    move_handle_.reset();
+  }
   const auto states = host_->model().joint_states();
   if (!states) {
-    set_status("arm: no joint_states");
+    set_status(move_error_.isEmpty() ? QString("arm: no joint_states") : move_error_);
     return;
   }
+  load_poses();
   std::map<std::string, double> values;
   for (std::size_t i = 0; i < states->name.size() && i < states->position.size(); ++i) {
     values[states->name[i]] = states->position[i];
@@ -427,7 +441,8 @@ void ManipulatorPlugin::refresh() {
     text = "ARM ERR " + errors + "  |  " + text;
     status_->setStyleSheet("color:#ff7070;");
   } else {
-    status_->setStyleSheet("");
+    if (!move_error_.isEmpty()) text = move_error_ + "  |  " + text;
+    status_->setStyleSheet(move_error_.isEmpty() ? "" : "color:#ff7070;");
   }
   set_status(text);
 }
@@ -498,10 +513,6 @@ QString ManipulatorPlugin::error_summary() const {
     errors << name + "=" + values[i];
   }
   return errors.join(" ");
-}
-
-void register_qt_plugin(srf_viz::qt::VizPluginRegistry& registry) {
-  registry.add("manipulator", [] { return std::make_unique<ManipulatorPlugin>(); });
 }
 
 }  // namespace srf_manipulation::viz

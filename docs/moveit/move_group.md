@@ -1,10 +1,12 @@
+English · [한국어](move_group_KO.md)
+
 # move_group — MoveGroup node
 
 > **Summary**: Builds an arm chain from `robot_description`, handles `move_action` goals by calling `moveit_planner` (`moveit/plan`: IK → trajectory) and then `moveit_executor` (`moveit/execute`: controller), and publishes status and preview topics for the viewer.
 
 ## When to use
 
-- When you need a higher-level node (grasping, placing, etc.) that moves the arm **by coordinates or joint angles**. In the actual app, the pick_place node calls `move_action`.
+- When you need a higher-level node (grasping, placing, etc.) that moves the arm **by coordinates or joint angles**. In srf-examples' `recycling-ws` the mission manager calls `move_action`.
 - When you want to **scrub back and forth** through a planned trajectory on screen to check it.
 
 ## Flow diagram
@@ -20,7 +22,6 @@ stateDiagram-v2
   Executing --> Ready: controller SUCCESSFUL → NONE
   Executing --> Ready: controller failure → CONTROLLER_FAILED
   Executing --> Ready: cancel → CANCELLED
-  Executing --> Ready: error in arm_status → publish arm_stop, cancel controller
 ```
 
 ## How it works
@@ -29,11 +30,11 @@ The work is split over three nodes in one `Context`: `MoveGroupNode` (goal intak
 
 1. **Build the chain**: when `robot_description` (a URDF string) arrives, move_group and moveit_planner each find the 4 `joint_names` between `base_link` and `tip_link`, build an `ArmChain` and override the joint limits with their own `lower_limits` / `upper_limits`. The planner also creates its kinematics and planner plugins. An identical URDF is ignored.
 2. **Current joints**: values from `joint_states` are used only when all 4 `joint_names` are present (otherwise "unknown"). `gripper_left_joint` is remembered too.
-3. **Arm errors**: the `err=a,b,c,d,e;` part of `arm_status`; any value above 0 means "in error". New goals are then rejected with `INVALID_GOAL` (the executor also refuses to run).
+3. **Arm errors**: the `err=a,b,c,d,e;` part of `arm_status`; any value above 0 means "in error". New goals are then rejected with `INVALID_GOAL` (the executor also refuses to run). An error that comes **during** a motion stops the arm: the executor cancels the controller goal and the result is `CONTROLLER_FAILED` with "ARM ERR — …".
 4. **Plan**: move_group sends `moveit/plan` with the request and the current joints and waits up to 10 s. The planner picks the target in this order:
    1. `preset` — a pose name from the planner's `pose_names` (case-insensitive; an unknown name fails and lists the known ones)
    2. `joint_goal` with 4 values — checked against the joint limits
-   3. otherwise IK for the position and pitch of `target_pose` (rejected if `z < min_tcp_z`). The requested yaw must match the yaw the arm reaches within 0.12 rad; when the pitch is unreachable the error suggests a reachable one.
+   3. otherwise IK for the position and pitch of `target_pose` (rejected if `z < min_tcp_z`). The requested yaw must match the yaw the arm reaches within 0.12 rad; when the pitch is unreachable the error suggests a reachable one. With `goal_orientation_tolerance` above 0 the planner then tries other pitches in 5° steps up to that much (and the other elbow), smallest change first — also when the asked pose is blocked by the 3D map.
 5. **Trajectory**: `joint_names` + `gripper_left_joint`; every point carries the same gripper value: `grip` clamped to `gripper_limits`. A `grip` below the lower limit (default `-1`) keeps the last commanded value (before any command, the measured one). `speed` (clamped to 0.1~4.0) scales all speed and acceleration limits.
 6. **Execute** (unless `plan_only`): move_group sends `moveit/execute`. The executor switches to the trajectory controller, refuses to run if the trajectory start differs from the current joints by more than 0.08 rad, sends it through the controller-manager plugin, checks status every 10 ms and publishes feedback every 0.1 s.
 7. **Viewer topics**: execution feedback updates the preview; a 1 s timer republishes status and previews. With no target yet, the current TCP becomes the target marker (`moveit_target_pose`, a handle to drag in the viewer).
@@ -57,6 +58,8 @@ No poses are built in. Declare them on `moveit_planner`: `pose_names` (read-only
 | `plan_only` | bool (`false`) | Return the trajectory only, do not execute |
 | `grip` | double (`-1`) | Gripper target (m); below the lower `gripper_limits` = keep the last commanded value |
 | `speed` | double (`1.0`) | Speed multiplier, clamped to 0.1~4.0 |
+| `goal_orientation_tolerance` | double (`0`) | How far the pitch of `target_pose` may change (rad, π at most); 0 = only the asked pitch. Not used with `joint_goal` or `preset` |
+| `allowed_touch_objects` | CollisionObject[] | Boxes the hand (the SRDF `end_effector`) may touch, for this goal only. Each side above 0 and at most 0.3 m. Used only with `read_esdf_world` |
 | `planner_id` | string | Planner plugin for this goal; empty = `planner.plugin` |
 | `controller` | string | Controller-manager plugin for this goal; empty = `controller_manager.plugin` |
 
@@ -72,9 +75,9 @@ No poses are built in. Declare them on `moveit_planner`: `pose_names` (read-only
 | `INVALID_GOAL` | 2 | Arm error, unknown pose, outside joint limits, below floor, IK failure, start pose changed since planning |
 | `PLANNING_FAILED` | 3 | Planner failure |
 | `CONTROLLER_FAILED` | 4 | Executor or controller rejected or failed; already executing |
-| `CANCELLED` | 5 | Canceled |
+| `CANCELLED` | 5 | Canceled: this goal, or the controller's goal by another client |
 
-The result's `trajectory` holds the planned `JointTrajectory`.
+The result's `trajectory` holds the planned `JointTrajectory`. All message fields with types and units, also of `moveit/plan` and `moveit/execute`: [messages.md](../messages.md).
 
 ### Topics
 
@@ -83,19 +86,21 @@ The result's `trajectory` holds the planned `JointTrajectory`.
 | In | `robot_description` | `std_msgs/String` | `QOS_LATCHED` | URDF |
 | In | `joint_states` | `sensor_msgs/JointState` | `QOS_DEFAULT` | Current joints |
 | In | `arm_status` | `std_msgs/String` | `QOS_DEFAULT` | Only the `err=…;` part is read (`x` or blank = unknown) |
-| Out | `moveit_status` | `std_msgs/String` | `QOS_DEFAULT` | Human-readable status text ("Plan OK: …", "Execute: 1.20 / 3.00 s (40%)") |
-| Out | `moveit_state` | `std_msgs/String` | `QOS_DEFAULT` | `tcp=x,y,z;pitch=deg;grip=mm;points=N;duration=s;index=i;executing=0/1;has_plan=0/1;err=0/1` |
+| Out | `moveit_status` | `std_msgs/String` | `QOS_DEFAULT` | Human-readable status text ("Plan OK: 61 pts, 3.00 s, Cartesian [srf_moveit/CartesianPlanner]", "Execute: 40%") |
+| Out | `moveit_state` | `std_msgs/String` | `QOS_DEFAULT` | `tcp=x,y,z;pitch=deg;grip=mm;points=N;duration=s;index=i;executing=0/1;has_plan=0/1;err=0/1;touch=x,y,z,qx,qy,qz,qw,dx,dy,dz\|…` — `touch`: the `allowed_touch_objects` boxes of the current or last goal, in `base_link` when the goal came, full lengths in metres; empty when the goal has none |
 | Out | `moveit_arm` | `nav_msgs/Path` | `QOS_DEFAULT` | Link transforms of the preview pose (in `base_link`) |
 | Out | `moveit_path` | `nav_msgs/Path` | `QOS_DEFAULT` | Planned TCP path (only when it changes) |
 | Out | `moveit_target_pose` | `geometry_msgs/PoseStamped` | `QOS_DEFAULT` | Target tool tip pose |
-| Out | `arm_stop` (parameter) | `std_msgs/Empty` | `QOS_DEFAULT` | Emergency stop on arm error during execution |
+| In | `trajectory_execution_event` | `std_msgs/String` | `QOS_DEFAULT` | `"stop"` ends the goal being planned or run with `CANCELLED`, whoever sent it, and ends `look_around`, also between two poses. Other values are ignored. MoveIt's name; no parameter changes it |
+
+`moveit_planner` reads `robot_description`, and with `read_esdf_world` also `joint_states` and `tf` (which cells the body has passed through). `moveit_executor` reads `joint_states` and `arm_status`.
 
 ### Services
 
 | Name | Request → Response | Description |
 |---|---|---|
 | `<node_name>/scrub` (default `move_group/scrub`) | `std_msgs/String` (point index) → `std_msgs/Bool` | Shows the i-th pose of the planned trajectory on `moveit_arm`. `false` while executing or with no plan |
-| `<node_name>/look_around` (default `move_group/look_around`) | `std_srvs/SetBool` → success, message | Not in MoveIt. `true` moves the wrist camera through the `look_around.*` poses so that the 3D map around the arm fills up, then returns to the starting pose; `false` or `arm_stop` ends it at once. It passes through space **nobody has seen** (seen objects are still avoided), so it never starts by itself: a person checks the surroundings and calls it. Needs `read_esdf_world` |
+| `<node_name>/look_around` (default `move_group/look_around`) | `std_srvs/SetBool` → success, message | Not in MoveIt. `true` moves the wrist camera through the `look_around.*` poses so that the 3D map around the arm fills up, then returns to the starting pose; `false` or `"stop"` on `trajectory_execution_event` ends it at once. It passes through space **nobody has seen** (seen objects are still avoided), so it never starts by itself: a person checks the surroundings and calls it. Needs `read_esdf_world` |
 
 ### Actions (client) and services (client)
 
@@ -120,16 +125,17 @@ The planner publishes `moveit/planner_list` and the executor `moveit/controller_
 | `lower_limits` / `upper_limits` | double[] | `[-π, -2.2, -2.0, -2.0]` / `[π, 2.2, 2.0, 2.2]` | Joint limits, override the URDF; changeable |
 | `gripper_limits` | double[] | `[0.0, 0.03]` | Gripper range [m] |
 | `min_tcp_z` | double | `0.02` | Not used by `move_action` here; the planner's own value applies |
-| `arm_stop_topic` | string | `"arm_stop"` | |
 | `look_around.joint1` / `look_around.joint4` / `look_around.joint2_joint3` | double[] / double[] / double[2] | `[]` | Poses of `look_around`: every `joint1` for every `joint4`, the two others fixed [rad]. Empty = the service refuses |
 | `look_around.settle_time` | double ≥ 0 | `0.5` | Pause at each pose [s] |
-| `enable_moveit_status`, `enable_moveit_state`, `enable_moveit_arm`, `enable_moveit_path`, `enable_moveit_target_pose`, `enable_arm_stop` | bool | `true` | Publish that topic; changeable at run time. With `enable_arm_stop` off, cancelling or an arm error no longer stops the arm at once |
+| `enable_moveit_status`, `enable_moveit_state`, `enable_moveit_arm`, `enable_moveit_path`, `enable_moveit_target_pose` | bool | `true` | Publish that topic; changeable at run time |
 
 `moveit_planner` — the same `base_link`, `tip_link`, `joint_names`, limits, `gripper_limits` and `min_tcp_z`, plus:
 
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `max_joint_speed` / `max_joint_accel` | double > 0 | `0.35` / `1.0` | rad/s, rad/s² |
+| `max_joint_jerk` | double > 0 | `5.0` | rad/s³, only for `TrajOptPlanner`. Not a measured value |
+| `device` | string | `"auto"` | Where `TrajOptPlanner` computes: `auto`, `cuda`, `gpu`, `mps` or `cpu` (read-only) |
 | `cartesian_speed` / `cartesian_accel` | double > 0 | `0.08` / `0.25` | TCP m/s, m/s² |
 | `sample_time` | double > 0 | `0.05` | Trajectory point spacing [s] |
 | `read_esdf_world` | bool | `false` | Check every path against the 3D map ([planners.md](planners.md#obstacles-from-the-3d-map)); read-only, like the five below |
@@ -138,7 +144,7 @@ The planner publishes `moveit/planner_list` and the executor `moveit/controller_
 | `grid_center_m` / `grid_size_m` | double[3] | `[]` | Box to ask for: center in `base_link`, edge lengths. Must hold everything the arm can reach |
 | `robot_description_semantic` | string | `""` | The SRDF text |
 | `unseen_space` | string | `"blocked"` | `blocked` or `swept_free` |
-| `collision_padding` | double | `0.01` | Distance to keep from objects [m], rounded up to whole cells |
+| `collision_padding` | double, 0–0.2 | `0.01` | Distance to keep from objects [m], rounded up to whole cells |
 | `self_collision_padding` | double, 0–0.05 | `0.004` | Distance to keep between the robot's own links [m], rounded up to 4 mm steps; 0 = only an overlap counts (read-only) |
 | `self_collision_pairs` | string[] | `[]` | Link pairs with a distance of their own, as `link4/wrist_bracket` (read-only) |
 | `self_collision_paddings.<pair>` | double, 0–0.05 | `self_collision_padding` | The distance of that pair [m] (read-only) |
@@ -183,6 +189,12 @@ srf_manipulation::MoveGroupNode move_group(context, "move_group", arm);
 Sending a goal:
 
 ```cpp
+#include <any>
+
+#include "srf_engine/action.hpp"
+#include "srf_engine/math.hpp"
+#include "srf_manipulation/msgs.hpp"
+
 srf_engine::ActionClient<srf_manipulation::MoveGroupGoal, srf_manipulation::MoveGroupFeedback,
                   srf_manipulation::MoveGroupResult>
     client(context, srf_manipulation::MOVE_ACTION);
@@ -201,18 +213,19 @@ The same `Context` must contain a node that publishes `robot_description` (robot
 ## Compared with ROS 2 MoveIt
 
 - **Same**: the action name `move_action`, the "model → IK → plan → FollowJointTrajectory execution" structure, and kinematics, planner, and controller manager split out into plugins.
-- **Different**: see the [comparison table in the overview](README.md#compared-with-ros-2-moveit). Notably: fixed at 4 joints, no collision checking, `planner_id` and `controller` pick a single plugin per goal (no pipeline), gripper joint name fixed to `gripper_left_joint`.
+- **Different**: see the [comparison table in the overview](README.md#compared-with-ros-2-moveit). Notably: fixed at 4 joints, collision checking only with `read_esdf_world` (off by default), `planner_id` and `controller` pick a single plugin per goal (no pipeline), gripper joint name fixed to `gripper_left_joint`.
 
 ## Caveats and limitations
 
 - The executor switches controllers (`switch_controller`, non-strict) before every execution; a failed switch is only logged, and an inactive JTC then ends in `CONTROLLER_FAILED`.
-- The header comment says it also provides "the existing `moveit_*` topics for Viz", but the input topics (`moveit_target`, `moveit_preset`, Plan / Execute / Cancel) only have handler functions and are **not subscribed**. The only inputs are `move_action` and the `scrub` service; `moveit_*` topics are output only.
+- `moveit_*` topics are output only. The handlers for topic input (target, preset, Plan, Execute) are in the source but **not subscribed**. Give goals through `move_action` or the services.
+- The E-STOP of the web and Qt `manipulator` panels publishes `"stop"` and then calls the robot's `arm/stop` (`srf_manipulation::stop_arm`, `stop_arm.hpp`). Without an answer from `arm/stop` the panel shows in red that the stop is not confirmed. It stops what `move_group` runs: an arm driven some other way (a joint command topic, a policy) stops only if the app's `arm/stop` stops it. An `arm/stop` that publishes `"stop"` itself should publish it to its own app only (`net::app_id(context().id())`), or a relaying viewer passes it on to the other robots.
 - Goals run one at a time. A new goal during execution is rejected (no preemption); cancel first to change it.
 - `target_pose.header.frame_id` is ignored. Always give coordinates in `base_link`.
 
 ## Related docs
 
-- [moveit overview](README.md) · [kinematics](kinematics.md) · [planners](planners.md) · [controllers](controllers.md)
+- [architecture](../architecture.md) · [messages](../messages.md) · [moveit overview](README.md) · [kinematics](kinematics.md) · [planners](planners.md) · [controllers](controllers.md)
 - [JointTrajectoryController](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md#built-in-controllers-builtin_controllers) · [Node list](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README.md)
 
 ## Source locations

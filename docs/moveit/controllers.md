@@ -1,3 +1,5 @@
+English · [한국어](controllers_KO.md)
+
 # controllers — trajectory execution plugin (SimpleControllerManager)
 
 > **Summary**: A plugin of `moveit_executor` that sends the `JointTrajectory` produced by `moveit_planner` to a `FollowJointTrajectory` action with a fixed name (default `joint_trajectory_controller/follow_joint_trajectory`) and handles cancellation.
@@ -35,10 +37,12 @@ sequenceDiagram
 ### Plugin contract
 
 ```cpp
+#include "srf_manipulation/controllers/controller_manager.hpp"  // declares this, in namespace srf_manipulation
+
 class MoveItControllerManagerPlugin {
-  virtual bool initialize(Node& node, const std::string& name, const std::vector<std::string>& joints) = 0;
-  virtual std::shared_ptr<FollowJointTrajectoryHandle> send(const msgs::control::JointTrajectory& trajectory) = 0;
-  virtual bool cancel(const std::shared_ptr<FollowJointTrajectoryHandle>& handle) = 0;
+  virtual bool initialize(srf_engine::Node& node, const std::string& name, const std::vector<std::string>& joints) = 0;
+  virtual std::shared_ptr<srf_manipulation::FollowJointTrajectoryHandle> send(const srf_engine::msgs::control::JointTrajectory& trajectory) = 0;
+  virtual bool cancel(const std::shared_ptr<srf_manipulation::FollowJointTrajectoryHandle>& handle) = 0;
   virtual std::string type() const = 0;
 };
 ```
@@ -60,6 +64,8 @@ Registered name: `srf_moveit/SimpleControllerManager` (`builtin_controller_manag
 ## Example
 
 ```cpp
+#include "srf_manipulation/nodes/moveit_executor_node.hpp"
+
 srf_manipulation::MoveItExecutorNode executor(context, "moveit_executor",
     {{"controller_manager.plugin", std::string("srf_moveit/SimpleControllerManager")},
      {"controller_manager.action", std::string("arm_controller/follow_joint_trajectory")}});

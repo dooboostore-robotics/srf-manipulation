@@ -1,5 +1,5 @@
-// Wire codecs of move_group's move_action, the arm/reset service and query_planner_interface. Byte layout and name are those the codec had in srf-engine, so peers on
-// either side of the move still talk.
+// Wire codecs of move_group's move_action, the arm/reset service and query_planner_interface. A field added to a message changes the bytes: every app that
+// sends or receives it has to be rebuilt.
 
 #include "srf_manipulation/codecs.hpp"
 
@@ -42,6 +42,13 @@ void register_move_action_codec() {
     w.f64(goal->grip);
     w.str(goal->preset);
     w.f64(goal->speed);
+    w.f64(goal->goal_orientation_tolerance);
+    w.u32(static_cast<std::uint32_t>(goal->allowed_touch_objects.size()));
+    for (const auto& object : goal->allowed_touch_objects) {
+      w.str(object.id);
+      encode_pose_stamped(w, object.pose);
+      for (const double v : {object.dimensions.x, object.dimensions.y, object.dimensions.z}) w.f64(v);
+    }
     return std::move(w.data);
   };
   move_group.decode_goal = [](const std::uint8_t* data, std::size_t size) -> std::any {
@@ -55,8 +62,14 @@ void register_move_action_codec() {
     goal.plan_only = r.u8() != 0;
     goal.grip = r.f64();
     goal.preset = r.str();
-    if (r.remaining() >= 8) {
-      goal.speed = r.f64();  // 구버전 goal에는 없다 (기본 1.0)
+    goal.speed = r.f64();
+    goal.goal_orientation_tolerance = r.f64();
+    for (std::uint32_t n = r.u32(); n > 0 && r.ok(); --n) {
+      CollisionObject object;
+      object.id = r.str();
+      object.pose = decode_pose_stamped(r);
+      object.dimensions.x = r.f64(), object.dimensions.y = r.f64(), object.dimensions.z = r.f64();
+      goal.allowed_touch_objects.push_back(std::move(object));
     }
     if (!r.ok()) {
       return {};

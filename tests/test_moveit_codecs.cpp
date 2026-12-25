@@ -1,5 +1,5 @@
-// Wire codec of move_group's move_action (srf_manipulation::register_codecs): the bytes must not change, so an
-// older peer still talks to a newer one.
+// Wire codec of move_group's move_action (srf_manipulation::register_codecs): every field comes back, and the
+// digest catches a change of the bytes nobody meant (a meant one: new digest here, and a CHANGELOG line, since every app has to be rebuilt).
 
 #include <any>
 #include <cstdint>
@@ -23,8 +23,7 @@ void append(std::vector<std::uint8_t>& out, const std::vector<std::uint8_t>& byt
 
 }  // namespace
 
-// The digest was taken from the codec as it was in srf-engine, before it moved here.
-SRF_TEST(moveit_codec_wire_format_is_unchanged) {
+SRF_TEST(moveit_codec_wire_format) {
   srf_manipulation::register_codecs();
   srf_manipulation::register_codecs();  // idempotent
   const srf_engine::net::ActionCodec* codec = srf_engine::net::find_action_codec(srf_manipulation::MOVE_ACTION);
@@ -42,6 +41,8 @@ SRF_TEST(moveit_codec_wire_format_is_unchanged) {
   goal.grip = 0.01;
   goal.preset = "home";
   goal.speed = 0.5;
+  goal.goal_orientation_tolerance = 0.25;
+  goal.allowed_touch_objects = {{"can", goal.target_pose, {0.07, 0.08, 0.15}}};
   srf_manipulation::MoveGroupResult result;
   result.error_code = srf_manipulation::MoveGroupResult::PLANNING_FAILED;
   result.error_msg = "no ik";
@@ -59,11 +60,21 @@ SRF_TEST(moveit_codec_wire_format_is_unchanged) {
   append(bytes, codec->encode_result(result));
   const std::string digest = srf_engine::hash::hex(srf_engine::hash::sha256(
       std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size())));
-  CHECK_EQ(std::string("dfad5f9fbf1c87377a200462d38bd56f3e14465a9c4056140e010e447b1ffe8e"), digest);
+  CHECK_EQ(std::string("0c69e269e966cf4a36253d6a80ae4eb369764f90e58f85025471dc4146b6ceab"), digest);
 
   const std::vector<std::uint8_t> goal_bytes = codec->encode_goal(goal);
   const auto decoded = std::any_cast<srf_manipulation::MoveGroupGoal>(codec->decode_goal(goal_bytes.data(), goal_bytes.size()));
   CHECK_EQ(goal.preset, decoded.preset);
   CHECK_EQ(goal.speed, decoded.speed);
+  CHECK_EQ(goal.goal_orientation_tolerance, decoded.goal_orientation_tolerance);
   CHECK_EQ(goal.joint_goal.size(), decoded.joint_goal.size());
+  CHECK_EQ(std::size_t{1}, decoded.allowed_touch_objects.size());
+  if (decoded.allowed_touch_objects.size() == 1) {
+    const auto& object = decoded.allowed_touch_objects[0];
+    CHECK_EQ(std::string("can"), object.id);
+    CHECK_EQ(std::string("base_link"), object.pose.header.frame_id);
+    CHECK_EQ(0.3, object.pose.pose.position.z);
+    CHECK_EQ(0.15, object.dimensions.z);
+  }
+  CHECK(!codec->decode_goal(goal_bytes.data(), goal_bytes.size() - 1).has_value());  // 잘린 goal 은 버린다
 }

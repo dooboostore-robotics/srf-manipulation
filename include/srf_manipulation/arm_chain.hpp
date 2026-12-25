@@ -78,6 +78,9 @@ struct Trajectory {
 struct PlanOptions {
   double max_joint_speed = 0.6;    // rad/s
   double max_joint_accel = 1.5;    // rad/s^2
+  double max_joint_jerk = 5.0;     // rad/s^3 — 재 본 값이 아니다 (TrajOptPlanner 만 쓴다)
+  std::string device = "auto";     // TrajOptPlanner 의 계산 장치: auto | cuda | gpu | mps | cpu
+  bool rrt_seed = true;            // TrajOptPlanner 가 RRTConnect 의 길도 씨로 쓰고, 다 막히면 그것을 낸다
   double sample_time = 0.05;       // s (20 Hz)
   bool cartesian = true;           // TCP 직선 보간, 실패하면 joint-space로 자동 전환
   double cartesian_speed = 0.08;   // m/s

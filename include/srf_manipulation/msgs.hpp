@@ -11,6 +11,13 @@
 // srf에서는 target_pose / joint_goal / planner_id / controller / plan_only만 쓴다.
 namespace srf_manipulation {
 
+// moveit_msgs/CollisionObject 의 축소판: 상자 하나
+struct CollisionObject {
+  std::string id;                        // 로그에만 쓴다
+  srf_engine::msgs::PoseStamped pose;    // 상자의 가운데. frame_id 가 비었으면 base_link
+  srf_engine::msgs::Vector3 dimensions;  // 상자의 온 길이 (m)
+};
+
 struct MoveGroupGoal {
   srf_engine::msgs::PoseStamped target_pose;
   std::vector<double> joint_goal;
@@ -24,6 +31,12 @@ struct MoveGroupGoal {
   double speed = 1.0;
   // 자세 이름 (moveit_planner 파라미터 pose_names · poses.<이름>) | 빈 문자열. preset이 있으면 target_pose/joint_goal보다 우선한다.
   std::string preset;
+  // target_pose 의 숙인 각 (pitch) 을 이만큼 (rad) 까지 달리해도 된다 (MoveIt 의 setGoalOrientationTolerance). 손끝 자리는 그대로다.
+  //   0 이면 말한 각 그대로만. 막혔을 때만 달리하고, 가장 조금 바꾼 것을 고른다. joint_goal · preset 에는 안 쓰인다
+  double goal_orientation_tolerance = 0.0;
+  // 이 목표에서만 손 (SRDF 의 end_effector) 이 닿아도 되는 물체 (moveit_msgs/action/Pickup 의 allowed_touch_objects). 지도에는 물체의 이름이 없어 상자로 말한다:
+  //   손은 상자 안의 칸에 닿아도 되고, 팔 · 카메라는 그대로 막힌다. 상자 밖은 (옆 물체의 여유까지) 손도 막힌다. 지도의 칸은 물건 겉에서 2 cm 까지 번지니 (시뮬에서 잰 것) 옆 · 위로 2 cm 씩 크게, 책상은 안 들게 준다
+  std::vector<CollisionObject> allowed_touch_objects;
 };
 
 struct MoveGroupFeedback {
