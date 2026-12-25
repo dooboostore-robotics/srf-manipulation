@@ -57,17 +57,17 @@ export function poseButtons(row, names, titles, run, before = null) {
   });
 }
 
-// 고르기 칸: '' = 로봇의 기본. 고른 것은 주소에 남고 (urlState), 이 로봇에 없는 이름이면 기본으로 보이되 주소는 그대로 둔다
+// 고르기 칸: '' = 로봇의 기본. 고른 것은 주소에 남고, 이 로봇에 없는 이름이면 기본으로 보이되 주소는 그대로 둔다
 export function keptSelect(host, key) {
   const select = document.createElement('select');
   select.className = 'value-button';
   const fill = (names, standard = '') => {
     const option = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
     select.replaceChildren(option('', standard ? tr('Default (%s)', standard) : tr('Default')), ...names.map((name) => option(name, name.replace(/^.*\//, ''))));
-    const kept = host.urlState.get(key) || '';
+    const kept = host.router.getSearchParams().get(key) || '';
     select.value = names.includes(kept) ? kept : '';
   };
   fill([]);
-  select.addEventListener('change', () => host.urlState.set(key, select.value || null));
+  select.addEventListener('change', () => host.router.replaceUpsertSearchParam({ [key]: select.value ? [select.value] : [] }));
   return { select, fill };
 }

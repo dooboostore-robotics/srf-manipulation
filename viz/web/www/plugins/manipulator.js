@@ -163,11 +163,11 @@ export function init(host, entry = {}) {
   servoBox.title = tr('Sends the joint sliders to arm_servo (off: teleop)');
   servoWrapper.append(servoLabel, servoBox);
   if (options.arm_servo) body.append(servoWrapper);
-  servo = servoBox.checked = Boolean(options.arm_servo) && host.urlState.flag('manipulator', 'servo', false);
+  servo = servoBox.checked = Boolean(options.arm_servo) && host.router.getSearchParams().getAll('manipulator').includes('servo');
   servoBox.addEventListener('change', () => {
     servo = servoBox.checked;
     servoUntil = 0;
-    host.urlState.setFlag('manipulator', 'servo', servo, false);
+    host.router.replaceUpsertSearchParam({ manipulator: servo ? ['servo'] : [] });
   });
 
   const JOINT_ROW = 'padding:6px 0;border-bottom:1px solid #2c3440';  // 관절 줄마다 간격 · 구분선 (헷갈린다)

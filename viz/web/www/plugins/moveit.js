@@ -671,7 +671,7 @@ export function init(host, entry = {}) {
   const yInput = numeric('Y', 0.0, 0.0001);
   const zInput = numeric('Z', 0.318, 0.0001);
   const pitchInput = numeric(tr('Pitch'), 0.0, 0.01);
-  const toleranceInput = numeric(tr('Pitch ±°'), Number(host.urlState.get('pitch_tolerance')) || 0, 1);  // goal_orientation_tolerance
+  const toleranceInput = numeric(tr('Pitch ±°'), Number(host.router.getSearchParams().get('pitch_tolerance')) || 0, 1);  // goal_orientation_tolerance
   toleranceInput.parentElement.title = tr('May tilt this much from the given pitch when it cannot get there (goal_orientation_tolerance). 0: only the given pitch');
   const gripInput = numeric(tr('Grip'), 0.0, 0.1);
   const speedInput = numeric(tr('Speed ×'), 1.0, 0.1);
@@ -695,19 +695,20 @@ export function init(host, entry = {}) {
   cartesianRow.className = 'moveit-check';
   const cartesian = document.createElement('input');
   cartesian.type = 'checkbox';
-  cartesian.checked = host.urlState.flag('moveit', 'cartesian', true);
+  cartesian.checked = !host.router.getSearchParams().getAll('moveit').includes('-cartesian');
   cartesianRow.append(cartesian, document.createTextNode(tr('Straight line (Cartesian)')));
   grid.append(cartesianRow);
   const workspaceRow = document.createElement('label');
   workspaceRow.className = 'moveit-check';
   const workspaceToggle = document.createElement('input');
   workspaceToggle.type = 'checkbox';
-  workspaceToggle.checked = host.urlState.flag('moveit', 'workspace', true);
+  workspaceToggle.checked = !host.router.getSearchParams().getAll('moveit').includes('-workspace');
   workspaceRow.append(workspaceToggle, document.createTextNode(tr('Reachable space')));
   grid.append(workspaceRow);
+  const keepOff = () => host.router.replaceUpsertSearchParam({ moveit: [...(cartesian.checked ? [] : ['-cartesian']), ...(workspaceToggle.checked ? [] : ['-workspace'])] });
   workspaceToggle.addEventListener('change', () => {
     workspaceKey = '';
-    host.urlState.setFlag('moveit', 'workspace', workspaceToggle.checked, true);
+    keepOff();
   });
   function updateWorkspace() {
     if (!workspaceToggle.checked) {
@@ -792,11 +793,11 @@ export function init(host, entry = {}) {
   }
   toleranceInput.addEventListener('input', () => {
     toleranceInput.value = String(Math.min(90, Math.max(0, Number(toleranceInput.value) || 0)));
-    host.urlState.set('pitch_tolerance', Number(toleranceInput.value) ? toleranceInput.value : null);
+    host.router.replaceUpsertSearchParam({ pitch_tolerance: Number(toleranceInput.value) ? [toleranceInput.value] : [] });
     schedulePreview();
   });
   cartesian.addEventListener('change', () => {
-    host.urlState.setFlag('moveit', 'cartesian', cartesian.checked, true);
+    keepOff();
     schedulePreview();
   });
   plannerSelect.addEventListener('change', schedulePreview);
