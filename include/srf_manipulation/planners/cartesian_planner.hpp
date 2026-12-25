@@ -9,7 +9,7 @@ class CartesianPlanner final : public MoveItPlannerPlugin {
  public:
   [[nodiscard]] PlanningResult plan(const PlanningRequest& request) override;
   [[nodiscard]] std::string type() const override { return "srf_moveit/CartesianPlanner"; }
-  [[nodiscard]] std::string description() const override { return "TCP 직선 궤적, 실패하면 관절 공간으로 대체"; }
+  [[nodiscard]] std::string description() const override { return srf_engine::i18n::tr_later("Straight line of the TCP, in joint space when that fails"); }
 };
 
 }  // namespace srf_manipulation

@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The text of the viewer plugins is English in the source and shown in the language of the viewer (Korean: `lang/ko.json`; see "Texts in other languages" of srf-engine).
 - The stop topic is MoveIt's `trajectory_execution_event` (`std_msgs/String`, `"stop"`): `move_group` cancels whatever is being planned or run, whoever sent the goal, and ends `look_around`. It replaces `arm_stop`, `arm_stop_topic` and `enable_arm_stop`, which nothing published and which only ended `look_around`. A stop that comes right after a goal was accepted is not lost.
 - **Wire format of the `move_action` goal**: `goal_orientation_tolerance` and `allowed_touch_objects` follow `speed`, and a goal without `speed` is no longer read. Rebuild every app that sends or receives it.
 - The tests need [srf-control](https://github.com/dooboostore-robotics/srf-control) (controller manager and controllers, moved out of srf-engine); the library itself does not.

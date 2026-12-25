@@ -1,3 +1,4 @@
+import { tr } from '../i18n.js';
 import { button, buttonRow, parseFields, row, setLevel } from './util.js';
 import { drawParts } from '../mesh3d.js';
 import { goalError, keptSelect, onMoveGroup, poseButtons } from './move_group.js';
@@ -247,7 +248,7 @@ export function init(host, entry = {}) {
       context.clearRect(0, 0, width, height);
       context.fillStyle = '#5f7188';
       context.font = '12px system-ui';
-      context.fillText('TCP 드래그 · Shift=Z · Ctrl+가로=Pitch(+아래) · Ctrl+세로=Grip · Alt=Grip · 빈 곳 orbit',
+      context.fillText(tr('Drag the TCP · Shift: Z · Ctrl + sideways: pitch (+ down) · Ctrl + up/down or Alt: grip · empty place: turn the view'),
                        12, height - 12);
 
       context.strokeStyle = '#141c27';
@@ -529,16 +530,16 @@ export function init(host, entry = {}) {
           context.font = '10px system-ui';
           context.lineWidth = 3;
           context.strokeStyle = 'rgba(0, 0, 0, 0.72)';
-          context.strokeText(`grip ${gripMm.toFixed(1)} mm`, labelX, point.y + 18);
+          context.strokeText(tr('grip %s mm', gripMm.toFixed(1)), labelX, point.y + 18);
           context.fillStyle = '#ffb36b';
-          context.fillText(`grip ${gripMm.toFixed(1)} mm`, labelX, point.y + 18);
+          context.fillText(tr('grip %s mm', gripMm.toFixed(1)), labelX, point.y + 18);
 
           context.font = '11px system-ui';
           context.lineWidth = 3;
           context.strokeStyle = 'rgba(0, 0, 0, 0.72)';
-          context.strokeText('TCP target', labelX, point.y - 10);
+          context.strokeText(tr('TCP target'), labelX, point.y - 10);
           context.fillStyle = '#ffe178';
-          context.fillText('TCP target', labelX, point.y - 10);
+          context.fillText(tr('TCP target'), labelX, point.y - 10);
         }
       }
 
@@ -558,8 +559,8 @@ export function init(host, entry = {}) {
   requestAnimationFrame(draw);
 
   const body = host.addPanel('MoveIt');
-  const status = row(body, 'status');
-  const state = row(body, 'state');
+  const status = row(body, tr('status'));
+  const state = row(body, tr('arm'));
 
   const grid = document.createElement('div');
   grid.className = 'moveit-grid';
@@ -574,7 +575,7 @@ export function init(host, entry = {}) {
   editCurrent.className = 'edit-current';
   const editLabel = document.createElement('label');
   const editCaption = document.createElement('span');
-  editCaption.textContent = '새 값';
+  editCaption.textContent = tr('new value');
   const editInput = document.createElement('input');
   editInput.type = 'number';
   editInput.step = 'any';
@@ -610,20 +611,20 @@ export function init(host, entry = {}) {
   editDialog.addEventListener('close', () => finishEdit(null));
   const cancelEdit = document.createElement('button');
   cancelEdit.type = 'button';
-  cancelEdit.textContent = '취소';
+  cancelEdit.textContent = tr('Cancel');
   cancelEdit.addEventListener('click', () => finishEdit(null));
   const applyEdit = document.createElement('button');
   applyEdit.type = 'button';
   applyEdit.className = 'primary';
-  applyEdit.textContent = '확인';
+  applyEdit.textContent = tr('OK');
   applyEdit.addEventListener('click', () => editForm.requestSubmit());
   editButtons.append(cancelEdit, applyEdit);
 
   const openNumberDialog = (caption, value, step) => new Promise((resolve) => {
     editResolve = resolve;
     editTitle.textContent = caption;
-    editCurrent.textContent = `현재값: ${value}`;
-    editCaption.textContent = '새 값';
+    editCurrent.textContent = tr('now: %s', value);
+    editCaption.textContent = tr('new value');
     editInput.step = step > 0 ? String(step) : 'any';
     editInput.value = String(value);
     editDialog.showModal();
@@ -639,7 +640,7 @@ export function init(host, entry = {}) {
     const field = document.createElement('button');
     field.type = 'button';
     field.className = 'value-button';
-    field.title = '클릭해서 수정';
+    field.title = tr('Click to change it');
     const input = document.createElement('input');
     input.type = 'number';
     input.step = String(step);
@@ -669,15 +670,15 @@ export function init(host, entry = {}) {
   const xInput = numeric('X', 0.334, 0.0001);
   const yInput = numeric('Y', 0.0, 0.0001);
   const zInput = numeric('Z', 0.318, 0.0001);
-  const pitchInput = numeric('Pitch', 0.0, 0.01);
-  const toleranceInput = numeric('Pitch ±°', Number(host.urlState.get('pitch_tolerance')) || 0, 1);  // goal_orientation_tolerance
-  toleranceInput.parentElement.title = '막히면 숙인 각을 이만큼까지 달리해도 된다 (goal_orientation_tolerance). 0 = 말한 각 그대로만';
-  const gripInput = numeric('Grip', 0.0, 0.1);
-  const speedInput = numeric('Speed ×', 1.0, 0.1);
+  const pitchInput = numeric(tr('Pitch'), 0.0, 0.01);
+  const toleranceInput = numeric(tr('Pitch ±°'), Number(host.urlState.get('pitch_tolerance')) || 0, 1);  // goal_orientation_tolerance
+  toleranceInput.parentElement.title = tr('May tilt this much from the given pitch when it cannot get there (goal_orientation_tolerance). 0: only the given pitch');
+  const gripInput = numeric(tr('Grip'), 0.0, 0.1);
+  const speedInput = numeric(tr('Speed ×'), 1.0, 0.1);
   const plannerWrap = document.createElement('div');
   plannerWrap.className = 'moveit-field';
   const plannerLabel = document.createElement('label');
-  plannerLabel.textContent = 'Planner';
+  plannerLabel.textContent = tr('Planner');
   const planner = keptSelect(host, 'planner');
   const plannerSelect = planner.select;
   plannerWrap.append(plannerLabel, plannerSelect);
@@ -685,7 +686,7 @@ export function init(host, entry = {}) {
   const controllerWrap = document.createElement('div');
   controllerWrap.className = 'moveit-field';
   const controllerLabel = document.createElement('label');
-  controllerLabel.textContent = 'Controller';
+  controllerLabel.textContent = tr('Controller');
   const controller = keptSelect(host, 'controller');
   const controllerSelect = controller.select;
   controllerWrap.append(controllerLabel, controllerSelect);
@@ -695,14 +696,14 @@ export function init(host, entry = {}) {
   const cartesian = document.createElement('input');
   cartesian.type = 'checkbox';
   cartesian.checked = host.urlState.flag('moveit', 'cartesian', true);
-  cartesianRow.append(cartesian, document.createTextNode('Cartesian'));
+  cartesianRow.append(cartesian, document.createTextNode(tr('Straight line (Cartesian)')));
   grid.append(cartesianRow);
   const workspaceRow = document.createElement('label');
   workspaceRow.className = 'moveit-check';
   const workspaceToggle = document.createElement('input');
   workspaceToggle.type = 'checkbox';
   workspaceToggle.checked = host.urlState.flag('moveit', 'workspace', true);
-  workspaceRow.append(workspaceToggle, document.createTextNode('접근 가능 공간'));
+  workspaceRow.append(workspaceToggle, document.createTextNode(tr('Reachable space')));
   grid.append(workspaceRow);
   workspaceToggle.addEventListener('change', () => {
     workspaceKey = '';
@@ -763,18 +764,18 @@ export function init(host, entry = {}) {
       plan_only: planOnly,
     };
     if (preset) params.preset = preset;
-    setLevel(status, planOnly ? 'Plan 요청...' : 'Execute 요청...', 'warn');  // 답이 늦어도 (최대 10 초) 눌린 것은 보인다
+    setLevel(status, planOnly ? tr('Planning…') : tr('Executing…'), 'warn');  // 답이 늦어도 (최대 10 초) 눌린 것은 보인다
     try {
       const response = await host.rpc('moveit/send_goal', params);
       if (!response.accepted) {
-        setLevel(status, `MoveIt: ${response.error || 'goal 거부'}`, 'warn');
+        setLevel(status, `MoveIt: ${response.error || tr('goal rejected')}`, 'warn');
         return;
       }
       currentGoal = response.goal_id;
       const error = await goalError(host, response.goal_id);
-      if (error && !status.textContent.includes(error.replace(/ \(error_code \d+\)$/, ''))) setLevel(status, `MoveIt 실패: ${error}`, 'bad');  // 같은 까닭이 moveit_status 로 벌써 왔으면 그대로 둔다
+      if (error && !status.textContent.includes(error.replace(/ \(error_code \d+\)$/, ''))) setLevel(status, tr('MoveIt failed: %s', error), 'bad');  // 같은 까닭이 moveit_status 로 벌써 왔으면 그대로 둔다
     } catch (error) {
-      setLevel(status, `MoveIt 실패: ${error.message}`, 'bad');
+      setLevel(status, tr('MoveIt failed: %s', error.message), 'bad');
     }
   };
   const schedulePreview = () => {
@@ -803,7 +804,7 @@ export function init(host, entry = {}) {
   const gripRow = document.createElement('div');
   gripRow.className = 'field';
   const gripLabel = document.createElement('label');
-  gripLabel.textContent = 'grip';
+  gripLabel.textContent = tr('Grip');
   const gripSlider = document.createElement('input');
   gripSlider.type = 'range';
   gripSlider.min = '0';
@@ -841,10 +842,10 @@ export function init(host, entry = {}) {
   const modeRow = buttonRow(body);
   const modeHint = document.createElement('div');
   modeHint.className = 'muted';
-  modeHint.textContent = '드래그 모드: 원하는 항목을 고른 뒤 TCP 마커를 드래그 (Pitch + = 아래)';
+  modeHint.textContent = tr('Choose what a drag of the TCP marker changes (pitch +: down)');
   body.append(modeHint);
   const modeButtons = new Map();
-  for (const [label, mode] of [['XY', 'xy'], ['Z', 'z'], ['Pitch', 'pitch'], ['Grip', 'grip']]) {
+  for (const [label, mode] of [['XY', 'xy'], ['Z', 'z'], [tr('Pitch'), 'pitch'], [tr('Grip'), 'grip']]) {
     const modeButton = button(modeRow, label, () => {
       dragOverride = mode;
       for (const [key, item] of modeButtons) item.className = key === mode ? 'primary' : '';
@@ -963,29 +964,29 @@ export function init(host, entry = {}) {
   const lookRow = buttonRow(body);
   lookRow.style.display = 'none';  // .btn-row 의 display 가 hidden 을 이긴다
   const look = async (on) => {
-    if (on && !window.confirm('팔이 움직입니다. 둘레를 비웠습니까?')) return;
+    if (on && !window.confirm(tr('The arm will move. Is the space around it clear?'))) return;
     try {
       const response = await host.rpc('moveit/look_around', { on });
-      setLevel(status, `look_around: ${response.message || (on ? '시작' : '멈춤')}`, response.success ? 'warn' : 'bad');
+      setLevel(status, `${tr('Look around the arm')}: ${response.message || (on ? tr('started') : tr('stopped'))}`, response.success ? 'warn' : 'bad');
     } catch (error) {
-      setLevel(status, `look_around 실패: ${error.message}`, 'bad');
+      setLevel(status, `${tr('Look around the arm')}: ${error.message}`, 'bad');
     }
   };
-  button(lookRow, '팔 둘레 보기', () => look(true)).title = '손목 카메라로 둘레를 훑어 3D 지도를 채운다 (move_group/look_around)';
-  button(lookRow, '멈춤', () => look(false), 'danger');
+  button(lookRow, tr('Look around the arm'), () => look(true)).title = tr('Looks around with the wrist camera and fills the 3D map (move_group/look_around)');
+  button(lookRow, tr('Stop'), () => look(false), 'danger');
   const lookNote = document.createElement('span');
   lookNote.className = 'muted';
-  lookNote.textContent = '팔이 못 본 곳을 지난다: 둘레를 비우고, 보면서 누른다';
+  lookNote.textContent = tr('The arm passes places it has not seen. Clear the space around it and watch while it moves');
   lookRow.append(lookNote);
 
   onMoveGroup(host, (robot) => {
     poseButtons(presetRow, robot.poses, entry.options || {}, preset);
-    planner.fill(robot.planners.flatMap((item) => item.planner_ids), robot.planners[0].name);
+    planner.fill(robot.planners.flatMap((item) => item.planner_ids), tr(robot.planners[0].name));
     lookRow.style.display = robot.readsWorld ? '' : 'none';
   });
 
   const actionRow = buttonRow(body);
-  button(actionRow, 'Current', () => {
+  button(actionRow, tr('Current pose'), () => {
     targetHold = false;
     lastLocalEdit = 0;
     followCurrent = true;
@@ -1000,20 +1001,20 @@ export function init(host, entry = {}) {
     updating = false;
     schedulePreview();
   });
-  const goalButtons = [button(actionRow, 'Plan', () => sendGoal(true)), button(actionRow, 'Execute', () => sendGoal(false), 'primary')];
-  button(actionRow, 'Cancel', async () => {
+  const goalButtons = [button(actionRow, tr('Plan motion'), () => sendGoal(true)), button(actionRow, tr('Execute'), () => sendGoal(false), 'primary')];
+  button(actionRow, tr('Cancel'), async () => {
     try {
       const response = await host.rpc('moveit/cancel', { goal_id: currentGoal || '' });
-      setLevel(status, response.ok ? 'Cancel 요청...' : 'Cancel할 goal이 없다', response.ok ? 'warn' : 'bad');
+      setLevel(status, response.ok ? tr('Cancelling…') : tr('There is no goal to cancel'), response.ok ? 'warn' : 'bad');
     } catch (error) {
-      setLevel(status, `Cancel 실패: ${error.message}`, 'bad');
+      setLevel(status, tr('not cancelled: %s', error.message), 'bad');
     }
   }, 'danger');
 
   const scrubRow = document.createElement('div');
   scrubRow.className = 'field';
   const scrubLabel = document.createElement('label');
-  scrubLabel.textContent = 'trajectory';
+  scrubLabel.textContent = tr('trajectory');
   const scrub = document.createElement('input');
   scrub.type = 'range';
   scrub.min = '0';
@@ -1027,7 +1028,7 @@ export function init(host, entry = {}) {
     if (scrubTimer) clearTimeout(scrubTimer);
     scrubTimer = setTimeout(() => {
       host.rpc('moveit/scrub', { index: Number(scrub.value) }).catch((error) => {
-        setLevel(status, `Preview 실패: ${error.message}`, 'bad');
+        setLevel(status, tr('The preview did not move: %s', error.message), 'bad');
       });
     }, 60);
   });
@@ -1042,7 +1043,7 @@ export function init(host, entry = {}) {
     // 위치는 가까운데 pitch만 안 맞는 경우가 많다 — 4DOF wrist 한계.
     const ik = /IK 도달 불가 \(pos err ([\d.]+) m, pitch err ([\d.]+)°\)/.exec(text);
     const hint = ik && Number(ik[1]) < 0.06 && Number(ik[2]) > 1
-      ? ' — 위치는 닿음, 자세(pitch) 한계: pitch를 낮추거나 목표를 더 가깝게'
+      ? ` · ${tr('The place is in reach but the pitch is not: lower the pitch or bring the target closer')}`
       : '';
     setLevel(status, text + hint, level);
   });
@@ -1059,8 +1060,8 @@ export function init(host, entry = {}) {
     for (const one of [...goalButtons, ...presetRow.querySelectorAll('[data-pose]')]) one.disabled = executing;  // 실행 중에는 거부된다 (Qt 와 같다)
     touchBoxes = (values.get('touch') || '').split('|').map((box) => box.split(',').map(Number)).filter((box) => box.length === 10 && box.every(Number.isFinite));
     if (Number.isFinite(Number(pitch))) currentPitch = Number(pitch);
-    setLevel(state, `tcp ${tcp} · pitch ${pitch}° · grip ${grip} mm · points ${points}` +
-                    `${executing ? ' · executing' : hasPlan ? ' · plan ready' : ''}`,
+    setLevel(state, tr('tcp %s · pitch %s° · grip %s mm · points %s', tcp, pitch, grip, points) +
+                    `${executing ? ` · ${tr('executing')}` : hasPlan ? ` · ${tr('plan ready')}` : ''}`,
              executing ? 'warn' : hasPlan ? 'ok' : '');
     scrub.max = String(Math.max(0, points - 1));
     scrub.value = String(Math.min(index, Number(scrub.max)));

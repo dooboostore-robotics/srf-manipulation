@@ -29,6 +29,7 @@
 #include "srf_manipulation/move_failure.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/qos.hpp"
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/qt/scene_view.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 
@@ -151,7 +152,7 @@ void MoveItPlugin::build_dock() {
   layout->setContentsMargins(8, 8, 8, 8);
   layout->setSpacing(6);
 
-  auto* title = new QLabel("TCP target (base_link)", panel);
+  auto* title = new QLabel(QObject::tr("TCP target (base_link)"), panel);
   title->setObjectName("Section");
   layout->addWidget(title);
 
@@ -170,7 +171,7 @@ void MoveItPlugin::build_dock() {
   z_ = make_spin(-0.2, 1.0, 0.005, 3, " m");
   pitch_ = make_spin(-90.0, 90.0, 1.0, 1, QString::fromUtf8("°"));
   pitch_tolerance_ = make_spin(0.0, 90.0, 1.0, 1, QString::fromUtf8("°"));
-  pitch_tolerance_->setToolTip(QString::fromUtf8("막히면 숙인 각을 이만큼까지 달리해도 된다 (goal_orientation_tolerance). 0 = 말한 각 그대로만"));
+  pitch_tolerance_->setToolTip(QObject::tr("May tilt this much from the given pitch when it cannot get there (goal_orientation_tolerance). 0: only the given pitch"));
   gripper_ = make_spin(0.0, 27.0, 0.5, 1, " mm");
   auto* grid = new QGridLayout();
   grid->addWidget(new QLabel("X", panel), 0, 0);
@@ -179,31 +180,31 @@ void MoveItPlugin::build_dock() {
   grid->addWidget(y_, 0, 3);
   grid->addWidget(new QLabel("Z", panel), 1, 0);
   grid->addWidget(z_, 1, 1);
-  grid->addWidget(new QLabel("Pitch", panel), 1, 2);
+  grid->addWidget(new QLabel(QObject::tr("Pitch"), panel), 1, 2);
   grid->addWidget(pitch_, 1, 3);
-  grid->addWidget(new QLabel("Grip", panel), 2, 0);
+  grid->addWidget(new QLabel(QObject::tr("Grip"), panel), 2, 0);
   grid->addWidget(gripper_, 2, 1);
-  cartesian_ = new QCheckBox("Cartesian", panel);
+  cartesian_ = new QCheckBox(QObject::tr("Straight line (Cartesian)"), panel);
   cartesian_->setChecked(true);
   grid->addWidget(cartesian_, 2, 2, 1, 2);
   planner_ = new QComboBox(panel);
   planner_->setObjectName("moveitPlanner");
-  planner_->addItem(QString::fromUtf8("기본"), "");  // 나머지는 로봇이 말한 목록 (load_planners)
-  grid->addWidget(new QLabel("Planner", panel), 3, 0);
+  planner_->addItem(QObject::tr("Default"), "");  // 나머지는 로봇이 말한 목록 (load_planners)
+  grid->addWidget(new QLabel(QObject::tr("Planner"), panel), 3, 0);
   grid->addWidget(planner_, 3, 1, 1, 3);
-  grid->addWidget(new QLabel(QString::fromUtf8("Pitch ±"), panel), 4, 0);
+  grid->addWidget(new QLabel(QObject::tr("Pitch ±"), panel), 4, 0);
   grid->addWidget(pitch_tolerance_, 4, 1);
   layout->addLayout(grid);
-  auto* hint = new QLabel("MoveIt 탭: 드래그 X/Y · Shift+드래그 Z · Ctrl+드래그 Pitch", panel);
+  auto* hint = new QLabel(QObject::tr("MoveIt tab: drag X/Y · Shift+drag Z · Ctrl+drag pitch"), panel);
   hint->setWordWrap(true);
   hint->setStyleSheet("color:#7f899b;");
   layout->addWidget(hint);
 
   auto* buttons = new QHBoxLayout();
-  current_button_ = new QPushButton("Current", panel);
-  plan_button_ = new QPushButton("Plan", panel);
-  execute_button_ = new QPushButton("Execute", panel);
-  cancel_button_ = new QPushButton("Cancel", panel);
+  current_button_ = new QPushButton(QObject::tr("Current pose"), panel);
+  plan_button_ = new QPushButton(QObject::tr("Plan motion"), panel);
+  execute_button_ = new QPushButton(QObject::tr("Execute"), panel);
+  cancel_button_ = new QPushButton(QObject::tr("Cancel"), panel);
   for (auto* button : {current_button_, plan_button_, execute_button_,
                        cancel_button_}) {
     buttons->addWidget(button);
@@ -215,25 +216,25 @@ void MoveItPlugin::build_dock() {
   look_ = new QWidget(panel);
   auto* look_row = new QHBoxLayout(look_);
   look_row->setContentsMargins(0, 0, 0, 0);
-  auto* look_start = new QPushButton(QString::fromUtf8("팔 둘레 보기"), look_);
-  look_start->setToolTip(QString::fromUtf8("팔이 못 본 곳을 지난다: 둘레를 비우고, 보면서 누른다 (move_group/look_around)"));
-  auto* look_stop = new QPushButton(QString::fromUtf8("멈춤"), look_);
+  auto* look_start = new QPushButton(QObject::tr("Look around the arm"), look_);
+  look_start->setToolTip(QObject::tr("The arm passes places it has not seen. Clear the space around it and watch while it moves") + " (move_group/look_around)");
+  auto* look_stop = new QPushButton(QObject::tr("Stop"), look_);
   look_row->addWidget(look_start);
   look_row->addWidget(look_stop);
   look_->setVisible(false);
   layout->addWidget(look_);
   QObject::connect(look_start, &QPushButton::clicked, dock_, [this] {
-    if (QMessageBox::question(dock_, "look_around", QString::fromUtf8("팔이 움직입니다. 둘레를 비웠습니까?")) == QMessageBox::Yes) look_around(true);
+    if (QMessageBox::question(dock_, QObject::tr("Look around the arm"), QObject::tr("The arm will move. Is the space around it clear?")) == QMessageBox::Yes) look_around(true);
   });
   QObject::connect(look_stop, &QPushButton::clicked, dock_, [this] { look_around(false); });
 
-  layout->addWidget(new QLabel("trajectory", panel));
+  layout->addWidget(new QLabel(QObject::tr("trajectory"), panel));
   scrub_ = new QSlider(Qt::Horizontal, panel);
   scrub_->setRange(0, 0);
   layout->addWidget(scrub_);
-  current_label_ = new QLabel("now: waiting for joint_states", panel);
+  current_label_ = new QLabel(QObject::tr("now: waiting for joint_states"), panel);
   current_label_->setWordWrap(true);
-  status_label_ = new QLabel("MoveIt: waiting for robot_description", panel);
+  status_label_ = new QLabel(QObject::tr("MoveIt: waiting for robot_description"), panel);
   status_label_->setWordWrap(true);
   status_label_->setMinimumHeight(44);
   layout->addWidget(current_label_);
@@ -294,7 +295,7 @@ void MoveItPlugin::send_goal(bool plan_only, const std::string& preset) {
   }
   if (handle_ && handle_->status() == srf_engine::GoalStatus::Accepted) {
     if (status_label_ != nullptr) {
-      status_label_->setText("MoveIt: 이전 goal이 아직 실행 중이다");
+      status_label_->setText(QObject::tr("MoveIt: the last goal is still running"));
     }
     return;
   }
@@ -322,12 +323,12 @@ void MoveItPlugin::send_goal(bool plan_only, const std::string& preset) {
       }
     });
   } catch (const std::exception& error) {  // move_group 이 없다 · 답이 없다
-    move_error_ = QString("MoveIt 실패: %1").arg(error.what());
+    move_error_ = QObject::tr("MoveIt failed: %1").arg(QString::fromStdString(srf_engine::i18n::local_message(error)));
     if (status_label_ != nullptr) status_label_->setText(move_error_);
     return;
   }
   if (status_label_ != nullptr) {
-    status_label_->setText(plan_only ? "Plan 요청..." : "Execute 요청...");
+    status_label_->setText(plan_only ? QObject::tr("Planning…") : QObject::tr("Executing…"));
   }
 }
 
@@ -339,11 +340,11 @@ void MoveItPlugin::send_scrub(int index) {
     const auto response = host_->model().node().call_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(
         "move_group/scrub", srf_engine::msgs::String{std::to_string(index)});
     if (!response.data && status_label_ != nullptr) {
-      status_label_->setText("Preview scrub 실패");
+      status_label_->setText(QObject::tr("The preview did not move"));
     }
   } catch (const std::exception& error) {
     if (status_label_ != nullptr) {
-      status_label_->setText(QString("Preview scrub 실패: %1").arg(error.what()));
+      status_label_->setText(QObject::tr("The preview did not move: %1").arg(QString::fromStdString(srf_engine::i18n::local_message(error))));
     }
   }
 }
@@ -361,7 +362,7 @@ void MoveItPlugin::load_planners() {
     if (response.planner_interfaces.empty()) return;
     const QString kept = planner_->currentData().toString();
     planner_->clear();
-    planner_->addItem(QString::fromUtf8("기본 (%1)").arg(QString::fromStdString(response.planner_interfaces.front().name)), "");
+    planner_->addItem(QObject::tr("Default (%1)").arg(QObject::tr(response.planner_interfaces.front().name.c_str())), "");
     for (const auto& item : response.planner_interfaces) {
       for (const auto& id : item.planner_ids) {
         const QString text = QString::fromStdString(id);
@@ -383,9 +384,9 @@ void MoveItPlugin::look_around(bool on) {
   try {
     const auto response = host_->model().node().call_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>(
         "move_group/look_around", srf_engine::msgs::SetBoolRequest{on});
-    status_label_->setText("look_around: " + QString::fromStdString(response.message));
+    status_label_->setText(QObject::tr("Look around the arm") + ": " + QString::fromStdString(response.message));
   } catch (const std::exception& error) {
-    status_label_->setText(QString("look_around: %1").arg(error.what()));
+    status_label_->setText(QObject::tr("Look around the arm") + ": " + QString::fromStdString(srf_engine::i18n::local_message(error)));
   }
 }
 
@@ -450,7 +451,7 @@ void MoveItPlugin::set_target_from_current() {
   const auto state = host_->model().moveit_state();
   if (!state) {
     if (status_label_ != nullptr) {
-      status_label_->setText("moveit_state 대기 중 (노드 연결 확인)");
+      status_label_->setText(QObject::tr("Waiting for moveit_state. Is the node connected?"));
     }
     return;
   }
@@ -525,7 +526,7 @@ void MoveItPlugin::stop() {
     (void)handle_->cancel();
   }
   if (status_label_ != nullptr) {
-    status_label_->setText("Cancel 요청...");
+    status_label_->setText(QObject::tr("Cancelling…"));
   }
 }
 
@@ -575,14 +576,14 @@ void MoveItPlugin::refresh() {
   }
   if (handle_ && handle_->status() != srf_engine::GoalStatus::Accepted) {
     if (const std::string why = move_failure(handle_->result(0.0)); !why.empty()) {
-      move_error_ = "MoveIt 실패: " + QString::fromStdString(why);
+      move_error_ = QObject::tr("MoveIt failed: %1").arg(QString::fromStdString(why));
       if (status_label_ != nullptr) status_label_->setText(move_error_);
     }
     handle_.reset();
   }
   const auto state_message = host_->model().moveit_state();
   if (!state_message) {
-    current_label_->setText("now: move_group 노드 대기 중");
+    current_label_->setText(QObject::tr("now: waiting for the move_group node"));
     return;
   }
   load_planners();
@@ -605,7 +606,7 @@ void MoveItPlugin::refresh() {
   }
   if (have_tcp && parse_field_double(fields, "pitch", pitch)) {
     (void)parse_field_double(fields, "grip", grip);
-    current_label_->setText(QString("now TCP  x %1  y %2  z %3  pitch %4°  grip %5 mm")
+    current_label_->setText(QObject::tr("now TCP  x %1  y %2  z %3  pitch %4°  grip %5 mm")
                                        .arg(x, 0, 'f', 3)
                                        .arg(y, 0, 'f', 3)
                                        .arg(z, 0, 'f', 3)
@@ -625,7 +626,7 @@ void MoveItPlugin::refresh() {
       publish_target(true);
     }
   } else {
-    current_label_->setText("now: move_group TCP 계산 대기");
+    current_label_->setText(QObject::tr("now: waiting for the TCP of move_group"));
   }
 
   int points = 0;

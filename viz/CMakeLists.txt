@@ -19,3 +19,5 @@ if(TARGET srf_viz::web AND TARGET srf_manipulation::srf_manipulation AND NOT TAR
   target_compile_definitions(srf_manipulation_viz_web PRIVATE SRF_MANIPULATION_VIZ_WEB_WWW="${CMAKE_CURRENT_SOURCE_DIR}/web/www")
   target_compile_options(srf_manipulation_viz_web PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+srf_engine_translations(srf_manipulation_viz_core srf_manipulation_viz_qt srf_manipulation_viz_web)  # ../lang/ko.json

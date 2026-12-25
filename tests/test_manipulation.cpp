@@ -803,7 +803,7 @@ SRF_TEST(arm_servo_parameters_live_and_read_only) {
   CHECK(set_remote(io, "arm_servo", "upper_limits", doubles_value({0.5, 1.5, 1.5, 2.0})).successful);
   const auto rejected = set_remote(io, "arm_servo", "target_topic", string_value("other"));
   CHECK(!rejected.successful);
-  CHECK(rejected.reason.find("읽기 전용") != std::string::npos);
+  CHECK(rejected.reason.find("read-only") != std::string::npos);
 
   std::vector<srf_engine::msgs::JointState> out;
   auto sub = io.subscribe<srf_engine::msgs::JointState>("arm_joint_command_servo", [&](const srf_engine::msgs::JointState& m) { out.push_back(m); });
@@ -886,7 +886,7 @@ SRF_TEST(moveit_query_planner_interface) {
   CHECK_EQ(1u, response.planner_interfaces.size());
   if (response.planner_interfaces.size() != 1) return;
   const auto& item = response.planner_interfaces[0];
-  CHECK_EQ(std::string("TCP 직선 궤적, 실패하면 관절 공간으로 대체"), item.name);
+  CHECK_EQ(std::string("Straight line of the TCP, in joint space when that fails"), item.name);
   CHECK_EQ(std::string("moveit_planner"), item.pipeline_id);
   CHECK(item.planner_ids == (std::vector<std::string>{"srf_moveit/CartesianPlanner", "srf_moveit/JointSpacePlanner", "srf_moveit/RRTConnectPlanner", "srf_moveit/TrajOptPlanner", "test/FakePlanner"}));
 }
