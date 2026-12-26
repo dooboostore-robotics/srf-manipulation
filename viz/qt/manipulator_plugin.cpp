@@ -27,6 +27,7 @@
 #include "srf_viz/core/i18n.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 #include "srf_viz/qt/viz_window.hpp"
+#include "srf_viz/qt/translator.hpp"
 
 namespace srf_manipulation::viz {
 
@@ -57,7 +58,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   layout->setSpacing(5);
 
   buttons_ = new QHBoxLayout();  // 자세 단추는 로봇이 말한 목록대로 E-STOP 앞에 들어간다 (load_poses)
-  torque_ = new QPushButton(QObject::tr("srf-manipulation.manipulator.torque_on"), panel);
+  torque_ = srf_viz::qt::say(new QPushButton(panel), "srf-manipulation.manipulator.torque_on");
   auto* estop = new QPushButton("E-STOP", panel);
   for (auto* button : {torque_, estop}) {
     buttons_->addWidget(button);
@@ -65,18 +66,18 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   layout->addLayout(buttons_);
 
   auto* reset_row = new QHBoxLayout();
-  auto* reset_name = new QLabel(QObject::tr("srf-manipulation.manipulator.reset"), panel);
+  auto* reset_name = srf_viz::qt::say(new QLabel(panel), "srf-manipulation.manipulator.reset");
   reset_name->setMinimumWidth(46);
   reset_target_ = new QComboBox(panel);
   reset_target_->addItems({"all", "joint1", "joint2", "joint3", "joint4", "gripper"});
-  reset_button_ = new QPushButton(QObject::tr("srf-manipulation.manipulator.reset_ar"), panel);
+  reset_button_ = srf_viz::qt::say(new QPushButton(panel), "srf-manipulation.manipulator.reset_ar");
   reset_row->addWidget(reset_name);
   reset_row->addWidget(reset_target_, 1);
   reset_row->addWidget(reset_button_);
   layout->addLayout(reset_row);
 
   const auto set_torque_button = [this] {
-    torque_->setText(torque_on_ ? QObject::tr("srf-manipulation.manipulator.torque_on") : QObject::tr("srf-manipulation.manipulator.torque_off"));
+    srf_viz::qt::say(torque_, torque_on_ ? srf_viz::i18n::tr_later("srf-manipulation.manipulator.torque_on") : srf_viz::i18n::tr_later("srf-manipulation.manipulator.torque_off"));
     torque_->setStyleSheet(torque_on_ ? "background:#1f6b43;" : "background:#7a2a2a;");
   };
   const auto apply_torque = [this, set_torque_button](bool on) {
@@ -130,7 +131,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
     });
   }
   auto* gripper_row = new QHBoxLayout();
-  auto* gripper_name = new QLabel(QObject::tr("srf-manipulation.manipulator.gripper"), panel);
+  auto* gripper_name = srf_viz::qt::say(new QLabel(panel), "srf-manipulation.manipulator.gripper");
   gripper_name->setMinimumWidth(46);
   gripper_ = new QSlider(Qt::Horizontal, panel);
   gripper_->setRange(0, 27);
@@ -157,7 +158,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   });
 
   auto* speed_row = new QHBoxLayout();
-  auto* speed_name = new QLabel(QObject::tr("srf-manipulation.manipulator.speed"), panel);
+  auto* speed_name = srf_viz::qt::say(new QLabel(panel), "srf-manipulation.manipulator.speed");
   speed_name->setMinimumWidth(46);
   speed_ = new QSlider(Qt::Horizontal, panel);
   speed_->setRange(10, 80);
@@ -174,7 +175,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
     speed_label_->setText(QString("%1 rad/s").arg(speed_value_, 0, 'f', 2));
   });
 
-  status_ = new QLabel(QObject::tr("srf-manipulation.manipulator.arm_waiting_for_joint_states"), panel);
+  status_ = srf_viz::qt::say(new QLabel(panel), "srf-manipulation.manipulator.arm_waiting_for_joint_states");
   // 상태 줄이 길어져도 줄바꿈으로 높이가 변해 아래 컨트롤이 밀리지 않게 한 줄 고정.
   status_->setWordWrap(false);
   status_->setFixedHeight(20);
@@ -482,7 +483,7 @@ void ManipulatorPlugin::reset_arm() {
       } catch (const std::exception&) {
       }
       if (torque_ != nullptr) {
-        torque_->setText(QObject::tr("srf-manipulation.manipulator.torque_on"));
+        srf_viz::qt::say(torque_, "srf-manipulation.manipulator.torque_on");
         torque_->setStyleSheet("background:#1f6b43;");
       }
     }

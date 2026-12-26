@@ -32,6 +32,7 @@
 #include "srf_viz/core/i18n.hpp"
 #include "srf_viz/qt/scene_view.hpp"
 #include "srf_viz/qt/viz_model.hpp"
+#include "srf_viz/qt/translator.hpp"
 
 namespace srf_manipulation::viz {
 
@@ -152,7 +153,7 @@ void MoveItPlugin::build_dock() {
   layout->setContentsMargins(8, 8, 8, 8);
   layout->setSpacing(6);
 
-  auto* title = new QLabel(QObject::tr("srf-manipulation.moveit.tcp_target_base_link"), panel);
+  auto* title = srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.tcp_target_base_link");
   title->setObjectName("Section");
   layout->addWidget(title);
 
@@ -171,7 +172,7 @@ void MoveItPlugin::build_dock() {
   z_ = make_spin(-0.2, 1.0, 0.005, 3, " m");
   pitch_ = make_spin(-90.0, 90.0, 1.0, 1, QString::fromUtf8("°"));
   pitch_tolerance_ = make_spin(0.0, 90.0, 1.0, 1, QString::fromUtf8("°"));
-  pitch_tolerance_->setToolTip(QObject::tr("srf-manipulation.moveit.may_tilt_this_much_from"));
+  srf_viz::qt::say(pitch_tolerance_, "srf-manipulation.moveit.may_tilt_this_much_from", "toolTip");
   gripper_ = make_spin(0.0, 27.0, 0.5, 1, " mm");
   auto* grid = new QGridLayout();
   grid->addWidget(new QLabel("X", panel), 0, 0);
@@ -180,31 +181,35 @@ void MoveItPlugin::build_dock() {
   grid->addWidget(y_, 0, 3);
   grid->addWidget(new QLabel("Z", panel), 1, 0);
   grid->addWidget(z_, 1, 1);
-  grid->addWidget(new QLabel(QObject::tr("srf-manipulation.moveit.pitch"), panel), 1, 2);
+  grid->addWidget(srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.pitch"), 1, 2);
   grid->addWidget(pitch_, 1, 3);
-  grid->addWidget(new QLabel(QObject::tr("srf-manipulation.moveit.grip"), panel), 2, 0);
+  grid->addWidget(srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.grip"), 2, 0);
   grid->addWidget(gripper_, 2, 1);
-  cartesian_ = new QCheckBox(QObject::tr("srf-manipulation.moveit.straight_line_cartesian"), panel);
+  cartesian_ = srf_viz::qt::say(new QCheckBox(panel), "srf-manipulation.moveit.straight_line_cartesian");
   cartesian_->setChecked(true);
   grid->addWidget(cartesian_, 2, 2, 1, 2);
   planner_ = new QComboBox(panel);
   planner_->setObjectName("moveitPlanner");
-  planner_->addItem(QObject::tr("srf-manipulation.common.default"), "");  // 나머지는 로봇이 말한 목록 (load_planners)
-  grid->addWidget(new QLabel(QObject::tr("srf-manipulation.moveit.planner"), panel), 3, 0);
+  planner_->addItem(QString(), "");
+  srf_viz::qt::on_language(planner_, [this] {
+    planner_->setItemText(0, QObject::tr("srf-manipulation.common.default"));
+    planners_loaded_ = false, planners_retry_ = 0.0;  // 기본의 이름이 든 글은 목록과 함께 다시
+  });  // 나머지는 로봇이 말한 목록 (load_planners)
+  grid->addWidget(srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.planner"), 3, 0);
   grid->addWidget(planner_, 3, 1, 1, 3);
-  grid->addWidget(new QLabel(QObject::tr("srf-manipulation.moveit.pitch_2"), panel), 4, 0);
+  grid->addWidget(srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.pitch_2"), 4, 0);
   grid->addWidget(pitch_tolerance_, 4, 1);
   layout->addLayout(grid);
-  auto* hint = new QLabel(QObject::tr("srf-manipulation.moveit.moveit_tab_drag_x_y"), panel);
+  auto* hint = srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.moveit_tab_drag_x_y");
   hint->setWordWrap(true);
   hint->setStyleSheet("color:#7f899b;");
   layout->addWidget(hint);
 
   auto* buttons = new QHBoxLayout();
-  current_button_ = new QPushButton(QObject::tr("srf-manipulation.moveit.current_pose"), panel);
-  plan_button_ = new QPushButton(QObject::tr("srf-manipulation.moveit.plan_motion"), panel);
-  execute_button_ = new QPushButton(QObject::tr("srf-manipulation.moveit.execute"), panel);
-  cancel_button_ = new QPushButton(QObject::tr("srf-manipulation.moveit.cancel"), panel);
+  current_button_ = srf_viz::qt::say(new QPushButton(panel), "srf-manipulation.moveit.current_pose");
+  plan_button_ = srf_viz::qt::say(new QPushButton(panel), "srf-manipulation.moveit.plan_motion");
+  execute_button_ = srf_viz::qt::say(new QPushButton(panel), "srf-manipulation.moveit.execute");
+  cancel_button_ = srf_viz::qt::say(new QPushButton(panel), "srf-manipulation.moveit.cancel");
   for (auto* button : {current_button_, plan_button_, execute_button_,
                        cancel_button_}) {
     buttons->addWidget(button);
@@ -216,9 +221,9 @@ void MoveItPlugin::build_dock() {
   look_ = new QWidget(panel);
   auto* look_row = new QHBoxLayout(look_);
   look_row->setContentsMargins(0, 0, 0, 0);
-  auto* look_start = new QPushButton(QObject::tr("srf-manipulation.moveit.look_around_the_arm"), look_);
-  look_start->setToolTip(QObject::tr("srf-manipulation.moveit.the_arm_passes_places_it") + " (move_group/look_around)");
-  auto* look_stop = new QPushButton(QObject::tr("srf-manipulation.common.stop"), look_);
+  auto* look_start = srf_viz::qt::say(new QPushButton(look_), "srf-manipulation.moveit.look_around_the_arm");
+  srf_viz::qt::on_language(look_start, [look_start] { look_start->setToolTip(QObject::tr("srf-manipulation.moveit.the_arm_passes_places_it") + " (move_group/look_around)"); });
+  auto* look_stop = srf_viz::qt::say(new QPushButton(look_), "srf-manipulation.common.stop");
   look_row->addWidget(look_start);
   look_row->addWidget(look_stop);
   look_->setVisible(false);
@@ -228,13 +233,13 @@ void MoveItPlugin::build_dock() {
   });
   QObject::connect(look_stop, &QPushButton::clicked, dock_, [this] { look_around(false); });
 
-  layout->addWidget(new QLabel(QObject::tr("srf-manipulation.moveit.trajectory"), panel));
+  layout->addWidget(srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.trajectory"));
   scrub_ = new QSlider(Qt::Horizontal, panel);
   scrub_->setRange(0, 0);
   layout->addWidget(scrub_);
-  current_label_ = new QLabel(QObject::tr("srf-manipulation.moveit.now_waiting_for_joint_states"), panel);
+  current_label_ = srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.now_waiting_for_joint_states");
   current_label_->setWordWrap(true);
-  status_label_ = new QLabel(QObject::tr("srf-manipulation.moveit.moveit_waiting_for_robot_description"), panel);
+  status_label_ = srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.moveit_waiting_for_robot_description");
   status_label_->setWordWrap(true);
   status_label_->setMinimumHeight(44);
   layout->addWidget(current_label_);
@@ -295,7 +300,7 @@ void MoveItPlugin::send_goal(bool plan_only, const std::string& preset) {
   }
   if (handle_ && handle_->status() == srf_engine::GoalStatus::Accepted) {
     if (status_label_ != nullptr) {
-      status_label_->setText(QObject::tr("srf-manipulation.moveit.moveit_the_last_goal_is"));
+      srf_viz::qt::say(status_label_, "srf-manipulation.moveit.moveit_the_last_goal_is");
     }
     return;
   }
@@ -328,7 +333,7 @@ void MoveItPlugin::send_goal(bool plan_only, const std::string& preset) {
     return;
   }
   if (status_label_ != nullptr) {
-    status_label_->setText(plan_only ? QObject::tr("srf-manipulation.moveit.planning") : QObject::tr("srf-manipulation.moveit.executing"));
+    srf_viz::qt::say(status_label_, plan_only ? srf_viz::i18n::tr_later("srf-manipulation.moveit.planning") : srf_viz::i18n::tr_later("srf-manipulation.moveit.executing"));
   }
 }
 
@@ -340,7 +345,7 @@ void MoveItPlugin::send_scrub(int index) {
     const auto response = host_->model().node().call_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(
         "move_group/scrub", srf_engine::msgs::String{std::to_string(index)});
     if (!response.data && status_label_ != nullptr) {
-      status_label_->setText(QObject::tr("srf-manipulation.moveit.the_preview_did_not_move"));
+      srf_viz::qt::say(status_label_, "srf-manipulation.moveit.the_preview_did_not_move");
     }
   } catch (const std::exception& error) {
     if (status_label_ != nullptr) {
@@ -451,7 +456,7 @@ void MoveItPlugin::set_target_from_current() {
   const auto state = host_->model().moveit_state();
   if (!state) {
     if (status_label_ != nullptr) {
-      status_label_->setText(QObject::tr("srf-manipulation.moveit.waiting_for_moveit_state_is"));
+      srf_viz::qt::say(status_label_, "srf-manipulation.moveit.waiting_for_moveit_state_is");
     }
     return;
   }
@@ -526,7 +531,7 @@ void MoveItPlugin::stop() {
     (void)handle_->cancel();
   }
   if (status_label_ != nullptr) {
-    status_label_->setText(QObject::tr("srf-manipulation.moveit.cancelling"));
+    srf_viz::qt::say(status_label_, "srf-manipulation.moveit.cancelling");
   }
 }
 
@@ -583,7 +588,7 @@ void MoveItPlugin::refresh() {
   }
   const auto state_message = host_->model().moveit_state();
   if (!state_message) {
-    current_label_->setText(QObject::tr("srf-manipulation.moveit.now_waiting_for_the_move"));
+    srf_viz::qt::say(current_label_, "srf-manipulation.moveit.now_waiting_for_the_move");
     return;
   }
   load_planners();
@@ -626,7 +631,7 @@ void MoveItPlugin::refresh() {
       publish_target(true);
     }
   } else {
-    current_label_->setText(QObject::tr("srf-manipulation.moveit.now_waiting_for_the_tcp"));
+    srf_viz::qt::say(current_label_, "srf-manipulation.moveit.now_waiting_for_the_tcp");
   }
 
   int points = 0;
