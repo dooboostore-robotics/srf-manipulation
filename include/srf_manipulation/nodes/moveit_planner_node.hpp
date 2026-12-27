@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,6 +47,7 @@ class MoveItPlannerNode final : public srf_engine::Node {
   void on_read_esdf_world();
   void store_pose(const std::string& pose, const std::vector<double>& joints);
   [[nodiscard]] bool rebuild_chain(std::string& error);
+  void prepare_planner_locked(MoveItPlannerPlugin& plugin);  // 이미 했으면 그대로. 안 되면 던진다
   [[nodiscard]] bool solve_ik_locked(const srf_engine::msgs::Vector3& target, double pitch,
                                      const std::array<double, 4>& seed,
                                      std::array<double, 4>& goal, std::string& error) const;
@@ -82,7 +84,13 @@ class MoveItPlannerNode final : public srf_engine::Node {
   PlannerRegistry planner_registry_;
   srf_manipulation::PlanOptions options_;
   std::unique_ptr<MoveItKinematicsPlugin> kinematics_;
-  std::unique_ptr<MoveItPlannerPlugin> planner_;
+  // 지금 계획기: 처음은 planner.plugin, 실행 중에는 set_plugin. id 는 type 그대로 (goal 의 planner_id 와 같은 글). planner_id 를 적은 goal 은 그것이 먼저다
+  // 계획하는 중 · URDF 전에 고르면 준비는 다음 계획 · URDF 가 한다: 서비스가 계획이 끝나기를 (몇 초) 기다리지 않는다
+  srf_engine::PluginSlot<MoveItPlannerPlugin> planners_{*this, planner_registry_, [this](MoveItPlannerPlugin& plugin, const std::string&) {
+    std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
+    if (lock && chain_ready_) prepare_planner_locked(plugin);
+  }, [](const std::string& type) { return type; }};
+  std::set<const MoveItPlannerPlugin*> prepared_;  // 지금 chain_ 으로 initialize 한 것 (mutex_)
 
   mutable std::mutex mutex_;
   std::string robot_description_;

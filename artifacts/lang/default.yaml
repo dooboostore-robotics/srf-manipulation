@@ -133,5 +133,6 @@ translation:
   "srf-manipulation.moveit.x_m": "x (m)"
   "srf-manipulation.moveit.y_m": "y (m)"
   "srf-manipulation.moveit.z_m": "z (m)"
+  "srf-manipulation.moveit_planner.planner_did_not_start": "planner %s did not start"
   "srf-manipulation.rrt_connect_planner.rrtconnect_in_joint_space_avoids": "RRTConnect in joint space: avoids the objects of the 3D map and the arm itself"
   "srf-manipulation.trajopt_planner.trajectory_optimization_smooth_and_fast": "Trajectory optimization: smooth and fast, avoids objects and the arm itself"

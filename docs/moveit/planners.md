@@ -113,18 +113,16 @@ struct PlanningRequest {
 struct PlanningResult { bool success = false; srf_manipulation::Trajectory trajectory; std::string error;
                         bool checked = false; };  // true: the planner has checked the path with why_invalid itself
 
-class MoveItPlannerPlugin {
+class MoveItPlannerPlugin : public srf_engine::Plugin {  // type(), description()
   virtual bool initialize(srf_engine::Node& node, const std::string& name, const srf_manipulation::ArmChain& chain,
                           const srf_manipulation::PlanOptions& options);
   virtual PlanningResult plan(const PlanningRequest& request) = 0;
-  virtual std::string type() const = 0;
-  virtual std::string description() const;  // default: type(); shown by query_planner_interface
  protected:
   PlanningResult run(const PlanningRequest& request, bool cartesian) const;  // default implementation (algorithm above)
 };
 ```
 
-The request's limits are filled from `moveit_planner` parameters (`max_joint_speed`, `max_joint_accel`, `max_joint_jerk`, `sample_time`, `cartesian_speed`, `cartesian_accel`) on every call, scaled by the goal's `speed`; a goal's `planner_id` selects another registered planner ([move_group.md](move_group.md#parameters)). The plugin has no parameters or topics of its own. The rest of `PlanOptions`, such as the TCP straight-line sample spacing, use code defaults.
+The request's limits are filled from `moveit_planner` parameters (`max_joint_speed`, `max_joint_accel`, `max_joint_jerk`, `sample_time`, `cartesian_speed`, `cartesian_accel`) on every call, scaled by the goal's `speed`; a goal's `planner_id` selects another registered planner, and without it the one in use (`moveit_planner/set_plugin`) plans ([move_group.md](move_group.md#parameters)). The plugin has no parameters or topics of its own. The rest of `PlanOptions`, such as the TCP straight-line sample spacing, use code defaults.
 
 ## Example
 

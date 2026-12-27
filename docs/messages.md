@@ -65,7 +65,7 @@ A cut-down `moveit_msgs/action/MoveGroup`. The target is the first of `preset`, 
 | `target_pose` | `PoseStamped` | — | m | Tool tip pose in `base_link` (`frame_id` is ignored); pitch + = down | `goal_constraints` |
 | `joint_goal` | `double[]` | empty | rad | Four joint angles in `joint_names` order | `goal_constraints.joint_constraints` |
 | `preset` | `string` | empty | — | A name in `pose_names` | named target (`setNamedTarget`) |
-| `planner_id` | `string` | empty | — | Planner type; empty = `planner.plugin` | `request.planner_id` |
+| `planner_id` | `string` | empty | — | Planner type; empty = the one in use (`moveit_planner/set_plugin`) | `request.planner_id` |
 | `controller` | `string` | empty | — | Controller-manager plugin; empty = the executor's own | — |
 | `cartesian` | `bool` | `true` | — | Ask for a straight tool-tip line | `computeCartesianPath` |
 | `plan_only` | `bool` | `false` | — | Return the trajectory, do not move | `planning_options.plan_only` |

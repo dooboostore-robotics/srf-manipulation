@@ -21,6 +21,7 @@
 #include "srf_engine/node.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/time/time.hpp"
+#include "srf_engine/util/json.hpp"
 #include "srf_control/nodes/controller_manager_node.hpp"
 #include "srf_tf/tf_topics.hpp"
 #include "srf_engine/urdf.hpp"
@@ -889,4 +890,119 @@ SRF_TEST(moveit_query_planner_interface) {
   CHECK_EQ(std::string("Straight line of the TCP, in joint space when that fails"), item.name);
   CHECK_EQ(std::string("moveit_planner"), item.pipeline_id);
   CHECK(item.planner_ids == (std::vector<std::string>{"srf_moveit/CartesianPlanner", "srf_moveit/JointSpacePlanner", "srf_moveit/RRTConnectPlanner", "srf_moveit/TrajOptPlanner", "test/FakePlanner"}));
+}
+
+// moveit_planner/set_plugin · list_plugins: planner_id 를 안 적은 goal 이 쓰는 계획기를 실행 중에 바꾼다 (nav 의 planner_server 와 같은 서비스)
+namespace {
+struct NamedPlanner final : srf_manipulation::MoveItPlannerPlugin {
+  explicit NamedPlanner(std::string type) : type_(std::move(type)) {}
+  bool initialize(srf_engine::Node& node, const std::string& name, const srf_manipulation::ArmChain& chain, const srf_manipulation::PlanOptions& options) override {
+    ++prepared;
+    return type_ != "test/Broken" && MoveItPlannerPlugin::initialize(node, name, chain, options);
+  }
+  srf_manipulation::PlanningResult plan(const srf_manipulation::PlanningRequest& request) override {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    srf_manipulation::PlanningResult result;
+    result.success = !chain_->segments.empty();
+    result.trajectory.points.push_back({request.goal, 0.1});
+    return result;
+  }
+  [[nodiscard]] std::string type() const override { return type_; }
+  [[nodiscard]] std::string description() const override { return "about " + type_; }
+  static inline std::atomic<int> prepared{0};
+  std::string type_;
+};
+
+struct SwitchedPlanner {
+  explicit SwitchedPlanner(const std::string& first) : node(context, "moveit_planner", {{"kinematics.plugin", std::string("test/FakeKinematics")}, {"planner.plugin", first}}, kinematics(), planners()) {}
+  static srf_manipulation::KinematicsRegistry kinematics() {
+    srf_manipulation::KinematicsRegistry registry;
+    registry.add("test/FakeKinematics", [] { return std::make_unique<FakeKinematics>(); });
+    return registry;
+  }
+  static srf_manipulation::PlannerRegistry planners() {
+    srf_manipulation::PlannerRegistry registry;
+    for (const std::string type : {"test/One", "test/Two", "test/Three", "test/Broken"}) registry.add(type, [type] { return std::make_unique<NamedPlanner>(type); });
+    return registry;
+  }
+  srf_engine::Json ask(const std::string& service, const std::string& text = {}) {
+    return srf_engine::Json::parse(io.call_service<srf_engine::msgs::String, srf_engine::msgs::String>("moveit_planner/" + service, {text}).data).value_or(srf_engine::Json::object());
+  }
+  void urdf(const std::string& note) { io.publish("robot_description", srf_engine::msgs::String{kArmUrdf + note}, srf_engine::QOS_LATCHED); }
+  srf_manipulation::PlanResult plan(const std::string& planner_id = {}) {
+    srf_manipulation::PlanGoal goal;
+    goal.request.joint_goal = {0.1, 0.2, 0.3, 0.4}, goal.request.planner_id = planner_id, goal.has_start = true;
+    return std::any_cast<srf_manipulation::PlanResult>(client.send_goal(goal)->result(10.0).result);
+  }
+  bool ready() { return wait_until([&] { return plan("test/One").error_code == srf_manipulation::PlanResult::NONE; }); }
+
+  srf_engine::Context context;
+  srf_manipulation::MoveItPlannerNode node;
+  srf_engine::Node io{context, "io"};
+  srf_engine::ActionClient<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback, srf_manipulation::PlanResult> client{context, srf_manipulation::PLAN_ACTION};
+};
+}  // namespace
+
+SRF_TEST(moveit_planner_is_switched_by_service) {
+  SwitchedPlanner arm("test/One");
+  const auto current = [&] { return arm.ask("list_plugins")["current"].as_string(); };
+  // URDF 전: 이름만 보고 기억한다
+  CHECK_EQ(std::string("test/One"), current());
+  const auto refused = arm.ask("set_plugin", "test/Nope");
+  CHECK(!refused["ok"].as_bool());
+  CHECK_EQ(std::string("unknown plugin: test/Nope"), refused["error"].as_string());
+  CHECK(arm.ask("set_plugin", "test/Two")["ok"].as_bool());
+  CHECK_EQ(std::string("test/Two"), current());
+  CHECK_EQ(4u, arm.ask("list_plugins")["available"].as_array().size());
+
+  arm.urdf("");
+  CHECK(arm.ready());
+  CHECK_EQ(std::string("test/Two"), arm.plan().planner_type);
+  CHECK_EQ(std::string("test/One"), arm.plan("test/One").planner_type);      // 적은 goal 은 그것으로
+  CHECK_EQ(std::string("test/Three"), arm.plan("test/Three").planner_type);  // 안 불러온 것도
+  CHECK_EQ(srf_manipulation::PlanResult::INVALID_GOAL, arm.plan("test/Nope").error_code);
+  CHECK_EQ(std::string("test/Two"), current());
+  const auto query = arm.io.call_service<srf_manipulation::QueryPlannerInterfacesRequest, srf_manipulation::QueryPlannerInterfacesResponse>(srf_manipulation::PLANNER_QUERY_SERVICE, {});
+  CHECK_EQ(std::string("about test/Two"), query.planner_interfaces.at(0).name);  // planner.plugin 이 아니라 지금 고른 것
+
+  const auto broken = arm.ask("set_plugin", "test/Broken");  // 준비가 안 되면 지금 것이 남는다
+  CHECK(!broken["ok"].as_bool());
+  CHECK_EQ(std::string("planner test/Broken did not start"), broken["error"].as_string());
+  CHECK_EQ(std::string("test/Two"), arm.plan().planner_type);
+
+  const int before = NamedPlanner::prepared;
+  arm.urdf("<!-- again -->");  // 체인이 새로 서도 고른 것이 남고, 새 체인으로 다시 준비한다
+  CHECK(wait_until([&] { return NamedPlanner::prepared > before; }));
+  CHECK_EQ(std::string("test/Two"), arm.plan().planner_type);
+}
+
+SRF_TEST(moveit_planner_wrong_at_start_can_be_replaced) {
+  SwitchedPlanner arm("test/Nope");
+  arm.urdf("");
+  CHECK(arm.ready());  // planner_id 를 적은 goal 은 된다
+  CHECK(arm.plan().error_code != srf_manipulation::PlanResult::NONE);
+  CHECK(arm.ask("set_plugin", "test/One")["ok"].as_bool());
+  CHECK_EQ(std::string("test/One"), arm.plan().planner_type);
+}
+
+// 계획은 액션 스레드에서 돈다. TSan 으로도 돈다
+SRF_TEST(moveit_planner_is_switched_while_it_plans) {
+  SwitchedPlanner arm("test/One");
+  arm.urdf("");
+  CHECK(arm.ready());
+  std::atomic<bool> stop{false};
+  std::atomic<int> wrong{0}, changes{0};
+  std::thread person([&] {
+    for (int i = 0; !stop; ++i) {
+      for (const char* wanted : {"test/Two", "test/Three", "test/One"}) if (!arm.ask("set_plugin", wanted)["ok"].as_bool()) ++wrong;
+      (void)arm.ask("list_plugins");
+      if (i % 20 == 0) arm.urdf("<!-- " + std::to_string(i) + " -->");
+      ++changes;
+    }
+  });
+  for (int i = 0; i < 100; ++i) if (arm.plan().error_code != srf_manipulation::PlanResult::NONE) ++wrong;
+  stop = true;
+  person.join();
+  CHECK_EQ(0, wrong.load());
+  CHECK(changes > 0);
 }

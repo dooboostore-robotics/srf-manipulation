@@ -102,6 +102,7 @@ MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string n
     logger().error("MoveItPlanner: joint_names/lower_limits/upper_limits는 4개여야 한다");
   }
   if (read_esdf_world_.value()) on_read_esdf_world();
+  if (planner_registry_.contains(planner_plugin_.value())) planners_.load(planner_plugin_.value(), planner_plugin_.value());  // latched URDF 는 구독하자마자 온다
   robot_description_subscription_ = subscribe<srf_engine::msgs::String>(
       "robot_description",
       [this](const srf_engine::msgs::String& message) { on_robot_description(message); }, srf_engine::QOS_LATCHED);
@@ -118,12 +119,13 @@ MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string n
     switch_topic("moveit/planner_list");
     publish("moveit/planner_list", srf_engine::msgs::String{list}, srf_engine::QOS_LATCHED);
   }
-  // 레지스트리와 읽기 전용 planner.plugin 만 읽는다 (planner_ 는 URDF 전에는 없다)
+  planners_.serve();
+  // name = 지금 고른 것의 설명 (MoveIt PlannerManager::getDescription)
   create_service<srf_manipulation::QueryPlannerInterfacesRequest, srf_manipulation::QueryPlannerInterfacesResponse>(
       srf_manipulation::PLANNER_QUERY_SERVICE, [this](const srf_manipulation::QueryPlannerInterfacesRequest&) {
         srf_manipulation::PlannerInterfaceDescription description;
-        const auto plugin = planner_registry_.create(planner_plugin_.value());
-        description.name = plugin ? plugin->description() : planner_plugin_.value();
+        const auto* plugin = planners_.find();
+        description.name = plugin != nullptr ? plugin->description() : planner_plugin_.value();
         description.pipeline_id = Node::name();
         description.planner_ids = planner_registry_.names();
         return srf_manipulation::QueryPlannerInterfacesResponse{{std::move(description)}};
@@ -207,10 +209,9 @@ bool MoveItPlannerNode::rebuild_chain(std::string& error) {
     apply_limits(*chain, lower_limits_.value(), upper_limits_.value());
     chain_ = std::move(*chain);
     kinematics_ = kinematics_registry_.create(kinematics_plugin_.value());
-    planner_ = planner_registry_.create(planner_plugin_.value());
-    if (!kinematics_ || !planner_) {
-      error = "MoveIt 플러그인을 찾을 수 없다: kinematics=" + kinematics_plugin_.value() +
-              " planner=" + planner_plugin_.value();
+    prepared_.clear();
+    if (!kinematics_) {
+      error = "MoveIt 플러그인을 찾을 수 없다: kinematics=" + kinematics_plugin_.value();
       return false;
     }
     options_.max_joint_speed = max_joint_speed_.value();
@@ -221,7 +222,6 @@ bool MoveItPlannerNode::rebuild_chain(std::string& error) {
     options_.cartesian_speed = cartesian_speed_.value();
     options_.cartesian_accel = cartesian_accel_.value();
     kinematics_->initialize(*this, "kinematics", chain_);
-    planner_->initialize(*this, "planner", chain_, options_);
     if (read_esdf_world_.value()) {
       std::string warnings;
       auto body = std::make_shared<const RobotBody>(robot, context().packages(), robot_description_semantic_.value(), joint_names_.value(), warnings, self_padding_);
@@ -234,11 +234,24 @@ bool MoveItPlannerNode::rebuild_chain(std::string& error) {
     }
     chain_ready_ = true;
     logger().info("MoveItPlanner: URDF 체인 준비 (segments=%zu)", chain_.segments.size());
+    // 미리 해 둔다 (첫 계획이 늦지 않게). 안 돼도 체인은 쓴다: 다른 계획기를 고르면 된다
+    try {
+      if (auto* planner = planners_.find()) prepare_planner_locked(*planner);
+      else logger().error("MoveItPlanner: no planner plugin %s", planner_plugin_.value().c_str());
+    } catch (const std::exception& exception) {
+      logger().error("MoveItPlanner: %s", exception.what());
+    }
     return true;
   } catch (const std::exception& exception) {
     error = std::string("URDF: ") + exception.what();
     return false;
   }
+}
+
+void MoveItPlannerNode::prepare_planner_locked(MoveItPlannerPlugin& plugin) {
+  if (prepared_.count(&plugin) != 0) return;
+  if (!plugin.initialize(*this, "planner", chain_, options_)) throw srf_engine::i18n::Error("srf-manipulation.moveit_planner.planner_did_not_start", plugin.type());
+  prepared_.insert(&plugin);
 }
 
 bool MoveItPlannerNode::solve_ik_locked(const srf_engine::msgs::Vector3& target, double pitch,
@@ -519,14 +532,21 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
   if (goal.preview) {
     return result;
   }
-  if (!planner_) {
+  MoveItPlannerPlugin* selected = planners_.find(goal.request.planner_id);
+  std::unique_ptr<MoveItPlannerPlugin> selected_owned;
+  if (selected != nullptr) {
+    try {
+      prepare_planner_locked(*selected);
+    } catch (const std::exception& error) {
+      result.error_code = srf_manipulation::PlanResult::UNKNOWN;
+      result.error_msg = error.what();
+      return result;
+    }
+  } else if (goal.request.planner_id.empty()) {
     result.error_code = srf_manipulation::PlanResult::UNKNOWN;
     result.error_msg = "planner 플러그인이 없다";
     return result;
-  }
-  MoveItPlannerPlugin* selected = planner_.get();
-  std::unique_ptr<MoveItPlannerPlugin> selected_owned;
-  if (!goal.request.planner_id.empty() && goal.request.planner_id != planner_plugin_.value()) {
+  } else {  // 불러 두지 않은 것: 이 goal 에만 만들어 쓴다
     selected_owned = planner_registry_.create(goal.request.planner_id);
     if (!selected_owned) {
       result.error_code = srf_manipulation::PlanResult::INVALID_GOAL;

@@ -64,7 +64,7 @@ stateDiagram-v2
 | `speed` | double (`1.0`) | 속도 배수, 0.1~4.0 으로 자른다 |
 | `goal_orientation_tolerance` | double (`0`) | `target_pose` 의 pitch 가 얼마까지 달라져도 되나 (rad, π 까지); 0 = 달라고 한 pitch 만. `joint_goal` 이나 `preset` 에는 안 쓴다 |
 | `allowed_touch_objects` | CollisionObject[] | 손 (SRDF 의 `end_effector`) 이 닿아도 되는 상자들, 이 goal 에서만. 변마다 0 보다 크고 0.3 m 이하. `read_esdf_world` 일 때만 쓴다 |
-| `planner_id` | string | 이 goal 의 planner 플러그인; 비면 `planner.plugin` |
+| `planner_id` | string | 이 goal 의 planner 플러그인; 비면 지금 고른 것 (켤 때는 `planner.plugin`, 그 뒤는 `moveit_planner/set_plugin`) |
 | `controller` | string | 이 goal 의 controller-manager 플러그인; 비면 `controller_manager.plugin` |
 
 | Feedback | 값 |
@@ -116,7 +116,14 @@ stateDiagram-v2
 
 planner 는 `moveit/planner_list`, executor 는 `moveit/controller_list` 를 낸다 (`std_msgs/String`, 쉼표로 나눔, latched).
 
-`<move_group>/query_planner_interface` (`moveit_msgs/srv/QueryPlannerInterfaces`) 는 planner 의 `moveit/query_planner_interface` 로 넘긴다. 항목은 하나이고 `name` = `planner.plugin` 플러그인의 `description()`, `pipeline_id` = planner 노드 이름, `planner_ids` = 등록된 planner 타입 (`planner_id` 에 넣을 수 있는 것) 이다. planner 노드가 없으면 빈 목록이다.
+`<move_group>/query_planner_interface` (`moveit_msgs/srv/QueryPlannerInterfaces`) 는 planner 의 `moveit/query_planner_interface` 로 넘긴다. 항목은 하나이고 `name` = 지금 고른 planner 의 `description()`, `pipeline_id` = planner 노드 이름, `planner_ids` = 등록된 planner 타입 (`planner_id` 에 넣을 수 있는 것) 이다. planner 노드가 없으면 빈 목록이다.
+
+| moveit_planner 의 서비스 | 요청 → 답 (`std_msgs/String`) |
+|---|---|
+| `moveit_planner/list_plugins` | (안 읽는다) → JSON `{"current": id, "loaded": [{"id", "type", "description"}], "available": [{"type", "description"}]}`. 여기서는 type 이 그대로 id 다 |
+| `moveit_planner/set_plugin` | planner 타입 → `{"ok": true}` 또는 `{"ok": false, "error": "…"}`. `planner_id` 를 비운 goal 이 다음 계획부터 이것을 쓴다. `robot_description` 이 오기 전에도 되고, 새로 와도 고른 것이 남는다. 계획하는 중에 부르면 바로 답하고 준비는 다음 계획이 한다. 그때 안 되면 그 goal 의 오류로 나온다 |
+
+srf-nav 의 서버들과 같은 서비스다 ([srf-engine 플러그인](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/plugins_KO.md)).
 
 ### 파라미터
 

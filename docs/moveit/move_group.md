@@ -60,7 +60,7 @@ No poses are built in. Declare them on `moveit_planner`: `pose_names` (read-only
 | `speed` | double (`1.0`) | Speed multiplier, clamped to 0.1~4.0 |
 | `goal_orientation_tolerance` | double (`0`) | How far the pitch of `target_pose` may change (rad, π at most); 0 = only the asked pitch. Not used with `joint_goal` or `preset` |
 | `allowed_touch_objects` | CollisionObject[] | Boxes the hand (the SRDF `end_effector`) may touch, for this goal only. Each side above 0 and at most 0.3 m. Used only with `read_esdf_world` |
-| `planner_id` | string | Planner plugin for this goal; empty = `planner.plugin` |
+| `planner_id` | string | Planner plugin for this goal; empty = the one in use (`planner.plugin` at start, then `moveit_planner/set_plugin`) |
 | `controller` | string | Controller-manager plugin for this goal; empty = `controller_manager.plugin` |
 
 | Feedback | Value |
@@ -112,7 +112,14 @@ The result's `trajectory` holds the planned `JointTrajectory`. All message field
 
 The planner publishes `moveit/planner_list` and the executor `moveit/controller_list` (`std_msgs/String`, comma-separated, latched).
 
-`<move_group>/query_planner_interface` (`moveit_msgs/srv/QueryPlannerInterfaces`) forwards to the planner's `moveit/query_planner_interface`: one entry with `name` = the `planner.plugin` plugin's `description()`, `pipeline_id` = the planner node name and `planner_ids` = the registered planner types (what `planner_id` accepts). No planner node → empty list.
+`<move_group>/query_planner_interface` (`moveit_msgs/srv/QueryPlannerInterfaces`) forwards to the planner's `moveit/query_planner_interface`: one entry with `name` = the `description()` of the planner in use, `pipeline_id` = the planner node name and `planner_ids` = the registered planner types (what `planner_id` accepts). No planner node → empty list.
+
+| Service of moveit_planner | Request → Reply (`std_msgs/String`) |
+|---|---|
+| `moveit_planner/list_plugins` | (ignored) → JSON `{"current": id, "loaded": [{"id", "type", "description"}], "available": [{"type", "description"}]}`. Here an id is the type itself |
+| `moveit_planner/set_plugin` | a planner type → `{"ok": true}` or `{"ok": false, "error": "…"}`. Goals without `planner_id` use it from the next plan on. Works before `robot_description` too, and the choice stays when a new one arrives. Called while a plan is running it answers at once and the planner is prepared by the next plan, whose goal then carries the error if that fails |
+
+Same services as srf-nav's servers ([srf-engine plugins](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/plugins.md)).
 
 ### Parameters
 

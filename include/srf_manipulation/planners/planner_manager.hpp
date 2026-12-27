@@ -11,6 +11,7 @@
 
 #include "srf_manipulation/arm_chain.hpp"
 #include "srf_engine/node.hpp"
+#include "srf_engine/plugin.hpp"
 #include "srf_engine/util/i18n.hpp"
 
 // MoveIt의 PlannerManager 플러그인 흉내.
@@ -53,10 +54,9 @@ struct PlanningResult {
   bool checked = false;  // 계획기가 이 길을 why_invalid 로 끝까지 봤다. 아니면 moveit_planner 가 본다 (둘이 보면 보는 자리가 어긋나 스친 길을 버린다)
 };
 
-class MoveItPlannerPlugin {
+class MoveItPlannerPlugin : public srf_engine::Plugin {
  public:
-  virtual ~MoveItPlannerPlugin() = default;
-
+  // robot_description 이 다시 오면 같은 객체에 다시 부른다
   virtual bool initialize(srf_engine::Node& node, const std::string& name, const srf_manipulation::ArmChain& chain,
                           const srf_manipulation::PlanOptions& options) {
     (void)name;
@@ -67,9 +67,6 @@ class MoveItPlannerPlugin {
   }
 
   [[nodiscard]] virtual PlanningResult plan(const PlanningRequest& request) = 0;
-  [[nodiscard]] virtual std::string type() const = 0;
-  // 한 줄 설명 (MoveIt PlannerManager::getDescription). query_planner_interface 의 name 이 된다
-  [[nodiscard]] virtual std::string description() const { return type(); }
 
  protected:
   [[nodiscard]] PlanningResult run(const PlanningRequest& request, bool cartesian) const;
@@ -79,28 +76,7 @@ class MoveItPlannerPlugin {
   srf_manipulation::PlanOptions options_;
 };
 
-using PlannerFactory = std::function<std::unique_ptr<MoveItPlannerPlugin>()>;
-
-class PlannerRegistry {
- public:
-  void add(const std::string& type, PlannerFactory factory) { factories_[type] = std::move(factory); }
-  [[nodiscard]] std::unique_ptr<MoveItPlannerPlugin> create(const std::string& type) const {
-    const auto it = factories_.find(type);
-    return it == factories_.end() ? nullptr : it->second();
-  }
-  [[nodiscard]] bool contains(const std::string& type) const { return factories_.count(type) != 0; }
-  [[nodiscard]] std::vector<std::string> names() const {
-    std::vector<std::string> result;
-    for (const auto& [type, factory] : factories_) {
-      (void)factory;
-      result.push_back(type);
-    }
-    return result;
-  }
-
- private:
-  std::map<std::string, PlannerFactory> factories_;
-};
+using PlannerRegistry = srf_engine::PluginRegistry<MoveItPlannerPlugin>;
 
 PlannerRegistry builtin_planners();
 

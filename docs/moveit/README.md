@@ -73,7 +73,7 @@ sequenceDiagram
 
 ## Choosing plugins
 
-The kinematics and planner plugins belong to `moveit_planner`, the controller-manager plugin to `moveit_executor`. All three are selected by **parameter string → registry**, and you can swap in a different registry through a constructor argument.
+The kinematics and planner plugins belong to `moveit_planner`, the controller-manager plugin to `moveit_executor`. All three are selected by **parameter string → registry** ([srf-engine plugins](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/plugins.md)), and you can swap in a different registry through a constructor argument. The planner is also switched at run time with [`moveit_planner/set_plugin`](move_group.md).
 
 | Parameter | Default | Default registry | Base class |
 |---|---|---|---|
@@ -81,7 +81,7 @@ The kinematics and planner plugins belong to `moveit_planner`, the controller-ma
 | `planner.plugin` | `srf_moveit/CartesianPlanner` | `builtin_planners()` | `MoveItPlannerPlugin` |
 | `controller_manager.plugin` | `srf_moveit/SimpleControllerManager` | `builtin_controller_managers()` | `MoveItControllerManagerPlugin` |
 
-The planner creates its plugins **after** `robot_description` arrives and the chain is built (`initialize(*this, "kinematics" | "planner", …)`); the executor creates its plugin at construction (`initialize(*this, "controller_manager", …)`).
+`moveit_planner` calls `initialize(*this, "kinematics" | "planner", …)` **after** `robot_description` arrives and the chain is built, and again when a new one arrives; the executor creates its plugin at construction (`initialize(*this, "controller_manager", …)`).
 
 ## Compared with ROS 2 MoveIt
 
@@ -93,7 +93,7 @@ The planner creates its plugins **after** `robot_description` arrives and the ch
 | Planning | OMPL, Pilz, CHOMP | Default: TCP straight-line or joint-space interpolation (trapezoidal velocity), no obstacle avoidance. With the 3D map: `RRTConnectPlanner`, `TrajOptPlanner` |
 | Collision checking / planning scene | Yes | Off by default (only a `min_tcp_z` floor height check). `read_esdf_world: true` checks every path against the objects in the 3D map and the arm itself; no objects by name, no attached object |
 | Execution | MoveItSimpleControllerManager → FollowJointTrajectory | Same structure (`SimpleControllerManager`) |
-| Plugin loading | pluginlib | Static registry |
+| Plugin loading | pluginlib | Static registry; the default planner can be switched at run time |
 
 ## Related docs
 

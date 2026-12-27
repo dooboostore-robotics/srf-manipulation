@@ -65,7 +65,7 @@ classDiagram
 | `target_pose` | `PoseStamped` | — | m | `base_link` 에서 본 툴 끝 pose (`frame_id` 는 안 본다); pitch + = 아래로 | `goal_constraints` |
 | `joint_goal` | `double[]` | 빔 | rad | `joint_names` 차례의 관절 각도 넷 | `goal_constraints.joint_constraints` |
 | `preset` | `string` | 빔 | — | `pose_names` 에 있는 이름 | named target (`setNamedTarget`) |
-| `planner_id` | `string` | 빔 | — | planner 타입; 비면 `planner.plugin` | `request.planner_id` |
+| `planner_id` | `string` | 빔 | — | planner 타입; 비면 지금 고른 것 (`moveit_planner/set_plugin`) | `request.planner_id` |
 | `controller` | `string` | 빔 | — | controller-manager 플러그인; 비면 executor 자신의 것 | — |
 | `cartesian` | `bool` | `true` | — | 툴 끝이 곧은 줄로 가게 해 달라 | `computeCartesianPath` |
 | `plan_only` | `bool` | `false` | — | 궤적만 돌려주고 움직이지 않는다 | `planning_options.plan_only` |

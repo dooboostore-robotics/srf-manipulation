@@ -113,18 +113,16 @@ struct PlanningRequest {
 struct PlanningResult { bool success = false; srf_manipulation::Trajectory trajectory; std::string error;
                         bool checked = false; };  // true: the planner has checked the path with why_invalid itself
 
-class MoveItPlannerPlugin {
+class MoveItPlannerPlugin : public srf_engine::Plugin {  // type(), description()
   virtual bool initialize(srf_engine::Node& node, const std::string& name, const srf_manipulation::ArmChain& chain,
                           const srf_manipulation::PlanOptions& options);
   virtual PlanningResult plan(const PlanningRequest& request) = 0;
-  virtual std::string type() const = 0;
-  virtual std::string description() const;  // default: type(); shown by query_planner_interface
  protected:
   PlanningResult run(const PlanningRequest& request, bool cartesian) const;  // default implementation (algorithm above)
 };
 ```
 
-요청의 한계는 부를 때마다 `moveit_planner` 의 파라미터 (`max_joint_speed`, `max_joint_accel`, `max_joint_jerk`, `sample_time`, `cartesian_speed`, `cartesian_accel`) 로 채우고 goal 의 `speed` 를 곱한다. goal 의 `planner_id` 는 등록된 다른 planner 를 고른다 ([move_group.md](move_group_KO.md#파라미터)). 플러그인 자신의 파라미터 나 토픽은 없다. TCP 직선의 표본 간격 같은 `PlanOptions` 의 나머지는 코드의 기본값을 쓴다.
+요청의 한계는 부를 때마다 `moveit_planner` 의 파라미터 (`max_joint_speed`, `max_joint_accel`, `max_joint_jerk`, `sample_time`, `cartesian_speed`, `cartesian_accel`) 로 채우고 goal 의 `speed` 를 곱한다. goal 의 `planner_id` 는 등록된 다른 planner 를 고르고, 비우면 지금 고른 것 (`moveit_planner/set_plugin`) 을 쓴다 ([move_group.md](move_group_KO.md#파라미터)). 플러그인 자신의 파라미터 나 토픽은 없다. TCP 직선의 표본 간격 같은 `PlanOptions` 의 나머지는 코드의 기본값을 쓴다.
 
 ## 예제
 

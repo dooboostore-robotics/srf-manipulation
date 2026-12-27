@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tests (`srf_manipulation_tests`): move_group with plugins, arm chain IK, arm servo.
 - The moveit messages, moved from srf-engine: `srf/manipulation/msgs.hpp`.
 - `srf::manipulation::register_codecs()` (`srf/manipulation/codecs.hpp`): the `move_action` wire codec, moved from srf-engine with the same name and byte layout (a test pins the bytes). `MoveGroup` and the viewer plugin register it on construction.
+- `moveit_planner/list_plugins` · `moveit_planner/set_plugin`: the planner that goals without `planner_id` use is switched while the app runs, as in srf-nav.
 - `<move_group>/query_planner_interface` (`moveit_msgs/srv/QueryPlannerInterfaces`), answered by the planner's `moveit/query_planner_interface`; planner plugins get `description()`. Wire codec in `register_codecs()`.
 - Viewer plugin under `viz/` (moved from srf-viz): Qt `srf::manipulation_viz_qt` (`manipulator` dock).
 - Web viewer panels `moveit` and `manipulator` (`srf_manipulation::viz_web`) with their gateway RPCs, and the Qt `moveit` tab, moved from the example apps. The planner list, pose names, joint limits and controllers come from the robot; a button for `look_around`. Qt panels are registered with `register_qt_plugins(registry, ids)` (was `register_qt_plugin(registry)`).
@@ -28,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The planner, kinematics and controller-manager plugins derive from `srf_engine::Plugin`, and their registries are `srf_engine::PluginRegistry` (needs the srf-engine with `plugin.hpp`). `query_planner_interface` puts the description of the planner in use in `name`, not that of `planner.plugin`. A `planner.plugin` that is not registered no longer keeps `moveit_planner` from starting: goals that name a planner work, and `set_plugin` puts a good one in. Removed: the `…Factory` aliases.
 - The texts of the viewer plugins are in `artifacts/lang/`, one file per language, and shown in the language of the viewer (see "Texts in other languages" of srf-engine).
 - `moveit_planner` `read_esdf_world` can be switched while the node runs (was read-only). Switched on, it plans only after new `joint_states` and a fresh map have come.
 - `unseen_space` is `free` by default (was `blocked`): the arm passes space nobody has seen, only objects the map has seen block it. `blocked` and `swept_free` stay as options. A refusal names where the touched cell is.

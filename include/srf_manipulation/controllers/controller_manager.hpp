@@ -9,6 +9,7 @@
 #include "srf_engine/action.hpp"
 #include "srf_engine/msgs/control_msgs.hpp"
 #include "srf_engine/node.hpp"
+#include "srf_engine/plugin.hpp"
 
 // MoveIt의 MoveItControllerManager 플러그인 흉내.
 //   move_group이 만든 궤적을 control 컨트롤러(JTC)의 FollowJointTrajectory 액션으로 보낸다.
@@ -19,42 +20,16 @@ using FollowJointTrajectoryHandle =
                      srf_engine::msgs::control::FollowJointTrajectoryFeedback,
                      srf_engine::msgs::control::FollowJointTrajectoryResult>;
 
-class MoveItControllerManagerPlugin {
+class MoveItControllerManagerPlugin : public srf_engine::Plugin {
  public:
-  virtual ~MoveItControllerManagerPlugin() = default;
-
   virtual bool initialize(srf_engine::Node& node, const std::string& name,
                           const std::vector<std::string>& joints) = 0;
   [[nodiscard]] virtual std::shared_ptr<FollowJointTrajectoryHandle> send(
       const srf_engine::msgs::control::JointTrajectory& trajectory) = 0;
   [[nodiscard]] virtual bool cancel(const std::shared_ptr<FollowJointTrajectoryHandle>& handle) = 0;
-  [[nodiscard]] virtual std::string type() const = 0;
 };
 
-using ControllerManagerFactory = std::function<std::unique_ptr<MoveItControllerManagerPlugin>()>;
-
-class ControllerManagerRegistry {
- public:
-  void add(const std::string& type, ControllerManagerFactory factory) {
-    factories_[type] = std::move(factory);
-  }
-  [[nodiscard]] std::unique_ptr<MoveItControllerManagerPlugin> create(const std::string& type) const {
-    const auto it = factories_.find(type);
-    return it == factories_.end() ? nullptr : it->second();
-  }
-  [[nodiscard]] bool contains(const std::string& type) const { return factories_.count(type) != 0; }
-  [[nodiscard]] std::vector<std::string> names() const {
-    std::vector<std::string> result;
-    for (const auto& [type, factory] : factories_) {
-      (void)factory;
-      result.push_back(type);
-    }
-    return result;
-  }
-
- private:
-  std::map<std::string, ControllerManagerFactory> factories_;
-};
+using ControllerManagerRegistry = srf_engine::PluginRegistry<MoveItControllerManagerPlugin>;
 
 ControllerManagerRegistry builtin_controller_managers();
 

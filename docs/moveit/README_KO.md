@@ -73,7 +73,7 @@ sequenceDiagram
 
 ## 플러그인 고르기
 
-kinematics 와 planner 플러그인은 `moveit_planner` 의 것이고, controller-manager 플러그인은 `moveit_executor` 의 것이다. 셋 다 **파라미터 문자열 → registry** 로 고르고, 생성자 인자로 다른 registry 를 끼울 수 있다.
+kinematics 와 planner 플러그인은 `moveit_planner` 의 것이고, controller-manager 플러그인은 `moveit_executor` 의 것이다. 셋 다 **파라미터 문자열 → registry** ([srf-engine 플러그인](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/plugins_KO.md)) 로 고르고, 생성자 인자로 다른 registry 를 끼울 수 있다. planner 는 [`moveit_planner/set_plugin`](move_group_KO.md) 으로 실행 중에도 바꾼다.
 
 | 파라미터 | 기본값 | 기본 registry | 부모 클래스 |
 |---|---|---|---|
@@ -81,7 +81,7 @@ kinematics 와 planner 플러그인은 `moveit_planner` 의 것이고, controlle
 | `planner.plugin` | `srf_moveit/CartesianPlanner` | `builtin_planners()` | `MoveItPlannerPlugin` |
 | `controller_manager.plugin` | `srf_moveit/SimpleControllerManager` | `builtin_controller_managers()` | `MoveItControllerManagerPlugin` |
 
-planner 는 `robot_description` 이 와서 chain 이 만들어진 **뒤에** 플러그인을 만든다 (`initialize(*this, "kinematics" | "planner", …)`). executor 는 자기가 만들어질 때 플러그인도 만든다 (`initialize(*this, "controller_manager", …)`).
+`moveit_planner` 는 `robot_description` 이 와서 chain 이 만들어진 **뒤에** `initialize(*this, "kinematics" | "planner", …)` 를 부르고, 새로 오면 다시 부른다. executor 는 자기가 만들어질 때 플러그인도 만든다 (`initialize(*this, "controller_manager", …)`).
 
 ## ROS 2 MoveIt 과 견주면
 
@@ -93,7 +93,7 @@ planner 는 `robot_description` 이 와서 chain 이 만들어진 **뒤에** 플
 | 계획 | OMPL, Pilz, CHOMP | 기본: TCP 직선 또는 joint 공간 보간 (사다리꼴 속도), 장애물은 안 피한다. 3D 지도가 있으면: `RRTConnectPlanner`, `TrajOptPlanner` |
 | 충돌 검사 / planning scene | 있음 | 기본은 꺼짐 (`min_tcp_z` 바닥 높이만 본다). `read_esdf_world: true` 면 모든 길을 3D 지도의 물체 · 제 몸과 맞춰 본다; 이름 붙은 물체와 손에 붙인 물체는 없다 |
 | 실행 | MoveItSimpleControllerManager → FollowJointTrajectory | 같은 구조 (`SimpleControllerManager`) |
-| 플러그인 불러오기 | pluginlib | 정적 registry |
+| 플러그인 불러오기 | pluginlib | 정적 registry; 기본 planner 는 실행 중에 바꿀 수 있다 |
 
 ## 함께 볼 문서
 

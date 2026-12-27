@@ -92,6 +92,7 @@ Parts, threads, cancel and failure: [architecture](docs/architecture.md). Every 
 | `move_group/look_around` | service | move_group | `std_srvs/SetBool`: sweep the wrist camera around, only when a person calls it (not in MoveIt) |
 | `move_group/scrub` | service | move_group | `std_msgs/String` (point index) → `std_msgs/Bool` |
 | `move_group/query_planner_interface` | service | move_group | `moveit_msgs/QueryPlannerInterfaces`: the planners a goal can name in `planner_id` |
+| `moveit_planner/list_plugins` · `moveit_planner/set_plugin` | service | moveit_planner | `std_msgs/String` → JSON in `std_msgs/String`: the planner of goals without `planner_id`, switched at run time |
 | `arm/reset` | service | provided by the robot app (called by the viewer) | `srf_manipulation::ArmResetRequest` (`all` · joint name · `gripper`) → `ArmResetResponse` |
 | `arm_servo/target` · `arm_servo/joint_target` | topics (in) | arm_servo | `std_msgs/String` (JSON `{"x","y","z","pitch"}`) · `sensor_msgs/JointState` |
 | `arm_joint_command_servo` | topic (out) | arm_servo | `sensor_msgs/JointState` (to [srf-mux](https://github.com/dooboostore-robotics/srf-mux)'s `joint_state_mux`) |

@@ -133,5 +133,6 @@ translation:
   "srf-manipulation.moveit.x_m": "x (m)"
   "srf-manipulation.moveit.y_m": "y (m)"
   "srf-manipulation.moveit.z_m": "z (m)"
+  "srf-manipulation.moveit_planner.planner_did_not_start": "플래너 %s: 시작하지 못했다"
   "srf-manipulation.rrt_connect_planner.rrtconnect_in_joint_space_avoids": "관절 공간 RRTConnect: 3D 지도의 물체 · 제 몸을 피한다"
   "srf-manipulation.trajopt_planner.trajectory_optimization_smooth_and_fast": "궤적 최적화: 물체 · 제 몸을 피하며 매끈하고 빠르게"

@@ -92,6 +92,7 @@ flowchart LR
 | `move_group/look_around` | 서비스 | move_group | `std_srvs/SetBool`: 손목 카메라로 둘레를 훑는다. 사람이 부를 때만 돈다 (MoveIt 에는 없다) |
 | `move_group/scrub` | 서비스 | move_group | `std_msgs/String` (점 인덱스) → `std_msgs/Bool` |
 | `move_group/query_planner_interface` | 서비스 | move_group | `moveit_msgs/QueryPlannerInterfaces`: goal 의 `planner_id` 로 고를 수 있는 planner 목록 |
+| `moveit_planner/list_plugins` · `moveit_planner/set_plugin` | 서비스 | moveit_planner | `std_msgs/String` → JSON 이 든 `std_msgs/String`: `planner_id` 를 비운 goal 이 쓰는 planner 를 실행 중에 바꾼다 |
 | `arm/reset` | 서비스 | 로봇 앱이 제공 (뷰어가 호출) | `srf_manipulation::ArmResetRequest` (`all` · joint 이름 · `gripper`) → `ArmResetResponse` |
 | `arm_servo/target` · `arm_servo/joint_target` | 토픽 (입력) | arm_servo | `std_msgs/String` (JSON `{"x","y","z","pitch"}`) · `sensor_msgs/JointState` |
 | `arm_joint_command_servo` | 토픽 (출력) | arm_servo | `sensor_msgs/JointState` ([srf-mux](https://github.com/dooboostore-robotics/srf-mux)의 `joint_state_mux`로) |
