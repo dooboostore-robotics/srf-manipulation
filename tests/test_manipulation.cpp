@@ -360,7 +360,7 @@ static void run_moveit_move_group_action_with_plugins(std::vector<srf_engine::Re
   const auto stop_event = [&] { sim.publish("trajectory_execution_event", srf_engine::msgs::String{"stop"}); };
   // 액션 취소
   CHECK_EQ(srf_manipulation::MoveGroupResult::CANCELLED, stop_moving([](auto& moving) { CHECK(moving.cancel()); }).error_code);
-  // 비상 정지 단추의 길: arm/stop 이 없는 로봇도, 자세를 한 번 쓸 뿐인 로봇도 (recycling-ws 처럼) 멈춘다. 답이 없으면 성공이라 하지 않는다
+  // 팔 멈추기 단추의 길: arm/stop 이 없는 로봇도, 자세를 한 번 쓸 뿐인 로봇도 (recycling-ws 처럼) 멈춘다. 답이 없으면 성공이라 하지 않는다
   CHECK_EQ(srf_manipulation::MoveGroupResult::CANCELLED, stop_moving([&](auto&) { CHECK(!srf_manipulation::stop_arm(context).success); }).error_code);
   {
     srf_engine::Context alone;  // 로봇이 없다

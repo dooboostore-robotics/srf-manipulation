@@ -269,7 +269,7 @@ srf_manipulation::MoveGroupNode move_group(context, "move_group", arm);   // 이
 
 - `moveit` 터미널: 메인 메뉴 키 `m` 으로 화면을 연다. `e` 목표 · 설정 (폼), `c` 손끝을 목표로, `p` 플래너, `s` 이름 붙은 자세, `l` 직선, `m` 계획만, `g` 실행, `u` 취소, `x` 정지, `w` 둘러보기 (먼저 묻는다, 3D 지도를 읽는 플래너일 때만 보인다). 지도에는 팔 · 계획 경로 · 목표가 보이고, 화면의 옆면은 목표가 있는 평면에서 반지름 대 높이를 그린다. 그 평면에 걸리는 3D 지도(`map_surface`)는 빨강으로 그린다. 웹과 Qt의 `MoveIt` 탭에는 팔 둘레의 3D 지도와 지금 카메라 점이, 3D 화면에는 목표 · 계획 경로 · 계획한 팔이 함께 보인다.
 
-- `manipulator`: joint 슬라이더, 그리퍼, 속도, 토크, 자세, E-STOP, Reset (AR) (`arm/reset` 서비스). 웹에는 관절마다 reset, 모터 전류 · 온도 · 에러, 손으로 움직인 팔 녹화도 있다.
+- `manipulator`: joint 슬라이더, 그리퍼, 속도, 토크, 자세, 팔 멈추기, Reset (AR) (`arm/reset` 서비스). 웹에는 관절마다 reset, 모터 전류 · 온도 · 에러, 손으로 움직인 팔 녹화도 있다.
 
 웹과 Qt 패널은 자세 이름을, 웹 패널은 관절 한계 · 바꿀 컨트롤러도 로봇에게 묻는다 (`moveit_planner` · `moveit_executor` 의 파라미터). App 이 말해 줄 것은 `ManipulatorWebOptions` 에 있다: 슬라이더가 나갈 토픽, 로봇에 `arm/set_torque_joints` 와 `ArmServoNode` 가 있는지, 자세 단추의 글. 고른 컨트롤러와 켠 표시는 주소에 남는다 (`controller` · `moveit` · `manipulator`). `configure()` 가 게이트웨이 RPC `moveit/send_goal` · `moveit/cancel` · `moveit/scrub` · `moveit/list_plugins` · `moveit/set_plugin` · `moveit/look_around` · `arm/set_torque` · `arm/set_torque_joints` · `arm/stop` · `arm/reset` 을 붙인다. 녹화할 때 나는 소리는 App 의 `buzzer` RPC 를 쓴다.
 

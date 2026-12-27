@@ -27,6 +27,7 @@ export function init(host, entry = {}) {
 
   const actions = buttonRow(body);
   let torqueOn = true;  // 하나라도 켜져 있다
+  let eStop = false, eStopTimer = 0;  // 걸린 동안 토크를 끌 수 없다 (켤 수는 있다)
   // 관절별 토크 (토크 먹힌 관절만 따로) — joint1~4 · 그리퍼. 줄마다 [T] 버튼
   const jointTorque = [true, true, true, true, true];
   const torqueToggles = [];
@@ -35,12 +36,21 @@ export function init(host, entry = {}) {
       say(b, jointTorque[i] ? 'T' : t('srf-manipulation.manipulator.off'));
       b.className = jointTorque[i] ? '' : 'danger';
       say(b, t((tr) => `${NAMES[i]}: ${jointTorque[i] ? tr('srf-manipulation.manipulator.torque_on') : tr('srf-manipulation.manipulator.torque_off_the_arm_moves')} (${tr('srf-manipulation.manipulator.press_to_change_it')})`), 'title');
+      b.disabled = eStop && jointTorque[i];
+      if (b.disabled) say(b, t('srf-manipulation.manipulator.torque_stays_on'), 'title');
     });
   }
   function setAllTorque(on) {
     torqueOn = on;
     jointTorque.fill(on);
-    host.setArmTorque(on);
+    host.setArmTorque(on).then((reply) => { if (!on) refused(reply, () => { torqueOn = true; jointTorque.fill(true); }); });
+    renderTorque();
+    renderJointTorque();
+  }
+  function refused(reply, undo) {
+    if (reply?.success !== false || !reply.message) return;
+    undo();
+    host.toast(t('srf-manipulation.manipulator.torque_not_changed_2', t(reply.message)));
     renderTorque();
     renderJointTorque();
   }
@@ -48,6 +58,7 @@ export function init(host, entry = {}) {
     if (!options.joint_torque) return setAllTorque(on);
     jointTorque[index] = on;
     host.rpc('arm/set_torque_joints', { mask: jointTorque.map((_, k) => (k === index ? (on ? '1' : '0') : '')).join(',') })
+      .then((reply) => refused(reply, () => { jointTorque[index] = !on; torqueOn = jointTorque.some(Boolean); }))
       .catch((error) => setLevel(status, t('srf-manipulation.manipulator.torque_not_changed_2', error.message), 'bad'));
     torqueOn = jointTorque.some(Boolean);
     renderTorque();
@@ -60,6 +71,8 @@ export function init(host, entry = {}) {
   function renderTorque() {
     say(torqueButton, torqueOn ? t('srf-manipulation.manipulator.torque_on') : t('srf-manipulation.manipulator.torque_off'));
     torqueButton.className = torqueOn ? 'primary' : 'danger';
+    torqueButton.disabled = eStop && torqueOn;
+    say(torqueButton, torqueButton.disabled ? t('srf-manipulation.manipulator.torque_stays_on') : '', 'title');
   }
   renderTorque();
 
@@ -74,7 +87,7 @@ export function init(host, entry = {}) {
       setLevel(status, t('srf-manipulation.manipulator.controller_not_switched_2', error.message), 'bad');
     }
   };
-  let moveError = '';  // 자세 단추 · E-STOP 이 안 된 까닭: 다음에 누를 때까지 관절 글 앞에 보인다
+  let moveError = '';  // 자세 단추 · 팔 멈추기가 안 된 까닭: 다음에 누를 때까지 관절 글 앞에 보인다
   const preset = async (mode) => {
     moveError = '';
     setAllTorque(true);
@@ -95,13 +108,14 @@ export function init(host, entry = {}) {
     }
     if (moveError) setLevel(status, moveError, 'bad');
   };
-  const estop = button(actions, 'E-STOP', async () => {
+  // 팔만 멈춘다. 로봇을 통째로 세우는 E-STOP 은 App 고르는 창에 있다
+  const stopArm = button(actions, t('srf-manipulation.manipulator.stop_arm'), async () => {
     moving = false;
-    setLevel(status, 'E-STOP …', 'warn');
+    setLevel(status, t('srf-manipulation.manipulator.stopping_the_arm'), 'warn');
     const response = await host.stopArm();
-    moveError = response.success ? '' : t((tr) => `E-STOP: ${response.message || tr('srf-manipulation.manipulator.it_did_not_reach_the')}`);  // 관절 글이 덮지 않게 남긴다
-    setLevel(status, moveError || `E-STOP: ${response.message}`, moveError ? 'bad' : 'warn');
-  }, 'danger');
+    moveError = response.success ? '' : t('srf-manipulation.manipulator.stop_arm_answer_2', t(response.message || 'srf-manipulation.manipulator.it_did_not_reach_the'));  // 관절 글이 덮지 않게 남긴다
+    setLevel(status, moveError || t('srf-manipulation.manipulator.stop_arm_answer_2', t(response.message)), moveError ? 'bad' : 'warn');
+  });
 
   const resetRow = document.createElement('div');
   resetRow.className = 'field';
@@ -392,7 +406,7 @@ export function init(host, entry = {}) {
 
   onMoveGroup(host, (found) => {
     robot = found;
-    poseButtons(actions, robot.poses, options, preset, estop);
+    poseButtons(actions, robot.poses, options, preset, stopArm);
     sliders.forEach((range, index) => {  // 로봇이 정한 관절 한계
       if (!Number.isFinite(robot.lower?.[index]) || !Number.isFinite(robot.upper?.[index])) return;
       updating = true;
@@ -402,6 +416,17 @@ export function init(host, entry = {}) {
     });
   });
   host.onTopic('joint_states', applyJointStates);
+  const showEStop = (on) => {
+    if (on === eStop) return;
+    eStop = on;
+    renderTorque();
+    renderJointTorque();
+  };
+  host.onTopic('hardware/e_stop', (message) => {  // 0.5 초마다 온다. 말이 없으면 (다른 로봇을 본다) 푼다: 막는 것은 로봇이 한다
+    clearTimeout(eStopTimer);
+    eStopTimer = setTimeout(() => showEStop(false), 2000);
+    showEStop(Boolean(message.data));
+  }, { kind: 15, qos: 'latched' });
   host.onTopic('arm_status', (message) => {
     const text = String(message?.data || '');
     const error = /err=([^;]+)/.exec(text);

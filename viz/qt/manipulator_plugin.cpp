@@ -57,10 +57,10 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   layout->setContentsMargins(8, 8, 8, 8);
   layout->setSpacing(5);
 
-  buttons_ = new QHBoxLayout();  // 자세 단추는 로봇이 말한 목록대로 E-STOP 앞에 들어간다 (load_poses)
+  buttons_ = new QHBoxLayout();  // 자세 단추는 로봇이 말한 목록대로 팔 멈추기 앞에 들어간다 (load_poses)
   torque_ = srf_viz::qt::say(new QPushButton(panel), "srf-manipulation.manipulator.torque_on");
-  auto* estop = new QPushButton("E-STOP", panel);
-  for (auto* button : {torque_, estop}) {
+  auto* stop = srf_viz::qt::say(new QPushButton(panel), "srf-manipulation.manipulator.stop_arm");  // 팔만. 로봇을 통째로 세우는 E-STOP 은 App 고르는 창에 있다
+  for (auto* button : {torque_, stop}) {
     buttons_->addWidget(button);
   }
   layout->addLayout(buttons_);
@@ -82,19 +82,21 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   };
   const auto apply_torque = [this, set_torque_button](bool on) {
     torque_on_ = on;
-    if (!torque_on_) {
-      moving_ = false;
-    }
+    QString refused;
     try {
-      host_->model().node().call_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>(
+      const auto reply = host_->model().node().call_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>(
           "arm/set_torque", srf_engine::msgs::SetBoolRequest{torque_on_});
+      if (!on && !reply.success) torque_on_ = true, refused = QObject::tr(reply.message.c_str());
     } catch (const std::exception& error) {
-      set_status(QObject::tr("srf-manipulation.manipulator.torque_not_changed").arg(QString::fromStdString(srf_engine::i18n::local_message(error))));
+      refused = QString::fromStdString(srf_engine::i18n::local_message(error));
     }
+    if (!torque_on_) moving_ = false;
+    move_error_ = refused.isEmpty() ? QString() : QObject::tr("srf-manipulation.manipulator.torque_not_changed").arg(refused);  // 다음에 누를 때까지 보인다
     set_torque_button();
   };
   connect(torque_, &QPushButton::clicked, this, [this, apply_torque] {
     apply_torque(!torque_on_);
+    if (!move_error_.isEmpty()) return;
     set_status(torque_on_ ? QObject::tr("srf-manipulation.manipulator.torque_on") : QObject::tr("srf-manipulation.manipulator.torque_off_the_arm_moves"));
   });
   set_torque_button();
@@ -190,14 +192,15 @@ void ManipulatorPlugin::initialize(VizHost& host) {
     set_status(QObject::tr("srf-manipulation.manipulator.moveit").arg(QString::fromStdString(pose)));
     send_move_preset(pose);
   };
-  connect(estop, &QPushButton::clicked, this, [this] {
+  connect(stop, &QPushButton::clicked, this, [this] {
     cancel_moveit_if_executing();
     moving_ = false;
     const auto response = srf_manipulation::stop_arm(host_->model().node().context());
-    const QString text = QString("E-STOP: %1").arg(QString::fromStdString(response.message));
+    const QString text = QObject::tr("srf-manipulation.manipulator.stop_arm_answer").arg(QObject::tr(response.message.c_str()));
     move_error_ = response.success ? QString() : text;  // refresh() 가 덮지 않게 남긴다
     status_->setStyleSheet(response.success ? "" : "color:#ff7070;");
     set_status(text);
+    if (response.success) note_until_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);  // refresh() 가 1 초에 열 번 쓴다: 읽을 만큼 둔다
   });
   connect(reset_button_, &QPushButton::clicked, this, [this] { reset_arm(); });
 
@@ -205,6 +208,12 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   host.add_dock(dock_, Qt::RightDockWidgetArea);
   move_client_ = std::make_unique<MoveClient>(host.model().node().context(),
                                               srf_manipulation::MOVE_ACTION);
+  e_stop_states_ = host.model().node().subscribe<srf_engine::msgs::Bool>(
+      "hardware/e_stop",
+      [this, model = &host.model()](const srf_engine::msgs::Bool& state) {  // 0.5 초마다 온다
+        if (model->from_focus()) e_stop_ms_ = state.data ? std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() : 0;
+      },
+      srf_engine::QOS_SENSOR_DATA);
   send_timer_ = new QTimer(this);
   connect(send_timer_, &QTimer::timeout, this, &ManipulatorPlugin::send_target);
   send_timer_->start(50);
@@ -219,6 +228,7 @@ void ManipulatorPlugin::shutdown() {
     return;
   }
   active_ = false;
+  e_stop_states_.cancel();
   if (send_timer_ != nullptr) {
     send_timer_->stop();
   }
@@ -385,25 +395,32 @@ void ManipulatorPlugin::set_slider_values(const std::array<double, 5>& positions
   updating_ = false;
 }
 
-void ManipulatorPlugin::set_status(const QString& text) {
-  if (status_ == nullptr) {
+void ManipulatorPlugin::set_status(const QString& text, bool routine) {
+  if (status_ == nullptr || (routine && std::chrono::steady_clock::now() < note_until_)) {
     return;
   }
   status_->setText(text);
   status_->setToolTip(text);  // 잘린 전체 내용은 툴팁으로
 }
 
+bool ManipulatorPlugin::e_stop_on() const {  // 2 초 넘게 말이 없으면 (다른 로봇을 본다) 막지 않는다
+  const std::int64_t at = e_stop_ms_;
+  return at != 0 && std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() - at < 2000;
+}
+
 void ManipulatorPlugin::refresh() {
   if (host_ == nullptr || status_ == nullptr) {
     return;
   }
+  torque_->setEnabled(!(torque_on_ && e_stop_on()));  // 막는 것은 로봇이 한다. 여기서는 보이기만
+  torque_->setToolTip(torque_->isEnabled() ? QString() : QObject::tr("srf-manipulation.manipulator.torque_stays_on"));
   if (move_handle_ && move_handle_->status() != srf_engine::GoalStatus::Accepted) {
     if (const std::string why = srf_manipulation::move_failure(move_handle_->result(0.0)); !why.empty()) move_error_ = QObject::tr("srf-manipulation.common.moveit_failed").arg(QString::fromStdString(why));
     move_handle_.reset();
   }
   const auto states = host_->model().joint_states();
   if (!states) {
-    set_status(move_error_.isEmpty() ? QObject::tr("srf-manipulation.manipulator.arm_no_joint_states") : move_error_);
+    set_status(move_error_.isEmpty() ? QObject::tr("srf-manipulation.manipulator.arm_no_joint_states") : move_error_, true);
     return;
   }
   load_poses();
@@ -446,7 +463,7 @@ void ManipulatorPlugin::refresh() {
     if (!move_error_.isEmpty()) text = move_error_ + "  |  " + text;
     status_->setStyleSheet(move_error_.isEmpty() ? "" : "color:#ff7070;");
   }
-  set_status(text);
+  set_status(text, true);
 }
 
 void ManipulatorPlugin::reset_arm() {

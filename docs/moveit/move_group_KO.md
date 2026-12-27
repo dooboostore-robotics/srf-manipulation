@@ -230,7 +230,7 @@ auto move = std::any_cast<srf_manipulation::MoveGroupResult>(result.result);
 
 - executor 는 실행할 때마다 먼저 controller 를 바꾼다 (`switch_controller`, 엄격하지 않게). 바꾸기에 실패하면 로그만 남기고, 그때 JTC 가 꺼져 있으면 `CONTROLLER_FAILED` 로 끝난다.
 - `moveit_*` 토픽은 출력뿐이다. 토픽 입력 (목표, preset, Plan, Execute) 을 다루는 코드는 소스에 있지만 **구독하지 않는다**. goal 은 `move_action` 이나 서비스로 준다.
-- 웹과 Qt `manipulator` 패널의 E-STOP 은 `"stop"` 을 내고 이어서 로봇의 `arm/stop` 을 부른다 (`srf_manipulation::stop_arm`, `stop_arm.hpp`). `arm/stop` 이 답하지 않으면 멈춘 것이 확인되지 않았다고 패널에 빨갛게 뜬다. 이것이 멈추는 것은 `move_group` 이 돌리는 움직임이다. 다른 길 (관절 명령 토픽, 정책) 로 움직이는 팔은 앱의 `arm/stop` 이 멈춰 줘야 멈춘다. `arm/stop` 이 스스로 `"stop"` 을 낸다면 자기 앱에만 내야 한다 (`net::app_id(context().id())`). 아니면 중계하는 뷰어가 다른 로봇에도 넘긴다.
+- 웹과 Qt `manipulator` 패널의 "팔 멈추기" 는 `"stop"` 을 내고 이어서 로봇의 `arm/stop` 을 부른다 (`srf_manipulation::stop_arm`, `stop_arm.hpp`). `arm/stop` 이 답하지 않으면 멈춘 것이 확인되지 않았다고 패널에 빨갛게 뜬다. 이것이 멈추는 것은 `move_group` 이 돌리는 움직임이다. 다른 길 (관절 명령 토픽, 정책) 로 움직이는 팔은 앱의 `arm/stop` 이 멈춰 줘야 멈춘다. `arm/stop` 이 스스로 `"stop"` 을 낸다면 자기 앱에만 내야 한다 (`net::app_id(context().id())`). 아니면 중계하는 뷰어가 다른 로봇에도 넘긴다. 이것은 E-STOP 이 아니다. E-STOP 은 로봇을 통째로 세우고 뷰어의 App 고르는 창에 있다 ([opencr-srf](https://github.com/dooboostore-robotics/opencr-srf/blob/main/README_KO.md#e-stop)).
 - goal 은 한 번에 하나씩 돈다. 실행 중에 온 새 goal 은 거절한다 (끼어들기 없음). 바꾸려면 먼저 취소해야 한다.
 - `target_pose.header.frame_id` 는 보지 않는다. 좌표는 늘 `base_link` 로 주어야 한다.
 

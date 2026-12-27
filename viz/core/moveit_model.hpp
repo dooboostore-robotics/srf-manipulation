@@ -77,7 +77,7 @@ class MoveitModel {
   // 명령. pose 가 있으면 목표 칸 대신 그 자세로 간다. 결과 Task 의 글은 안 된 까닭 ("" = 잘 됐다)
   srf_viz::core::Task<std::string> send(bool plan_only, const std::string& pose = {});
   srf_viz::core::Task<srf_viz::core::Unit> cancel();
-  srf_viz::core::Task<srf_engine::msgs::TriggerResponse> stop();  // 비상 정지 (stop_arm)
+  srf_viz::core::Task<srf_engine::msgs::TriggerResponse> stop();  // 팔 멈추기 (stop_arm)
   srf_viz::core::Task<srf_engine::msgs::SetBoolResponse> look_around(bool on);
 
  private:

@@ -9,7 +9,7 @@
 
 namespace srf_manipulation {
 
-// 비상 정지 단추의 길 (웹 · Qt 가 같이 쓴다). RViz MoveIt 의 Stop 처럼 trajectory_execution_event "stop" 을 먼저 낸다:
+// 팔 멈추기 단추의 길 (웹 · Qt 가 같이 쓴다). RViz MoveIt 의 Stop 처럼 trajectory_execution_event "stop" 을 먼저 낸다:
 // arm/stop 은 지금 자세를 한 번 쓸 뿐이라, MoveIt 이 움직이는 중이면 궤적이 다음 주기에 덮어쓴다. 받는 로봇은 이 스레드의 대상 (보는 로봇)
 inline srf_engine::msgs::TriggerResponse stop_arm(srf_engine::Context& context) {
   context.topics().publish("trajectory_execution_event", srf_engine::msgs::String{"stop"}, srf_engine::QOS_DEFAULT);

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `manipulator` panels (web · Qt): the torque buttons that would switch the torque off are greyed out while the robot's E-STOP is on, and a refusal is shown with its reason.
 - Every topic can be switched off and on while the node runs (`enable_moveit_state`, `enable_command`, …; see srf-engine).
 - Arm planning split out of [srf-engine](https://github.com/dooboostore-robotics/srf-engine) as its own repository (`srf_manipulation`, CMake target `srf::manipulation`), with its history. Header paths are unchanged (`srf/manipulation/...`, `srf/manipulation/arm_servo.hpp`, `srf/manipulation/arm_chain.hpp`).
 - MoveIt-style nodes: `MoveGroup` (`move_action`), `MoveItPlanner` (`moveit/plan`), `MoveItExecutor` (`moveit/execute`).
@@ -49,7 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - With two arm apps connected, the Qt planner box read the planner of any of them, and Stop in the terminal's MoveIt screen reached the wrong one. Both now go to the reference app ★.
 - The Qt `manipulator` panel makes its pose buttons from the robot's `pose_names`, as the web does. `STOW` and `HOME` were fixed, so a robot without a pose of that name refused the button.
 - A goal sent from the web or Qt panels that fails always says why (`move_failure()`): refused, ended without a result, robot gone, or built from another version. The web panels never asked for the result (new gateway RPC `moveit/get_result`), the Qt `moveit` tab overwrote the reason with the last `moveit_status`, and with no `move_group` the Qt buttons let the exception out of their slot. The web shows a request at once, and turns Plan, Execute and the pose buttons off while the arm moves, as Qt does.
-- E-STOP in the web and Qt `manipulator` panels stops a MoveIt motion (`stop_arm()`: `trajectory_execution_event` "stop", then `arm/stop`). `arm/stop` alone writes the present pose once, and the running trajectory overwrote it. Without an answer from `arm/stop` it is a failure, shown in red: the stop is not confirmed.
+- "Stop arm" (was named E-STOP) in the web and Qt `manipulator` panels stops a MoveIt motion (`stop_arm()`: `trajectory_execution_event` "stop", then `arm/stop`). `arm/stop` alone writes the present pose once, and the running trajectory overwrote it. Without an answer from `arm/stop` it is a failure, shown in red: the stop is not confirmed.
 - A motion whose controller goal another client cancels ends as `CANCELLED`, not as success.
 - A motor error in `arm_status` **during** a motion now stops the arm (`CONTROLLER_FAILED`, "ARM ERR"); before, only the next goal was refused and the motion ran to its end.
 - Destroying a node inside a running Context while one of its callbacks was running could touch members already freed: `moveit_planner`, `moveit_executor` now wait for their callbacks first.
