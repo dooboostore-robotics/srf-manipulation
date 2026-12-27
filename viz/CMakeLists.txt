@@ -1,7 +1,33 @@
-# Viewer plugins (Qt · web). Each library is built only where its srf-viz target and srf_manipulation::srf_manipulation exist, so this
+# Viewer plugins (core · TUI · Qt · web). Each library is built only where its srf-viz target and srf_manipulation::srf_manipulation exist, so this
 # folder can be added from srf-manipulation's own CMakeLists (after srf-viz) or straight from an app viewer:
 #   add_subdirectory(<srf-manipulation>/viz ${CMAKE_CURRENT_BINARY_DIR}/srf_manipulation_viz)
 # Adding it twice is safe (the targets are defined once). See README "Viewer plugins".
+#
+# core/  — Qt · 웹 · 터미널이 같이 쓰는 화면과 상관없는 모델 · 글 규칙 (srf_manipulation::viz_core)
+# tui/   — 터미널 화면 (srf_manipulation::viz_tui)   qt/ — Qt 패널 (srf_manipulation::viz_qt)   web/ — 웹 패널 (srf_manipulation::viz_web)   tests/ — 시험
+if(TARGET srf_viz::core AND TARGET srf_manipulation::srf_manipulation AND NOT TARGET srf_manipulation_viz_core)
+  add_library(srf_manipulation_viz_core STATIC core/moveit_actions.cpp core/moveit_model.cpp)
+  add_library(srf_manipulation::viz_core ALIAS srf_manipulation_viz_core)
+  target_include_directories(srf_manipulation_viz_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(srf_manipulation_viz_core PUBLIC srf_viz::core srf_manipulation::srf_manipulation)
+  target_compile_options(srf_manipulation_viz_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(TARGET srf_viz::tui AND TARGET srf_manipulation_viz_core AND NOT TARGET srf_manipulation_viz_tui)
+  add_library(srf_manipulation_viz_tui STATIC tui/moveit_page.cpp tui/moveit_plugin.cpp tui/moveit_side_view.cpp)
+  add_library(srf_manipulation::viz_tui ALIAS srf_manipulation_viz_tui)
+  target_link_libraries(srf_manipulation_viz_tui PUBLIC srf_manipulation::viz_core srf_viz::tui)
+  target_compile_options(srf_manipulation_viz_tui PRIVATE -Wall -Wextra -Wpedantic)
+  if(SRF_MANIPULATION_BUILD_TESTS)
+    get_target_property(_srf_manipulation_viz_engine_dir srf_engine SOURCE_DIR)  # 엔진 시험 틀 (srf-engine/tests)
+    add_executable(srf_manipulation_viz_tests tests/test_moveit.cpp ${_srf_manipulation_viz_engine_dir}/tests/test_main.cpp)
+    target_include_directories(srf_manipulation_viz_tests PRIVATE ${_srf_manipulation_viz_engine_dir}/tests)
+    target_link_libraries(srf_manipulation_viz_tests PRIVATE srf_manipulation::viz_tui)
+    target_compile_options(srf_manipulation_viz_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME srf_manipulation_viz_tests COMMAND srf_manipulation_viz_tests)
+  endif()
+endif()
+
 if(TARGET srf_viz::qt AND TARGET srf_manipulation::srf_manipulation AND NOT TARGET srf_manipulation_viz_qt)
   add_library(srf_manipulation_viz_qt STATIC qt/manipulator_plugin.cpp qt/moveit_plugin.cpp)
   add_library(srf_manipulation::viz_qt ALIAS srf_manipulation_viz_qt)
@@ -20,4 +46,4 @@ if(TARGET srf_viz::web AND TARGET srf_manipulation::srf_manipulation AND NOT TAR
   target_compile_options(srf_manipulation_viz_web PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-srf_engine_translations(srf_manipulation_viz_core srf_manipulation_viz_qt srf_manipulation_viz_web)  # ../artifacts/lang
+srf_engine_translations(srf_manipulation_viz_core srf_manipulation_viz_tui srf_manipulation_viz_qt srf_manipulation_viz_web)  # ../artifacts/lang

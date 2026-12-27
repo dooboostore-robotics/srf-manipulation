@@ -94,6 +94,7 @@ void MoveItPlugin::initialize(srf_viz::qt::VizHost& host) {
   view_->setObjectName("moveitView");
   view_->set_moveit_interactive(true);
   view_->set_camera_distance(1.25);
+  view_->show_drawings_of(host.scene());  // 플래너가 피하는 것: 3D 지도 · 카메라 점
   for (const char* layer : {"map", "global_costmap", "local_costmap", "scan", "imu", "odom", "filtered",
                             "plan", "local_plan", "trail", "logs", "tf"}) {
     view_->set_enabled(layer, false);

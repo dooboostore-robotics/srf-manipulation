@@ -68,7 +68,7 @@ flowchart LR
 
 마지막 확인은 모든 planner 가 받는 것과 같다. 그래서 비용이 잘못되면 길이 느려지거나 없어질 수는 있어도, 확인 안 된 길이 나가지는 않는다.
 
-얼마나 자주 되는지, 움직임이 얼마나 짧아지는지는 많은 장면에서 아직 안 쟀다. 그래서 기본이 아니다.
+작업대 여덟 개에서 잰 값은 아래에 있다. RRTConnect 와 비슷하게 도착했지만 계획이 느리고 움직임이 짧아지지도 않아서 기본이 아니다.
 
 ## 잰 값
 
@@ -83,7 +83,17 @@ flowchart LR
 - 계획 시간은 지도 읽기를 넣은 것이고, 찾은 계획만 셌다.
 - 둘러보기는 팔 자세 65 개다. 진짜 팔에서 얼마나 걸리는지는 안 쟀다.
 - `smallest_piece` 는 지도에서 떠 있는 작은 조각을 버린다. 깊이 카메라의 가짜 칸을 가려 주지만, 진짜 작은 물건도 가릴 수 있다. 진짜 로봇에서는 그것을 재 보지 않고 켜면 안 된다.
-- 아직 숫자가 없는 것: `unseen_space: free`, `smallest_piece` 없는 `swept_free`, `allowed_touch_objects` 로 쥐기, 많은 장면에서 `TrajOptPlanner` 의 성공률.
+- 아직 숫자가 없는 것: `smallest_piece` 없는 `swept_free`, `allowed_touch_objects` 로 쥐기.
+
+작업대에 고정된 팔 (`srf-examples/tests/manipulator`, 시뮬, 2026-12-27): 물건이 다른 작업대 8 개, 길 29 개, `unseen_space: free`, 둘러보기 29 자세 뒤. 닿음은 MuJoCo 가 본 것이다.
+
+| Planner | 도착 | 거절 | 못 감 | 닿음 | 계획 시간, 평균 | 움직인 시간, 평균 |
+|---|---|---|---|---|---|---|
+| `CartesianPlanner`, 지도 없이 (길 30 개) | 23 | 0 | 7 | 11 | 1 ms | 2.6 s |
+| `CartesianPlanner` | 10 | 19 | 0 | 0 | 45 ms | 3.2 s |
+| `JointSpacePlanner` | 10 | 19 | 0 | 0 | 45 ms | 2.7 s |
+| `RRTConnectPlanner` | 19 | 9 | 1 | 1 | 68 ms | 3.3 s |
+| `TrajOptPlanner` | 20 | 9 | 0 | 0 | 453 ms | 3.7 s |
 
 ## 인터페이스 (플러그인 약속)
 

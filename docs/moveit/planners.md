@@ -68,7 +68,7 @@ flowchart LR
 
 The final check is the same one every planner gets, so a wrong cost can make a path slower or missing, not unchecked.
 
-How often it succeeds, and how much shorter its motions are, has not been measured over many scenes, which is why it is not the default.
+Eight benches were measured (below). It arrived about as often as RRTConnect, but planning is slower and the motions are not shorter, which is why it is not the default.
 
 ## Measured
 
@@ -83,7 +83,17 @@ Simulation on a laptop, 2026-12-24 (`srf-examples/tests/arm-planning`): a Turtle
 - Planning time includes reading the map, and counts only plans that were found.
 - Looking around is 65 arm poses. How long that takes on a real arm has not been measured.
 - `smallest_piece` drops small floating pieces of the map. It hides false cells of the depth camera, and could hide a real small thing: do not switch it on for a real robot without measuring that.
-- No numbers yet: `unseen_space: free`, `swept_free` without `smallest_piece`, grasping with `allowed_touch_objects`, and the success of `TrajOptPlanner` over many scenes.
+- No numbers yet: `swept_free` without `smallest_piece`, and grasping with `allowed_touch_objects`.
+
+An arm fixed to a bench (`srf-examples/tests/manipulator`, simulation, 2026-12-27): 8 benches with different objects, 29 ways, `unseen_space: free`, after looking around from 29 poses. Contact is what MuJoCo saw.
+
+| Planner | Reached | Refused | Missed | Touched | Planning, mean | Motion, mean |
+|---|---|---|---|---|---|---|
+| `CartesianPlanner`, without the map (30 ways) | 23 | 0 | 7 | 11 | 1 ms | 2.6 s |
+| `CartesianPlanner` | 10 | 19 | 0 | 0 | 45 ms | 3.2 s |
+| `JointSpacePlanner` | 10 | 19 | 0 | 0 | 45 ms | 2.7 s |
+| `RRTConnectPlanner` | 19 | 9 | 1 | 1 | 68 ms | 3.3 s |
+| `TrajOptPlanner` | 20 | 9 | 0 | 0 | 453 ms | 3.7 s |
 
 ## Interface (plugin contract)
 

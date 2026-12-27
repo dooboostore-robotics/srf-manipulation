@@ -1,0 +1,106 @@
+#pragma once
+// MoveIt 화면 모델 (MVVM): 보는 앱의 moveit_status · moveit_state · 계획 궤적, 고르는 값 (목표 · 그리퍼 · 직선 · 허용 · 속도 · 플래너),
+// 앱에서 읽은 목록 (플래너 · 자세 이름 · 3D 지도를 읽는지), 명령 (계획 · 실행 · 자세 · 취소 · 정지 · 둘러보기).
+// 지키는 규칙: 둘러보기는 화면이 사람에게 물은 뒤에만 부른다 · 3D 지도를 안 읽는 앱에는 둘러보기를 내지 않는다 · 막히는 일은 Bus 작업 스레드 → Task.
+#include <array>
+#include <chrono>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "core/moveit_text.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/msgs/rcl_interfaces.hpp"
+#include "srf_manipulation/msgs.hpp"
+#include "srf_viz/core/lifetime.hpp"
+#include "srf_viz/core/task.hpp"
+#include "srf_viz/core/topic_slot.hpp"
+
+namespace srf_viz::core {
+class Bus;
+class Frames;
+class Store;
+}  // namespace srf_viz::core
+
+namespace srf_manipulation::viz {
+
+class MoveitActions;
+
+// 고르는 값 (화면 칸). 목표는 손끝 (base_link, m) 과 pitch (deg). 그리퍼 · 허용 · 속도는 화면 단위
+struct MoveitSetup {
+  double x = 0.2, y = 0.0, z = 0.2;
+  double pitch = 0.0;      // deg
+  double grip = -1.0;      // mm, 음수 = 지금 그리퍼 그대로
+  double tolerance = 0.0;  // pitch 허용 (deg)
+  double speed = 1.0;      // ×
+  bool cartesian = true;   // 직선 (Cartesian)
+  std::string planner;     // 빈 = 앱 기본
+};
+
+class MoveitModel {
+ public:
+  // 앱에서 읽은 것: 플래너 목록 (move_group/query_planner_interface) · 자세 이름 · 3D 지도를 읽는지 (moveit_planner)
+  struct Catalog {
+    std::string default_planner;       // 앱 기본 플래너의 이름
+    std::vector<std::string> planners;  // goal.planner_id 로 고를 수 있는 것
+    std::vector<std::string> poses;     // 자세 이름
+    bool reads_world = false;           // 3D 지도를 읽는다 → 둘러보기를 낸다
+  };
+
+  MoveitModel(srf_viz::core::Bus& bus, srf_viz::core::Store& store, const srf_viz::core::Frames& frames);
+  ~MoveitModel();
+  MoveitModel(const MoveitModel&) = delete;
+  MoveitModel& operator=(const MoveitModel&) = delete;
+
+  [[nodiscard]] std::string status() const;  // moveit_status 글 ("" = 아직 없다)
+  [[nodiscard]] MoveitState state() const;   // moveit_state 를 읽은 것
+  [[nodiscard]] srf_viz::core::TopicSlot<srf_engine::msgs::Path>& arm() { return arm_; }    // 팔 (base_link)
+  [[nodiscard]] srf_viz::core::TopicSlot<srf_engine::msgs::Path>& path() { return path_; }  // 계획한 손끝 경로
+  // 3D 지도 (map_surface) 의 점 가운데 yaw 방향 평면에서 두께 (m) 안에 든 것: {그 방향의 거리, 높이} (base_link). 지도나 TF 가 없으면 빈다
+  [[nodiscard]] std::vector<std::array<double, 2>> world_slice(double yaw, double thickness);
+
+  [[nodiscard]] MoveitSetup& setup() { return setup_; }
+  // 목표 칸을 손으로 고쳤는지 — 고쳤으면 손끝을 더 따라가지 않는다
+  void mark_edited() { edited_ = true; }
+  // 아직 안 고쳤으면 목표를 손끝에 맞춘다 (화면 tick). 현재 자세 단추는 use_current_pose
+  void follow_current();
+  void use_current_pose();
+  [[nodiscard]] const Catalog& catalog() const { return catalog_; }
+  // 보는 앱이 바뀌면 다시, 목록이 비었으면 3 초마다 다시 (화면 tick)
+  void load_catalog();
+
+  // 마지막 결과 글 (안 된 까닭 · 된 일). 화면이 쓴다
+  [[nodiscard]] const std::string& notice() const { return notice_; }
+  void set_notice(std::string notice) { notice_ = std::move(notice); }
+
+  // 명령. pose 가 있으면 목표 칸 대신 그 자세로 간다. 결과 Task 의 글은 안 된 까닭 ("" = 잘 됐다)
+  srf_viz::core::Task<std::string> send(bool plan_only, const std::string& pose = {});
+  srf_viz::core::Task<srf_viz::core::Unit> cancel();
+  srf_viz::core::Task<srf_engine::msgs::TriggerResponse> stop();  // 비상 정지 (stop_arm)
+  srf_viz::core::Task<srf_engine::msgs::SetBoolResponse> look_around(bool on);
+
+ private:
+  [[nodiscard]] srf_manipulation::MoveGroupGoal goal(bool plan_only, const std::string& pose) const;
+
+  srf_viz::core::Bus& bus_;
+  srf_engine::Context& context_;
+  srf_viz::core::TopicSlot<srf_engine::msgs::String>& status_;
+  srf_viz::core::TopicSlot<srf_engine::msgs::String>& state_;
+  srf_viz::core::TopicSlot<srf_engine::msgs::Path>& arm_;
+  srf_viz::core::TopicSlot<srf_engine::msgs::Path>& path_;
+  srf_viz::core::TopicSlot<srf_engine::msgs::PointCloud2>& world_;
+  const srf_viz::core::Frames& frames_;
+  std::shared_ptr<const srf_engine::msgs::PointCloud2> world_seen_;  // world_points_ 를 푼 메시지
+  std::vector<float> world_points_;                                   // x y z …
+  std::shared_ptr<MoveitActions> actions_;  // 작업 스레드 일이 붙잡는다
+  MoveitSetup setup_;
+  bool edited_ = false;
+  Catalog catalog_;
+  bool loaded_ = false;
+  std::string catalog_app_;  // 이 목록이 누구의 것인지
+  std::chrono::steady_clock::time_point retry_at_{};
+  std::string notice_;
+  srf_viz::core::Lifetime lifetime_;
+};
+
+}  // namespace srf_manipulation::viz

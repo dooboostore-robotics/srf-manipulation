@@ -262,6 +262,9 @@ export function init(host, entry = {}) {
         if (c && d) { context.beginPath(); context.moveTo(c.x, c.y); context.lineTo(d.x, d.y); context.stroke(); }
       }
 
+      // 플래너가 피하는 것: 3D 지도 · 카메라 점 (3D 화면에서 켜 둔 것만)
+      host.draw.layers3d(context, ['map_surface', 'map_surface_loaded', 'camera_points'], { camera, width, height }, 'base_link');
+
       // 계획된 TCP 궤적 (Qt Viz와 동일한 moveit_path).
       const path = host.latest('moveit_path');
       if (path && Array.isArray(path.poses) && path.poses.length > 1) {
@@ -557,6 +560,33 @@ export function init(host, entry = {}) {
     requestAnimationFrame(draw);
   }
   requestAnimationFrame(draw);
+
+  // 3D 화면에도 (Qt 와 같다): 계획한 손끝 길 · 목표 · 계획 자세의 팔
+  host.addOverlay({
+    key: 'moveit', topics: ['moveit_path', 'moveit_target_pose', 'moveit_arm'], label: t('srf-manipulation.moveit.plan_and_target'), tool: 'MoveIt', color: '#5fd3a0', order: 85, draw2d() {},
+    draw3d(ctx, { project3d }) {
+      const base = host.frameTransform('base_link');
+      if (!base) return;
+      const c = Math.cos(base.yaw), s = Math.sin(base.yaw);
+      const at = ({ x, y, z }) => project3d(base.x + c * x - s * y, base.y + s * x + c * y, (base.z || 0) + z);
+      const arm = host.latest('moveit_arm');
+      if (arm?.poses?.length) host.draw.mesh3d(host.urdfVisuals(host.urdfPosedLinks(arm)), base, { color: [106, 169, 255], alpha: 0.35 });
+      const points = (host.latest('moveit_path')?.poses ?? []).map((stamped) => at(stamped.pose.position)).filter(Boolean);
+      ctx.save();
+      if (points.length > 1) {
+        ctx.strokeStyle = '#5fd3a0', ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (const point of points) ctx.lineTo(point.x, point.y);
+        ctx.stroke();
+      }
+      const target = host.latest('moveit_target_pose')?.pose?.position, point = target && at(target);
+      if (point) {
+        ctx.strokeStyle = '#ffdc5a', ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.arc(point.x, point.y, 8, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+    },
+  });
 
   const body = host.addPanel('MoveIt');
   const status = row(body, t('srf-manipulation.moveit.status'));
@@ -977,6 +1007,7 @@ export function init(host, entry = {}) {
   button(lookRow, t('srf-manipulation.common.stop'), () => look(false), 'danger');
   const lookNote = document.createElement('span');
   lookNote.className = 'muted';
+  lookNote.style.cssText = 'grid-column: 1 / -1; flex-basis: 100%';  // 단추 아래 한 줄: 옆에 두면 단추가 글 높이만큼 늘어난다
   say(lookNote, t('srf-manipulation.moveit.the_arm_passes_places_it'));
   lookRow.append(lookNote);
 
