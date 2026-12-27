@@ -416,7 +416,7 @@ SRF_TEST(arm_stop_stays_in_its_own_robot) {
   };
   srf_engine::Context a(options("a", 9583)), b(options("b", 9584));
   auto with_relay = options("viz", 9585);
-  with_relay.network.relay = true, with_relay.network.add_server("127.0.0.1", 9583), with_relay.network.add_server("127.0.0.1", 9584);
+  with_relay.network.relay.enabled = true, with_relay.network.add_server("127.0.0.1", 9583), with_relay.network.add_server("127.0.0.1", 9584);
   srf_engine::Context viz(with_relay);
   srf_engine::Node status(a, "robot_status"), other(b, "other");
   std::atomic<int> heard_a{0}, heard_b{0};
