@@ -131,25 +131,16 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
             return result;
           });
 
-  // moveit_msgs/srv/QueryPlannerInterfaces → {planner_interfaces: [{name, pipeline_id, planner_ids}]}
-  rpc.add("moveit/query_planner_interface",
-          [&context](const srf_engine::Json&, const WebRpc::Notify&) {
-            const auto response = context.services().call<QueryPlannerInterfacesRequest, QueryPlannerInterfacesResponse>(
-                std::string("move_group/") + QUERY_PLANNERS_SERVICE, QueryPlannerInterfacesRequest{});
-            srf_engine::Json list = srf_engine::Json::array();
-            for (const auto& item : response.planner_interfaces) {
-              srf_engine::Json ids = srf_engine::Json::array();
-              for (const auto& id : item.planner_ids) ids.push(srf_engine::Json(id));
-              srf_engine::Json one = srf_engine::Json::object();
-              one["name"] = item.name;
-              one["pipeline_id"] = item.pipeline_id;
-              one["planner_ids"] = std::move(ids);
-              list.push(std::move(one));
-            }
-            srf_engine::Json result = srf_engine::Json::object();
-            result["planner_interfaces"] = std::move(list);
-            return result;
-          });
+  // 플래너 목록과 지금 것 · 바꾸기 ({plugin: type}): moveit_planner 의 서비스 JSON 그대로
+  rpc.add("moveit/list_plugins", [&context](const srf_engine::Json&, const WebRpc::Notify&) {
+    const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::String>("moveit_planner/list_plugins", srf_engine::msgs::String{});
+    return srf_engine::Json::parse(response.data).value_or(srf_engine::Json::object());
+  });
+  rpc.add("moveit/set_plugin", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+    const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::String>(
+        "moveit_planner/set_plugin", srf_engine::msgs::String{params["plugin"].as_string()});
+    return srf_engine::Json::parse(response.data).value_or(srf_engine::Json::object());
+  });
 
   // {on} — 팔이 못 본 곳을 지난다: 사람이 누를 때만 부른다
   rpc.add("moveit/look_around",

@@ -264,14 +264,14 @@ srf_manipulation::MoveGroupNode move_group(context, "move_group", arm);   // 이
 | 웹 | `srf_manipulation::viz_web` (`viz/web/srf_manipulation_web_plugins.hpp`) | `srf_manipulation::viz::register_web_plugins(registry, {"moveit", "manipulator"});` | `moveit`, `manipulator` |
 | 터미널 | `srf_manipulation::viz_tui` (`viz/tui/moveit_plugin.hpp`; 모델은 `viz/core` = `srf_manipulation::viz_core`) | `registry.add("moveit", [] { return std::make_unique<srf_manipulation::viz::MoveitTuiPlugin>(); });` | `moveit` (목표 · 설정 · 플래너 · 이름 붙은 자세 · 계획만 · 실행 · 취소 · 정지 · 둘러보기) |
 
-- `moveit`: TCP 목표를 끌고, 계획하고, 막대로 미리 보고, 실행 · 취소한다. 플래너 목록은 로봇에게 받는다 (`move_group/query_planner_interface`). "기본" 은 `planner_id` 를 비운다. 3D 지도를 읽는 플래너 (`read_esdf_world`) 면 `move_group/look_around` 를 시작하는 단추가 보이고, 둘레를 비웠는지 먼저 묻는다.
+- `moveit`: TCP 목표를 끌고, 계획하고, 막대로 미리 보고, 실행 · 취소한다. 플래너 상자는 로봇이 지금 쓰는 플래너를 보이고, 고르면 바꾼다 (`moveit_planner/list_plugins` · `set_plugin`). srf-nav 의 경로 계획기 상자와 같다: 화면의 goal 은 `planner_id` 를 적지 않으므로, 미션이 보낸 것까지 플래너를 안 적은 모든 goal 이 고른 것을 따른다. 다른 화면에서 바꾼 것도 몇 초 안에 보이고, 안 되면 까닭을 보인다. 3D 지도를 읽는 플래너 (`read_esdf_world`) 면 `move_group/look_around` 를 시작하는 단추가 보이고, 둘레를 비웠는지 먼저 묻는다.
 ![시뮬레이터에서 본 웹 moveit 패널: 팔에서 떼어 끌어 둔 TCP 목표와 닿는 공간](docs/images/moveit-panel.png)
 
 - `moveit` 터미널: 메인 메뉴 키 `m` 으로 화면을 연다. `e` 목표 · 설정 (폼), `c` 손끝을 목표로, `p` 플래너, `s` 이름 붙은 자세, `l` 직선, `m` 계획만, `g` 실행, `u` 취소, `x` 정지, `w` 둘러보기 (먼저 묻는다, 3D 지도를 읽는 플래너일 때만 보인다). 지도에는 팔 · 계획 경로 · 목표가 보이고, 화면의 옆면은 목표가 있는 평면에서 반지름 대 높이를 그린다. 그 평면에 걸리는 3D 지도(`map_surface`)는 빨강으로 그린다. 웹과 Qt의 `MoveIt` 탭에는 팔 둘레의 3D 지도와 지금 카메라 점이, 3D 화면에는 목표 · 계획 경로 · 계획한 팔이 함께 보인다.
 
 - `manipulator`: joint 슬라이더, 그리퍼, 속도, 토크, 자세, E-STOP, Reset (AR) (`arm/reset` 서비스). 웹에는 관절마다 reset, 모터 전류 · 온도 · 에러, 손으로 움직인 팔 녹화도 있다.
 
-웹과 Qt 패널은 자세 이름을, 웹 패널은 관절 한계 · 바꿀 컨트롤러도 로봇에게 묻는다 (`moveit_planner` · `moveit_executor` 의 파라미터). App 이 말해 줄 것은 `ManipulatorWebOptions` 에 있다: 슬라이더가 나갈 토픽, 로봇에 `arm/set_torque_joints` 와 `ArmServoNode` 가 있는지, 자세 단추의 글. 고른 플래너 · 컨트롤러와 켠 표시는 주소에 남는다 (`planner` · `controller` · `moveit` · `manipulator`). `configure()` 가 게이트웨이 RPC `moveit/send_goal` · `moveit/cancel` · `moveit/scrub` · `moveit/query_planner_interface` · `moveit/look_around` · `arm/set_torque` · `arm/set_torque_joints` · `arm/stop` · `arm/reset` 을 붙인다. 녹화할 때 나는 소리는 App 의 `buzzer` RPC 를 쓴다.
+웹과 Qt 패널은 자세 이름을, 웹 패널은 관절 한계 · 바꿀 컨트롤러도 로봇에게 묻는다 (`moveit_planner` · `moveit_executor` 의 파라미터). App 이 말해 줄 것은 `ManipulatorWebOptions` 에 있다: 슬라이더가 나갈 토픽, 로봇에 `arm/set_torque_joints` 와 `ArmServoNode` 가 있는지, 자세 단추의 글. 고른 컨트롤러와 켠 표시는 주소에 남는다 (`controller` · `moveit` · `manipulator`). `configure()` 가 게이트웨이 RPC `moveit/send_goal` · `moveit/cancel` · `moveit/scrub` · `moveit/list_plugins` · `moveit/set_plugin` · `moveit/look_around` · `arm/set_torque` · `arm/set_torque_joints` · `arm/stop` · `arm/reset` 을 붙인다. 녹화할 때 나는 소리는 App 의 `buzzer` RPC 를 쓴다.
 
 각 라이브러리는 그 srf-viz 대상과 `srf_manipulation::srf_manipulation` 이 있는 곳에서만 빌드된다. 뷰어 앱은 srf-viz 빌드 안에서 빌드되므로, 앱 뷰어가 직접 `viz/` 를 추가한다 — 여러 번 추가해도 안전하다:
 

@@ -3,6 +3,54 @@ import { button, buttonRow, parseFields, row, setLevel } from './util.js';
 import { drawParts } from '../mesh3d.js';
 import { goalError, keptSelect, onMoveGroup, poseButtons } from './move_group.js';
 
+// 플래너 고르기 (nav 의 경로 계획기 칸과 같다): 목록 · 지금 것은 앱이 말하고 (moveit_planner/list_plugins), 고르면 바로 바꾼다 (moveit_planner/set_plugin).
+// 플래너를 안 적은 모든 목표가 이것을 쓴다. 플러그인은 App 마다 다르니 기준 ★ 에게만
+function plannerChoice(host, grid, changed) {
+  const field = document.createElement('div');
+  field.className = 'moveit-field';
+  const name = say(document.createElement('label'), t('srf-manipulation.moveit.planner'));
+  const select = document.createElement('select');
+  select.className = 'value-button';
+  const note = document.createElement('div');
+  note.className = 'muted';
+  note.style.cssText = 'font-size:11px;line-height:1.4';
+  field.append(name, select, note);
+  grid.append(field);
+  let turn = 0, shown = '';  // 늦게 온 옛 답은 버린다 · 같은 목록이면 다시 그리지 않는다 (펼쳐 둔 칸이 닫힌다)
+  const read = async () => {
+    const mine = ++turn;
+    let answer = {}, problem = '';
+    try { answer = await host.rpc('moveit/list_plugins'); } catch (error) { problem = error.message; }
+    if (mine !== turn) return;
+    const { available = [], current = '' } = answer;  // id 는 type 그대로라 available 이 목록의 전부다
+    const types = available.map((item) => item.type);
+    if (shown !== JSON.stringify(types)) {
+      shown = JSON.stringify(types);
+      select.replaceChildren(...types.map((type) => new Option(type.replace(/^.*\//, ''), type)));
+    }
+    select.value = current;
+    select.disabled = !types.length;
+    say(note, problem ? t('srf-manipulation.moveit.cannot_read', problem) : t(available.find((item) => item.type === current)?.description ?? ''));
+  };
+  select.addEventListener('change', async () => {
+    const plugin = select.value;
+    ++turn;
+    select.disabled = true;
+    host.noteReferenceOnly(t('srf-manipulation.moveit.planner'));
+    try {
+      const answer = await host.rpc('moveit/set_plugin', { plugin });
+      if (!answer.ok) throw new Error(answer.error);
+      changed();
+    } catch (error) {
+      host.toast(t('srf-manipulation.moveit.not_switched', error.message));
+    }
+    read();
+  });
+  setInterval(() => { if (grid.offsetParent !== null) read(); }, 2000);  // 다른 화면에서 바꾼 것도 보인다
+  window.addEventListener('app-reference', read);
+  read();
+}
+
 export function init(host, entry = {}) {
   // MoveIt 뷰가 구독하는 토픽을 Subscriptions 패널에 MoveIt 소유로 표시한다.
   // 이미 gateways가 구독 중이면 재구독하지 않는다.
@@ -705,14 +753,7 @@ export function init(host, entry = {}) {
   say(toleranceInput.parentElement, t('srf-manipulation.moveit.may_tilt_this_much_from'), 'title');
   const gripInput = numeric(t('srf-manipulation.moveit.grip'), 0.0, 0.1);
   const speedInput = numeric(t('srf-manipulation.moveit.speed'), 1.0, 0.1);
-  const plannerWrap = document.createElement('div');
-  plannerWrap.className = 'moveit-field';
-  const plannerLabel = document.createElement('label');
-  say(plannerLabel, t('srf-manipulation.moveit.planner'));
-  const planner = keptSelect(host, 'planner');
-  const plannerSelect = planner.select;
-  plannerWrap.append(plannerLabel, plannerSelect);
-  grid.append(plannerWrap);
+  plannerChoice(host, grid, () => schedulePreview());
   const controllerWrap = document.createElement('div');
   controllerWrap.className = 'moveit-field';
   const controllerLabel = document.createElement('label');
@@ -789,7 +830,6 @@ export function init(host, entry = {}) {
       pitch_tolerance: Number(toleranceInput.value),
       grip: Number(gripInput.value),
       speed: Number(speedInput.value) || 1.0,
-      planner_id: plannerSelect.value,
       controller: controllerSelect.value,
       cartesian: cartesian.checked,
       plan_only: planOnly,
@@ -830,7 +870,6 @@ export function init(host, entry = {}) {
     keepOff();
     schedulePreview();
   });
-  plannerSelect.addEventListener('change', schedulePreview);
 
   const gripRow = document.createElement('div');
   gripRow.className = 'field';
@@ -1013,7 +1052,6 @@ export function init(host, entry = {}) {
 
   onMoveGroup(host, (robot) => {
     poseButtons(presetRow, robot.poses, entry.options || {}, preset);
-    planner.fill(robot.planners.flatMap((item) => item.planner_ids), t(robot.planners[0].name));
     lookRow.style.display = robot.readsWorld ? '' : 'none';
   });
 

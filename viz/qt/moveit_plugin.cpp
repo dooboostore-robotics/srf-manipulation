@@ -23,7 +23,9 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 
+#include "core/moveit_text.hpp"
 #include "srf_engine/math.hpp"
 #include "srf_manipulation/codecs.hpp"
 #include "srf_manipulation/move_failure.hpp"
@@ -136,6 +138,7 @@ void MoveItPlugin::shutdown() {
   if (scrub_timer_ != nullptr) {
     scrub_timer_->stop();
   }
+  if (planners_answer_.valid()) planners_answer_.wait();  // 노드를 쓰는 중이다
   handle_.reset();
   if (client_) {
     client_->shutdown();
@@ -191,15 +194,16 @@ void MoveItPlugin::build_dock() {
   grid->addWidget(cartesian_, 2, 2, 1, 2);
   planner_ = new QComboBox(panel);
   planner_->setObjectName("moveitPlanner");
-  planner_->addItem(QString(), "");
-  srf_viz::qt::on_language(planner_, [this] {
-    planner_->setItemText(0, QObject::tr("srf-manipulation.common.default"));
-    planners_loaded_ = false, planners_retry_ = 0.0;  // 기본의 이름이 든 글은 목록과 함께 다시
-  });  // 나머지는 로봇이 말한 목록 (load_planners)
+  planner_note_ = new QLabel(panel);
+  planner_note_->setObjectName("moveitPlannerNote");
+  planner_note_->setWordWrap(true);
+  planner_note_->setStyleSheet("color:#7f899b;");
+  srf_viz::qt::on_language(planner_, [this] { planners_retry_ = 0.0; });  // 설명은 목록과 함께 다시
   grid->addWidget(srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.planner"), 3, 0);
   grid->addWidget(planner_, 3, 1, 1, 3);
-  grid->addWidget(srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.pitch_2"), 4, 0);
-  grid->addWidget(pitch_tolerance_, 4, 1);
+  grid->addWidget(planner_note_, 4, 0, 1, 4);
+  grid->addWidget(srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.pitch_2"), 5, 0);
+  grid->addWidget(pitch_tolerance_, 5, 1);
   layout->addLayout(grid);
   auto* hint = srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.moveit_tab_drag_x_y");
   hint->setWordWrap(true);
@@ -258,7 +262,7 @@ void MoveItPlugin::build_dock() {
             [target_changed](double) { target_changed(); });
   }
   QObject::connect(cartesian_, &QCheckBox::toggled, dock_, [target_changed](bool) { target_changed(); });
-  QObject::connect(planner_, qOverload<int>(&QComboBox::activated), dock_, [target_changed](int) { target_changed(); });
+  QObject::connect(planner_, qOverload<int>(&QComboBox::activated), dock_, [this](int) { set_planner(planner_->currentData().toString().toStdString()); });
   QObject::connect(current_button_, &QPushButton::clicked, dock_, [this] { set_target_from_current(); });
   QObject::connect(plan_button_, &QPushButton::clicked, dock_, [this] { plan(); });
   QObject::connect(execute_button_, &QPushButton::clicked, dock_, [this] { execute(); });
@@ -312,7 +316,6 @@ void MoveItPlugin::send_goal(bool plan_only, const std::string& preset) {
   goal.grip = gripper_ != nullptr ? gripper_->value() / 1000.0 : -1.0;
   goal.preset = preset;
   goal.goal_orientation_tolerance = pitch_tolerance_->value() * 3.14159265358979323846 / 180.0;
-  goal.planner_id = planner_->currentData().toString().toStdString();
   if (preset.empty()) {
     const double pitch = pitch_->value() * 3.14159265358979323846 / 180.0;
     const double yaw = std::atan2(y_->value(), x_->value() + 0.08);
@@ -355,35 +358,61 @@ void MoveItPlugin::send_scrub(int index) {
   }
 }
 
-// ★ 로봇의 플래너 목록 (move_group/query_planner_interface) 과 3D 지도를 읽는지 (moveit_planner 의 read_esdf_world). 답이 없으면 3 초 뒤 다시
+// ★ 로봇의 플래너 목록과 지금 것 (3 초마다: 다른 화면에서 바꾼 것도 보인다), 3D 지도를 읽는지 (read_esdf_world, 한 번)
 void MoveItPlugin::load_planners() {
-  const std::string robot = host_->model().focus_robot();
-  if ((planners_loaded_ && robot == planners_robot_) || steady_seconds() < planners_retry_) return;
-  planners_retry_ = steady_seconds() + 3.0;
-  planners_loaded_ = false;
   auto& node = host_->model().node();
-  try {
-    const auto response = node.call_service<QueryPlannerInterfacesRequest, QueryPlannerInterfacesResponse>(
-        std::string("move_group/") + QUERY_PLANNERS_SERVICE, QueryPlannerInterfacesRequest{});
-    if (response.planner_interfaces.empty()) return;
-    const QString kept = planner_->currentData().toString();
-    planner_->clear();
-    planner_->addItem(QObject::tr("srf-manipulation.moveit.default").arg(QObject::tr(response.planner_interfaces.front().name.c_str())), "");
-    for (const auto& item : response.planner_interfaces) {
-      for (const auto& id : item.planner_ids) {
-        const QString text = QString::fromStdString(id);
-        planner_->addItem(text.section('/', -1), text);
+  const std::string robot = host_->model().focus_robot();
+  if (robot != planners_robot_) planners_robot_ = robot, planners_retry_ = 0.0, world_loaded_ = false, planners_stale_ = planners_answer_.valid();
+  if (planners_answer_.valid()) {
+    if (planners_answer_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    try {
+      const auto choice = planner_choice(planners_answer_.get());
+      if (std::exchange(planners_stale_, false)) return;
+      QStringList types;
+      for (const auto& type : choice.types) types << QString::fromStdString(type);
+      QStringList shown;
+      for (int i = 0; i < planner_->count(); ++i) shown << planner_->itemData(i).toString();
+      if (types != shown) {  // 같은 목록이면 그대로 둔다 (펼쳐 둔 칸이 닫힌다)
+        planner_->clear();
+        for (const auto& type : choice.types) planner_->addItem(QString::fromStdString(planner_name(type)), QString::fromStdString(type));
       }
+      planner_->setCurrentIndex(planner_->findData(QString::fromStdString(choice.current)));
+      planner_->setEnabled(!choice.types.empty());
+      planner_note_->setText(choice.description.empty() ? QString() : QObject::tr(choice.description.c_str()));
+      if (!world_loaded_) try {
+        namespace rcl = srf_engine::msgs::rcl_interfaces;
+        const auto world = node.call_service<rcl::GetParametersRequest, rcl::GetParametersResponse>(
+            "moveit_planner/get_parameters", rcl::GetParametersRequest{{"read_esdf_world"}});
+        look_->setVisible(!world.values.empty() && world.values.front().bool_value);
+        world_loaded_ = true;
+      } catch (const std::exception&) {  // 플래너 칸은 그대로 두고 3 초 뒤 다시
+      }
+    } catch (const std::exception& error) {  // moveit_planner 가 아직 없다
+      if (std::exchange(planners_stale_, false)) return;
+      planner_->setEnabled(false);
+      planner_note_->setText(QString::fromStdString(srf_viz::i18n::text("srf-manipulation.moveit.cannot_read", srf_engine::i18n::local_message(error).c_str())));
     }
-    planner_->setCurrentIndex(std::max(0, planner_->findData(kept)));
-    namespace rcl = srf_engine::msgs::rcl_interfaces;
-    const auto world = node.call_service<rcl::GetParametersRequest, rcl::GetParametersResponse>(
-        "moveit_planner/get_parameters", rcl::GetParametersRequest{{"read_esdf_world"}});
-    look_->setVisible(!world.values.empty() && world.values.front().bool_value);
-    planners_robot_ = robot;
-    planners_loaded_ = true;
-  } catch (const std::exception&) {  // move_group 이 아직 없다
   }
+  if (steady_seconds() < planners_retry_) return;
+  planners_retry_ = steady_seconds() + 3.0;
+  planners_answer_ = std::async(std::launch::async, [&node] { return node.call_service<srf_engine::msgs::String, srf_engine::msgs::String>("moveit_planner/list_plugins", {}).data; });
+}
+
+// 고른 것으로 앱의 플래너를 바꾼다 (moveit_planner/set_plugin): 플래너를 안 적은 모든 목표가 이것을 쓴다. 플러그인은 로봇마다 다르니 기준 ★ 에게만
+void MoveItPlugin::set_planner(const std::string& type) {
+  std::string error;
+  try {
+    error = switch_error(host_->model().node().call_service<srf_engine::msgs::String, srf_engine::msgs::String>("moveit_planner/set_plugin", {type}).data);
+  } catch (const std::exception& failure) {
+    error = srf_engine::i18n::local_message(failure);
+  }
+  if (error.empty()) {
+    publish_target(true);
+  } else {
+    move_error_ = QString::fromStdString(srf_viz::i18n::text("srf-manipulation.moveit.not_switched", error.c_str()));
+    status_label_->setText(move_error_);
+  }
+  planners_stale_ = planners_answer_.valid(), planners_retry_ = 0.0;  // 바꾸기 전에 물은 답은 버리고 다시 묻는다
 }
 
 void MoveItPlugin::look_around(bool on) {

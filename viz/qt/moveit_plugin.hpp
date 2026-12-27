@@ -1,5 +1,6 @@
 #pragma once
 
+#include <future>
 #include <memory>
 #include <string>
 
@@ -38,6 +39,7 @@ class MoveItPlugin final : public srf_viz::qt::VizPlugin {
   void send_goal(bool plan_only, const std::string& preset = {});
   void send_scrub(int index);
   void load_planners();
+  void set_planner(const std::string& type);
   void look_around(bool on);
   void update_preview();
   void set_target_from_current();
@@ -58,7 +60,8 @@ class MoveItPlugin final : public srf_viz::qt::VizPlugin {
   QDoubleSpinBox* pitch_tolerance_ = nullptr;
   QDoubleSpinBox* gripper_ = nullptr;
   QCheckBox* cartesian_ = nullptr;
-  QComboBox* planner_ = nullptr;
+  QComboBox* planner_ = nullptr;  // 앱이 지금 쓰는 플래너 (moveit_planner/list_plugins · set_plugin)
+  QLabel* planner_note_ = nullptr;
   QWidget* look_ = nullptr;  // 팔 둘레 보기: 3D 지도를 읽는 플래너일 때만 보인다
   QPushButton* current_button_ = nullptr;
   QPushButton* plan_button_ = nullptr;
@@ -86,9 +89,11 @@ class MoveItPlugin final : public srf_viz::qt::VizPlugin {
   bool target_initialized_ = false;
   bool has_plan_ = false;
   int points_ = 0;
-  bool planners_loaded_ = false;
+  std::future<std::string> planners_answer_;  // 화면이 답을 기다리며 멎지 않게 다른 스레드에서 묻는다
+  bool planners_stale_ = false;  // 그 답은 버린다 (로봇이 바뀌었거나 그 사이에 바꿨다). future 를 비우면 답이 올 때까지 멎는다
+  bool world_loaded_ = false;
   double planners_retry_ = 0.0;
-  std::string planners_robot_;
+  std::string planners_robot_;  // 물은 로봇
 };
 
 }  // namespace srf_manipulation::viz

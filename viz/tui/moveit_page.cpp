@@ -64,8 +64,8 @@ class MoveitPage::Status final : public tui::Component {
     const std::string tip = state.tcp ? fixed((*state.tcp)[0], 2) + " " + fixed((*state.tcp)[1], 2) + " " + fixed((*state.tcp)[2], 2) + " m · " + fixed(state.pitch, 0) + "°" : "-";
     out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.tool_tip"), .value = tip});
     out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.target"), .value = fixed(setup.x, 2) + " " + fixed(setup.y, 2) + " " + fixed(setup.z, 2) + " m · " + fixed(setup.pitch, 0) + "°"});
-    std::string planner = setup.planner.empty() ? std::string(srf_viz::tr("srf-manipulation.common.default")) : setup.planner;
-    out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.planner"), .value = planner});
+    const std::string& planner = model_.catalog().planner.current;
+    out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.planner"), .value = planner.empty() ? "-" : planner_name(planner)});
     out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.grip"), .value = setup.grip < 0.0 ? std::string(srf_viz::tr("srf-manipulation.moveit.keep")) : fixed(setup.grip, 0) + " mm"});
     out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.pitch_tolerance"), .value = fixed(setup.tolerance, 0) + "°"});
     out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.speed"), .value = fixed(setup.speed, 1)});
@@ -143,22 +143,26 @@ void MoveitPage::edit_setup() {
   });
 }
 
+// 고르면 앱의 플래너가 바뀐다 (이 화면의 목표만이 아니다). 안 되면 까닭을 보이고, 상태 줄은 앱이 말하는 지금 것 그대로
 void MoveitPage::pick_planner() {
-  const auto& catalog = model_.catalog();
-  if (catalog.planners.empty()) {
+  const PlannerChoice choice = model_.catalog().planner;
+  if (choice.types.empty()) {
     app_.ui().toast(srf_viz::tr("srf-manipulation.moveit.planners_not_answered"), core::Tone::Warn);
     return;
   }
-  std::vector<std::string> labels{catalog.default_planner.empty() ? std::string(srf_viz::tr("srf-manipulation.common.default"))
-                                                                  : srf_viz::i18n::text("srf-manipulation.moveit.default", catalog.default_planner.c_str())};
+  std::vector<std::string> names;
   std::size_t now = 0;
-  for (const auto& id : catalog.planners) {
-    labels.push_back(id);
-    if (id == model_.setup().planner) now = labels.size() - 1;
+  for (const auto& type : choice.types) {
+    if (type == choice.current) now = names.size();
+    names.push_back(planner_name(type));
   }
-  app_.ui().select(srf_viz::tr("srf-manipulation.moveit.planner"), labels, [this](std::optional<std::size_t> picked) {
+  app_.ui().select(srf_viz::tr("srf-manipulation.moveit.planner"), names, [this, types = choice.types](std::optional<std::size_t> picked) {
     if (!picked) return;
-    model_.setup().planner = *picked == 0 ? std::string() : model_.catalog().planners[*picked - 1];
+    model_.set_planner(types[*picked]).then(lifetime_.guard(), [this](const core::Result<msgs::String>& answer) {
+      const std::string error = answer ? switch_error(answer.value().data) : answer.error();
+      if (!error.empty()) app_.ui().toast(srf_viz::i18n::text("srf-manipulation.moveit.not_switched", error.c_str()), core::Tone::Error);
+      model_.read_planners();
+    });
   }, now);
 }
 

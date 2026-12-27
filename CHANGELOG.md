@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The planner box of the MoveIt screens (web, Qt, terminal) shows and switches the planner the app uses (`moveit_planner/set_plugin`), like srf-nav's; the screens no longer put `planner_id` in their goals. The gateway RPC `moveit/query_planner_interface` gave way to `moveit/list_plugins` · `moveit/set_plugin`, and the `planner` value left the page address.
 - The planner, kinematics and controller-manager plugins derive from `srf_engine::Plugin`, and their registries are `srf_engine::PluginRegistry` (needs the srf-engine with `plugin.hpp`). `query_planner_interface` puts the description of the planner in use in `name`, not that of `planner.plugin`. A `planner.plugin` that is not registered no longer keeps `moveit_planner` from starting: goals that name a planner work, and `set_plugin` puts a good one in. Removed: the `…Factory` aliases.
 - The texts of the viewer plugins are in `artifacts/lang/`, one file per language, and shown in the language of the viewer (see "Texts in other languages" of srf-engine).
 - `moveit_planner` `read_esdf_world` can be switched while the node runs (was read-only). Switched on, it plans only after new `joint_states` and a fresh map have come.

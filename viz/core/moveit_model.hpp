@@ -1,6 +1,6 @@
 #pragma once
-// MoveIt 화면 모델 (MVVM): 보는 앱의 moveit_status · moveit_state · 계획 궤적, 고르는 값 (목표 · 그리퍼 · 직선 · 허용 · 속도 · 플래너),
-// 앱에서 읽은 목록 (플래너 · 자세 이름 · 3D 지도를 읽는지), 명령 (계획 · 실행 · 자세 · 취소 · 정지 · 둘러보기).
+// MoveIt 화면 모델 (MVVM): 보는 앱의 moveit_status · moveit_state · 계획 궤적, 고르는 값 (목표 · 그리퍼 · 직선 · 허용 · 속도),
+// 앱에서 읽은 목록 (플래너와 지금 것 · 자세 이름 · 3D 지도를 읽는지), 명령 (플래너 바꾸기 · 계획 · 실행 · 자세 · 취소 · 정지 · 둘러보기).
 // 지키는 규칙: 둘러보기는 화면이 사람에게 물은 뒤에만 부른다 · 3D 지도를 안 읽는 앱에는 둘러보기를 내지 않는다 · 막히는 일은 Bus 작업 스레드 → Task.
 #include <array>
 #include <chrono>
@@ -34,17 +34,15 @@ struct MoveitSetup {
   double tolerance = 0.0;  // pitch 허용 (deg)
   double speed = 1.0;      // ×
   bool cartesian = true;   // 직선 (Cartesian)
-  std::string planner;     // 빈 = 앱 기본
 };
 
 class MoveitModel {
  public:
-  // 앱에서 읽은 것: 플래너 목록 (move_group/query_planner_interface) · 자세 이름 · 3D 지도를 읽는지 (moveit_planner)
+  // 앱에서 읽은 것: 플래너 목록과 지금 것 (moveit_planner/list_plugins) · 자세 이름 · 3D 지도를 읽는지 (moveit_planner)
   struct Catalog {
-    std::string default_planner;       // 앱 기본 플래너의 이름
-    std::vector<std::string> planners;  // goal.planner_id 로 고를 수 있는 것
-    std::vector<std::string> poses;     // 자세 이름
-    bool reads_world = false;           // 3D 지도를 읽는다 → 둘러보기를 낸다
+    PlannerChoice planner;
+    std::vector<std::string> poses;  // 자세 이름
+    bool reads_world = false;        // 3D 지도를 읽는다 → 둘러보기를 낸다
   };
 
   MoveitModel(srf_viz::core::Bus& bus, srf_viz::core::Store& store, const srf_viz::core::Frames& frames);
@@ -66,8 +64,11 @@ class MoveitModel {
   void follow_current();
   void use_current_pose();
   [[nodiscard]] const Catalog& catalog() const { return catalog_; }
-  // 보는 앱이 바뀌면 다시, 목록이 비었으면 3 초마다 다시 (화면 tick)
+  // 보는 앱이 바뀌면 다시. 플래너는 3 초마다 (다른 화면에서 바꾼 것도 보인다), 나머지는 한 번 (화면 tick)
   void load_catalog();
+  // 앱의 플래너를 바꾼다 (moveit_planner/set_plugin): 플래너를 안 적은 모든 목표가 이것을 쓴다. 답은 {ok, error} (switch_error)
+  srf_viz::core::Task<srf_engine::msgs::String> set_planner(const std::string& type);
+  void read_planners();
 
   // 마지막 결과 글 (안 된 까닭 · 된 일). 화면이 쓴다
   [[nodiscard]] const std::string& notice() const { return notice_; }
@@ -96,7 +97,8 @@ class MoveitModel {
   MoveitSetup setup_;
   bool edited_ = false;
   Catalog catalog_;
-  bool loaded_ = false;
+  bool loaded_ = false;  // 자세 이름 · 3D 지도
+  int turn_ = 0;         // 늦게 온 옛 플래너 답은 버린다
   std::string catalog_app_;  // 이 목록이 누구의 것인지
   std::chrono::steady_clock::time_point retry_at_{};
   std::string notice_;

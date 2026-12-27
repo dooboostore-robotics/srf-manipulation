@@ -28,12 +28,12 @@ if(TARGET srf_viz::tui AND TARGET srf_manipulation_viz_core AND NOT TARGET srf_m
   endif()
 endif()
 
-if(TARGET srf_viz::qt AND TARGET srf_manipulation::srf_manipulation AND NOT TARGET srf_manipulation_viz_qt)
+if(TARGET srf_viz::qt AND TARGET srf_manipulation_viz_core AND NOT TARGET srf_manipulation_viz_qt)
   add_library(srf_manipulation_viz_qt STATIC qt/manipulator_plugin.cpp qt/moveit_plugin.cpp)
   add_library(srf_manipulation::viz_qt ALIAS srf_manipulation_viz_qt)
   set_target_properties(srf_manipulation_viz_qt PROPERTIES AUTOMOC ON)
   target_include_directories(srf_manipulation_viz_qt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/qt)
-  target_link_libraries(srf_manipulation_viz_qt PUBLIC srf_viz::qt srf_manipulation::srf_manipulation)
+  target_link_libraries(srf_manipulation_viz_qt PUBLIC srf_viz::qt srf_manipulation::viz_core)
   target_compile_options(srf_manipulation_viz_qt PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
@@ -44,6 +44,15 @@ if(TARGET srf_viz::web AND TARGET srf_manipulation::srf_manipulation AND NOT TAR
   target_link_libraries(srf_manipulation_viz_web PUBLIC srf_viz::web srf_manipulation::srf_manipulation)
   target_compile_definitions(srf_manipulation_viz_web PRIVATE SRF_MANIPULATION_VIZ_WEB_WWW="${CMAKE_CURRENT_SOURCE_DIR}/web/www")
   target_compile_options(srf_manipulation_viz_web PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(SRF_MANIPULATION_BUILD_TESTS AND TARGET srf_manipulation_viz_qt AND NOT TARGET srf_manipulation_viz_moveit_qt_tests)
+  get_target_property(_srf_viz_core_dir srf_viz_core SOURCE_DIR)  # srf-viz 의 시험 틀 (tests/support)
+  add_executable(srf_manipulation_viz_moveit_qt_tests tests/test_moveit_qt.cpp)
+  target_include_directories(srf_manipulation_viz_moveit_qt_tests PRIVATE ${_srf_viz_core_dir}/tests)
+  target_link_libraries(srf_manipulation_viz_moveit_qt_tests PRIVATE srf_manipulation::viz_qt)
+  target_compile_options(srf_manipulation_viz_moveit_qt_tests PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME srf_manipulation_viz_moveit_qt_tests COMMAND srf_manipulation_viz_moveit_qt_tests)
 endif()
 
 srf_engine_translations(srf_manipulation_viz_core srf_manipulation_viz_tui srf_manipulation_viz_qt srf_manipulation_viz_web)  # ../artifacts/lang

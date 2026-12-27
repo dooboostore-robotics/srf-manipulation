@@ -88,27 +88,31 @@ void MoveitModel::load_catalog() {
     catalog_ = {};
     catalog_app_ = app;
     loaded_ = false;
+    ++turn_;
     retry_at_ = {};
   }
-  if (loaded_ || std::chrono::steady_clock::now() < retry_at_) return;
+  if (std::chrono::steady_clock::now() < retry_at_) return;
   retry_at_ = std::chrono::steady_clock::now() + kRetry;
-  bus_.call<QueryPlannerInterfacesRequest, QueryPlannerInterfacesResponse>(std::string("move_group/") + QUERY_PLANNERS_SERVICE, QueryPlannerInterfacesRequest{})
-      .then(lifetime_.guard(), [this](const core::Result<QueryPlannerInterfacesResponse>& planners) {
-        if (!planners || planners.value().planner_interfaces.empty()) return;  // 계획 노드가 아직 없다 — 3 초 뒤 다시
-        Catalog next;
-        const auto& first = planners.value().planner_interfaces.front();
-        next.default_planner = first.name;
-        for (const auto& item : planners.value().planner_interfaces)
-          for (const auto& id : item.planner_ids) next.planners.push_back(id);
-        bus_.call<rcl::GetParametersRequest, rcl::GetParametersResponse>("moveit_planner/get_parameters", rcl::GetParametersRequest{{"pose_names", "read_esdf_world"}})
-            .then(lifetime_.guard(), [this, next](const core::Result<rcl::GetParametersResponse>& params) mutable {
-              if (!params || params.value().values.size() < 2) return;
-              next.poses = params.value().values[0].string_array_value;
-              next.reads_world = params.value().values[1].bool_value;
-              catalog_ = std::move(next);
-              loaded_ = true;
-            });
+  read_planners();
+  if (loaded_) return;
+  bus_.call<rcl::GetParametersRequest, rcl::GetParametersResponse>("moveit_planner/get_parameters", rcl::GetParametersRequest{{"pose_names", "read_esdf_world"}})
+      .then(lifetime_.guard(), [this, app](const core::Result<rcl::GetParametersResponse>& params) {
+        if (app != catalog_app_ || !params || params.value().values.size() < 2) return;  // 계획 노드가 아직 없다 — 3 초 뒤 다시
+        catalog_.poses = params.value().values[0].string_array_value;
+        catalog_.reads_world = params.value().values[1].bool_value;
+        loaded_ = true;
       });
+}
+
+void MoveitModel::read_planners() {
+  bus_.call<msgs::String, msgs::String>("moveit_planner/list_plugins", {}).then(lifetime_.guard(), [this, mine = ++turn_](const core::Result<msgs::String>& answer) {
+    if (mine == turn_ && answer) catalog_.planner = planner_choice(answer.value().data);
+  });
+}
+
+core::Task<msgs::String> MoveitModel::set_planner(const std::string& type) {
+  ++turn_;
+  return bus_.call<msgs::String, msgs::String>("moveit_planner/set_plugin", {type});
 }
 
 core::Task<std::string> MoveitModel::send(bool plan_only, const std::string& pose) {
@@ -141,7 +145,6 @@ MoveGroupGoal MoveitModel::goal(bool plan_only, const std::string& pose) const {
   }
   goal.plan_only = plan_only;
   goal.cartesian = setup_.cartesian;
-  goal.planner_id = setup_.planner;
   goal.grip = setup_.grip < 0.0 ? -1.0 : setup_.grip / 1000.0;
   goal.speed = setup_.speed;
   goal.goal_orientation_tolerance = setup_.tolerance * kPi / 180.0;

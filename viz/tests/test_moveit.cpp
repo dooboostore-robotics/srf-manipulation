@@ -70,14 +70,15 @@ class FakeMoveGroup {
                   }
                   return result;
                 }),
-        planners_(node_.create_service<manip::QueryPlannerInterfacesRequest, manip::QueryPlannerInterfacesResponse>(
-            std::string("move_group/") + manip::QUERY_PLANNERS_SERVICE, [](const manip::QueryPlannerInterfacesRequest&) {
-              manip::PlannerInterfaceDescription item;
-              item.name = "srf_moveit/CartesianPlanner";
-              item.pipeline_id = "moveit_planner";
-              item.planner_ids = {"Cartesian", "RRTConnect"};
-              return manip::QueryPlannerInterfacesResponse{{item}};
-            })),
+        planners_(node_.create_service<msgs::String, msgs::String>("moveit_planner/list_plugins", [this](const msgs::String&) {
+          std::lock_guard<std::mutex> lock(mutex_);
+          return msgs::String{R"({"current":")" + planner_ + R"(","loaded":[],"available":[{"type":"arm/ByLine","description":"a line"},{"type":"arm/RRTConnect","description":"a tree"},{"type":"arm/Broken","description":"none"}]})"};
+        })),
+        set_planner_(node_.create_service<msgs::String, msgs::String>("moveit_planner/set_plugin", [this](const msgs::String& request) {
+          if (request.data == "arm/Broken") return msgs::String{R"({"ok":false,"error":"no such device"})"};
+          choose(request.data);
+          return msgs::String{R"({"ok":true})"};
+        })),
         params_(node_.create_service<rcl::GetParametersRequest, rcl::GetParametersResponse>("moveit_planner/get_parameters", [](const rcl::GetParametersRequest&) {
           rcl::ParameterValue poses;
           poses.string_array_value = {"home"};
@@ -104,6 +105,14 @@ class FakeMoveGroup {
     std::lock_guard<std::mutex> lock(mutex_);
     return looks_;
   }
+  std::string planner() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return planner_;
+  }
+  void choose(const std::string& type) {  // 다른 화면이 바꾼 것도 이것
+    std::lock_guard<std::mutex> lock(mutex_);
+    planner_ = type;
+  }
   void publish_state(const std::string& text) { node_.publish("moveit_state", msgs::String{text}, srf_engine::QOS_DEFAULT); }  // 앱이 내는 QoS 와 같다 (웹 · Qt 패널도 기본)
 
   std::atomic<bool> hang{false}, stop{false}, fail_next{false};
@@ -112,8 +121,9 @@ class FakeMoveGroup {
  private:
   srf_engine::Node node_;
   srf_engine::ActionServer<manip::MoveGroupGoal, manip::MoveGroupFeedback, manip::MoveGroupResult> action_;
-  srf_engine::ServiceServer planners_, params_, look_, arm_stop_;
   std::mutex mutex_;
+  std::string planner_ = "arm/ByLine";
+  srf_engine::ServiceServer planners_, set_planner_, params_, look_, arm_stop_;
   std::vector<manip::MoveGroupGoal> goals_;
   std::vector<bool> looks_;
 };
@@ -140,14 +150,15 @@ SRF_TEST(moveit_screen_plans_executes_cancels_and_asks_before_looking_around) {
   // 앱과 이어지기 전에 보낸 것은 버려지니 보일 때까지 되풀이한다. 목표는 손끝에서 시작
   CHECK(until(drive, [&] { fake.publish_state(idle_state); return drive.shows("0.20 0.00 0.10 m"); }));  // 목표는 손끝에서 시작
 
-  drive.press("p").press("down").press("down").press("enter");  // 플래너: 기본 · Cartesian · RRTConnect
-  CHECK(until(drive, [&] { return drive.shows("RRTConnect"); }));
+  CHECK(until(drive, [&] { return drive.shows("ByLine"); }));  // 지금 것은 앱이 말한다
+  drive.press("p").press("down").press("enter");  // 플래너: ByLine (지금 것) · RRTConnect · Broken → 앱의 것을 바꾼다
+  CHECK(until(drive, [&] { return fake.planner() == "arm/RRTConnect" && drive.shows("RRTConnect"); }));
 
   drive.press("m");  // 계획만: 실행은 안 한다
   CHECK(until(drive, [&] { return fake.goals().size() == 1; }));
   auto goal = fake.goals().back();
   CHECK(goal.plan_only);
-  CHECK_EQ(std::string("RRTConnect"), goal.planner_id);
+  CHECK(goal.planner_id.empty());  // 앱이 지금 쓰는 플래너로
   CHECK(std::abs(goal.target_pose.pose.position.x - 0.2) < 1e-9);
   CHECK(std::abs(goal.target_pose.pose.position.z - 0.1) < 1e-9);
   CHECK(goal.cartesian && goal.grip < 0.0 && std::abs(goal.speed - 1.0) < 1e-9);
@@ -164,7 +175,7 @@ SRF_TEST(moveit_screen_plans_executes_cancels_and_asks_before_looking_around) {
   goal = fake.goals().back();
   CHECK(!goal.plan_only);
   CHECK(std::abs(goal.target_pose.pose.position.x - 0.3) < 1e-9);
-  CHECK_EQ(std::string("RRTConnect"), goal.planner_id);
+  CHECK(goal.planner_id.empty());  // 앱이 지금 쓰는 플래너로
   CHECK(until(drive, [&] { return drive.shows("Motion done"); }));
 
   fake.hang = true;  // 오래 걸리는 실행 → 취소
@@ -192,4 +203,19 @@ SRF_TEST(moveit_screen_plans_executes_cancels_and_asks_before_looking_around) {
   drive.press("x");  // 정지: stop 토픽 + arm/stop
   CHECK(until(drive, [&] { return drive.shows("Stop sent"); }));
   CHECK_EQ(1, fake.stops.load());
+}
+
+SRF_TEST(moveit_screen_shows_the_planner_the_app_uses) {
+  srf_engine::Context context;
+  FakeMoveGroup fake(context);
+  srf_viz::tui::App app(context, {.title = "t"});
+  app.install(std::make_unique<manip::viz::MoveitTuiPlugin>());
+  srf_viz::tui::TuiDriver drive(app, 170, 40);
+  drive.press("m");
+  CHECK(until(drive, [&] { return drive.shows("ByLine") && !drive.shows("RRTConnect"); }));
+  drive.press("p").press("down").press("down").press("enter");  // Broken: 거절되면 까닭이 보이고 지금 것이 남는다
+  CHECK(until(drive, [&] { return drive.shows("Not switched: no such device"); }));
+  CHECK_EQ(std::string("arm/ByLine"), fake.planner());
+  fake.choose("arm/RRTConnect");  // 다른 화면이 바꿨다
+  CHECK(until(drive, [&] { return drive.shows("RRTConnect"); }));
 }

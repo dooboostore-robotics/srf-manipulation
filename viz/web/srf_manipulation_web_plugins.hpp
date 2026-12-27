@@ -9,7 +9,7 @@
 namespace srf_manipulation::viz {
 
 // What differs between robots; the app sets it. Pose names, joint limits, planners and the controllers to switch are not
-// here: the panels ask the robot (moveit_planner / moveit_executor parameters, move_group/query_planner_interface).
+// here: the panels ask the robot (moveit_planner / moveit_executor parameters, moveit_planner/list_plugins).
 struct ManipulatorWebOptions {
   std::string command_topic = "arm_joint_command";  // where the joint sliders publish (sensor_msgs/JointState)
   bool joint_torque = false;                        // the robot app offers arm/set_torque_joints: one torque button per joint
@@ -21,7 +21,7 @@ struct ManipulatorWebOptions {
 // folders, registers the wire codecs, relays the moveit_* topics and arm_status and attaches the RPCs:
 //   moveit      — /plugins/moveit.js: the MoveIt tab (drag the TCP target, plan, preview slider) and panel
 //   manipulator — /plugins/manipulator.js: joint sliders, torque, poses, E-STOP, Reset, recording
-//   RPCs (both) — moveit/send_goal, moveit/cancel, moveit/scrub, moveit/query_planner_interface, moveit/look_around,
+//   RPCs (both) — moveit/send_goal, moveit/cancel, moveit/scrub, moveit/list_plugins, moveit/set_plugin, moveit/look_around,
 //                 arm/set_torque, arm/set_torque_joints, arm/stop, arm/reset
 // The recording buttons beep through the core's host.beep ("buzzer" RPC), which the app adds.
 class MoveItWebPlugin final : public srf_viz::web::VizWebPlugin {
