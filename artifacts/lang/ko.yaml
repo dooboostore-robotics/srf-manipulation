@@ -1,4 +1,4 @@
-extends: default.yaml
+extends: ./default.yaml
 translation:
   "srf-manipulation.cartesian_planner.straight_line_of_the_tcp": "TCP 직선 궤적, 실패하면 관절 공간으로"
   "srf-manipulation.common.arm": "팔"
