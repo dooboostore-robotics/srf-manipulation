@@ -1,0 +1,165 @@
+// The arm panels in a real Chrome, with two played Apps: node test_web.mjs <srf_manipulation_viz_web_viewer> <srf-viz>
+// What the page sends to the arm, and when it stops: Stop arm, the E-STOP, a refused torque, another reference. Nothing leaves the page
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+
+const { hasChrome, open, sleep } = await import(pathToFileURL(process.argv[3] + '/tests/web/browser.mjs'));
+const { gateway } = await import(pathToFileURL(process.argv[3] + '/tests/web/gateway.mjs'));
+if (!hasChrome()) { console.log('skipped: no Chrome'); process.exit(77); }
+const A = 'robot_a#aaaaaaaaaaaaaaaa', B = 'robot_b#bbbbbbbbbbbbbbbb';
+const TEXTS = { en: { refused: 'torque not changed: motor 2 is hot', off: 'Torque off', on: 'Torque on' }, ko: { refused: '토크를 바꾸지 못했다: motor 2 is hot', off: '토크 꺼짐', on: '토크 켜짐' } };
+const PAGE = `{
+  Object.assign(globalThis, { star: '${A}', sent: [], asked: [], toasts: [], refuse: '', slow: 0 });
+  const { host, state } = srfViz;
+  globalThis.feed = (topic, message) => { for (const callback of state.subscribers.get(topic)) callback(message, star); };
+  globalThis.joints = (...degrees) => feed('joint_states', { names: ['joint1', 'joint2', 'joint3', 'joint4', 'gripper_left_joint'], positions: [...degrees.map((d) => d * Math.PI / 180), 0.01], efforts: [] });
+  globalThis.slide = (index, value) => { const slider = document.querySelector(\`srf-manipulator [data-joint="\${index}"] > input\`); slider.value = value; slider.dispatchEvent(new Event('input', { bubbles: true })); };
+  globalThis.look = (app) => { star = app; dispatchEvent(new CustomEvent('app-reference', { detail: app })); };
+  globalThis.press = (what) => document.querySelector(what).click();
+  const answer = async (method, app, params) => {
+    asked.push([method, app, params]);
+    const said = refuse;
+    await new Promise((ok) => setTimeout(ok, slow));
+    return method.startsWith('arm/set_torque') && said ? { success: false, message: said } : method === 'moveit/get_result' ? { done: true, error: '' } : { success: true, ok: true, accepted: true, goal_id: 'goal of ' + app, message: 'done' };
+  };
+  host.reference = () => star;
+  host.rpc = (method, params, timeout, app = star) => answer(method, app, params);
+  host.stopArm = () => answer('arm/stop', star);
+  host.resetArm = (target) => answer('arm/reset', star, { target });
+  host.toast = (text) => toasts.push(typeof text === 'string' ? text : text.in[document.documentElement.lang] ?? text.in.en);
+  host.sendJointState = (topic, names, positions) => { sent.push([topic, star, names, positions]); return true; };
+  host.getParameters = async (node) => ({ values: node === 'moveit_planner' ? { pose_names: ['home'] } : {} });
+} 0`;
+const server = await gateway(process.argv[2]);
+try {
+  for (const [lang, text] of Object.entries(TEXTS)) {
+    const page = await open(`${server.url}?debug&lang=${lang}`);
+    const { evaluate } = page;
+    const until = async (is) => { for (let i = 0; i < 100; ++i) { if (await evaluate(is).catch(() => false)) return; await sleep(100); } assert.fail('never: ' + is); };
+    const take = async () => evaluate('sent.splice(0)'), asked = async () => evaluate("asked.splice(0).filter(([method]) => !method.startsWith('moveit/list') && method !== 'moveit/get_result')");
+    /** what still goes out from now on */
+    const later = async () => { await evaluate('sent.length = 0; 0'); await sleep(400); return take(); };
+    const read = (selector) => evaluate(`(() => { const node = document.querySelector('${selector}'); return (node.querySelector('[lang=${lang}]') ?? node).textContent; })()`);  // the tab may be a hidden one: no innerText
+    const label = () => read('srf-manipulator [data-press=torque]');
+    const go = async (name = 'arm_joint_command') => { await sleep(200); const out = await take(); assert.ok(out.length > 1 && out.every(([topic]) => topic === name), 'the arm moves: ' + JSON.stringify(out[0])); return out; };
+    await until("Boolean(document.querySelector('srf-manipulator [data-joint] > input') && document.querySelector('srf-moveit [data-press]'))");
+    await evaluate(PAGE);
+
+    // before the robot has said where its arm is, nothing goes there
+    await evaluate('slide(0, 60); 0');
+    assert.deepEqual(await later(), []);
+    await evaluate("joints(10, 20, 30, 40); feed('moveit_state', { data: 'points=0' }); slide(0, 60); 0");
+    assert.deepEqual((await go())[0][2], ['joint1', 'joint2', 'joint3', 'joint4', 'gripper_left_joint']);
+
+    // Stop arm, and with it the servo target that would go on for 8 s
+    await evaluate("press('srf-manipulator [data-press=stop]')");
+    assert.deepEqual(await later(), []);
+    await evaluate("joints(12, 20, 30, 40); press('srf-manipulator [type=checkbox]'); slide(0, 60); 0");
+    await go('arm_servo/joint_target');
+    await evaluate("press('srf-manipulator [data-press=stop]')");
+    assert.deepEqual(await later(), [], 'servo');
+    for (const way of ["press('srf-manipulator [data-reset]')", "press('srf-manipulator [data-pose=home]')", "press('srf-manipulator [data-press=torque]')"]) {
+      await evaluate("joints(12, 20, 30, 40); slide(0, 60); 0");
+      await go('arm_servo/joint_target');
+      await evaluate(way);
+      assert.deepEqual(await later(), [], way);
+    }
+
+    // The E-STOP: what was going out ends, a slider does nothing, and after the reset nothing goes on
+    for (const topic of ['arm_servo/joint_target', 'arm_joint_command']) {
+      await evaluate("joints(12, 20, 30, 40); slide(0, 60); 0");
+      await go(topic);
+      await evaluate("feed('hardware/e_stop', { data: true }); 0");
+      assert.deepEqual(await later(), [], 'E-STOP');
+      await evaluate("joints(12, 20, 30, 40); slide(1, 50); 0");
+      assert.deepEqual(await later(), [], 'a slider while the E-STOP is on');
+      await evaluate("joints(12, 20, 30, 40); feed('hardware/e_stop', { data: false }); joints(12, 20, 30, 40); 0");
+      assert.deepEqual(await later(), [], 'after the reset');
+      if (topic.includes('servo')) await evaluate("press('srf-manipulator [type=checkbox]')");
+    }
+    // a pose that waits for the torque when the E-STOP comes is not sent
+    await sleep(2100);  // the reset of above switches the torque on
+    await asked();
+    await evaluate("slow = 200; joints(12, 20, 30, 40); press('srf-manipulator [data-pose=home]'); feed('hardware/e_stop', { data: true }); 0");
+    await sleep(600);
+    assert.deepEqual((await asked()).map(([method]) => method), ['arm/set_torque']);
+    await evaluate("slow = 0; feed('hardware/e_stop', { data: false }); 0");
+
+    // torque that is refused: the reason, the button as it was, and no motion
+    await evaluate("joints(12, 20, 30, 40); press('srf-manipulator [data-press=torque]')");
+    assert.equal(await label(), text.off);
+    await evaluate("refuse = 'motor 2 is hot'; toasts.length = 0; press('srf-manipulator [data-press=torque]')");
+    await sleep(100);
+    assert.deepEqual([await label(), await evaluate('toasts')], [text.off, [text.refused]]);
+    await evaluate('joints(12, 20, 30, 40); slide(0, 60); 0');
+    await sleep(100);
+    assert.deepEqual([await later(), await label()], [[], text.off]);
+    await asked();
+    for (const [panel, line] of [['srf-manipulator', '[data-status]'], ['srf-moveit', '[data-line=status]']]) {
+      await evaluate(`joints(12, 20, 30, 40); press('${panel} [data-pose=home]')`);
+      await sleep(100);
+      assert.deepEqual((await asked()).map(([method]) => method), ['arm/set_torque'], panel);
+      assert.equal(await read(`${panel} ${line}`), text.refused);
+    }
+    await evaluate("refuse = ''; press('srf-manipulator [data-press=torque]')");
+    assert.equal(await label(), text.on);
+
+    // another reference: the angles of the one before are not for it
+    for (const servo of [false, true]) {
+      if (servo) await evaluate("press('srf-manipulator [type=checkbox]')");
+      await evaluate(`look('${A}'); joints(10, 20, 30, 40); slide(0, 60); 0`);
+      assert.ok((await go(servo ? 'arm_servo/joint_target' : undefined)).every(([, app]) => app === A));
+      await evaluate(`sent.length = 0; look('${B}'); 0`);
+      await sleep(300);
+      await evaluate('slide(1, 50); 0');  // before it has said where its arm is
+      assert.deepEqual(await later(), [], 'nothing to the new one');
+      await evaluate('joints(-10, -20, -30, -40); slide(1, -15); 0');
+      const [, app, names, positions] = (await go(servo ? 'arm_servo/joint_target' : undefined))[0], at = positions.map((value) => Math.round(value * 180 / Math.PI));
+      assert.deepEqual([app, at[0], at[2], at[3]], [B, -10, -30, -40], names.join());
+      await evaluate("press('srf-manipulator [data-press=stop]')");
+    }
+    // also without the event: the reference is looked at each time something is sent
+    await evaluate(`joints(10, 20, 30, 40); slide(0, 60); star = '${A}'; 0`);
+    assert.deepEqual(await later(), []);
+
+    // what still waits when the reference changes stays with its App: the torque after a reset, a pose
+    await sleep(100);
+    await asked();
+    await evaluate(`look('${A}'); joints(10, 20, 30, 40); press('srf-manipulator [data-joint="1"] > [data-reset]'); look('${B}'); 0`);
+    await sleep(2300);
+    assert.deepEqual(await asked(), [['arm/reset', A, { target: 'joint2' }], ['arm/set_torque_joints', A, { mask: ',1,,,' }]]);
+    // "Stop arm" while a pose waits for the torque, in either panel: nothing is sent after it
+    for (const panel of ['srf-manipulator', 'srf-moveit']) {
+      await evaluate(`slow = 200; look('${A}'); joints(10, 20, 30, 40); feed('moveit_state', { data: 'points=0' }); press('${panel} [data-pose=home]'); press('srf-manipulator [data-press=stop]'); 0`);
+      await sleep(600);
+      assert.ok(!(await asked()).some(([method]) => method === 'moveit/send_goal'), panel);
+      await evaluate('slow = 0; 0');
+    }
+    for (const panel of ['srf-manipulator', 'srf-moveit']) {
+      await evaluate(`slow = 200; look('${A}'); joints(10, 20, 30, 40); feed('moveit_state', { data: 'points=0' }); press('${panel} [data-pose=home]'); look('${B}'); 0`);
+      await sleep(600);
+      assert.deepEqual((await asked()).map(([method, app]) => [method, app]), [['arm/set_torque', A]], panel);
+      await evaluate('slow = 0; 0');
+    }
+
+    // nor does the target typed for one arm go to the other
+    await evaluate(`look('${A}'); feed('moveit_state', { data: 'tcp=0.2,0,0.2;pitch=0;grip=5' }); const moveit = document.querySelector('srf-moveit'); moveit.set('x', '0.31'); moveit.edited('x'); look('${B}'); press('srf-moveit [data-press=execute]'); 0`);
+    await sleep(400);
+    assert.deepEqual(await asked(), [], 'before the arm has said where it is');
+    await evaluate("feed('moveit_state', { data: 'tcp=0.12,0,0.2;pitch=0;grip=5' }); press('srf-moveit [data-press=execute]'); 0");
+    await sleep(100);
+    assert.deepEqual((await asked()).map(([method, app, { x }]) => [method, app, x]), [['moveit/send_goal', B, 0.12]]);
+
+    // off the page and on it again: the same as before
+    const shown = "[...document.querySelectorAll('srf-manipulator input, srf-manipulator button, srf-moveit input, srf-moveit button, srf-moveit select')].map((node) => [node.value, node.checked, node.className, node.disabled, node.textContent])";
+    await evaluate("joints(5, 6, 7, 8); press('srf-moveit [data-mode=pitch]'); const speed = document.querySelector('[data-speed]'); speed.value = 60; speed.dispatchEvent(new Event('input', { bubbles: true })); 0");
+    const before = await evaluate(shown);
+    await evaluate("for (const panel of document.querySelectorAll('srf-manipulator, srf-moveit')) { const body = panel.parentNode; panel.remove(); body.append(panel); } 0");
+    await sleep(500);
+    assert.deepEqual(await evaluate(shown), before);
+    assert.deepEqual(page.troubles, []);
+    await page.close();
+  }
+} finally {
+  await server.stop();
+}

@@ -2,6 +2,7 @@
 //   기준 ★ 이 답하지 않아도 창이 멎지 않는다 — 그 사이 다른 로봇의 E-STOP 이 늦게 나간다. 닫을 때도 기다리지 않는다
 #include <QApplication>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QPushButton>
 #include <QSlider>
@@ -276,6 +277,34 @@ TEST(qt_pose_goes_to_the_arm_and_not_after_the_reference_changed) {
   CHECK(until([&] { return button("HOME OF ROBOT2") != nullptr; }));
   one.silent = false;
   CHECK(!until([&] { return poses(one) > 2 || poses(two) > 0; }, 1500));
+}
+
+// 앞 팔에게 적은 목표는 새 ★ 에게 가지 않는다: 새 팔의 지금 자리로 다시 채운다
+TEST(qt_moveit_target_does_not_go_to_the_next_reference) {
+  manip::register_codecs();
+  Robot one("robot1"), two("robot2");
+  auto o = options("viz");
+  for (auto* robot : {&one, &two}) o.network.add_server("127.0.0.1", robot->context.peer_network()->port());
+  srf_engine::Context viz(o);
+  srf_viz::qt::VizWindow window(viz);
+  window.model().prefer_targets({}, "");  // 앞 시험이 저장한 ★ 를 되살리지 않는다
+  srf_viz::qt::VizPluginRegistry registry;
+  manip::viz::register_qt_plugins(registry, {"moveit"});
+  window.load_plugins(registry, {"moveit"});
+  window.show();
+  CHECK(until([&] { return window.model().robots().size() == 2; }));
+  const auto look_at = [&](const std::string& app) {
+    for (const auto& name : window.model().robots()) if (name.starts_with(app)) window.model().set_focus_robot(name);
+  };
+  const auto asked = [](Robot& robot, double x) { return robot.locked([&] { return std::count_if(robot.goals.begin(), robot.goals.end(), [&](const auto& goal) { return std::abs(goal.target_pose.pose.position.x - x) < 1e-6; }); }); };
+  auto* x = window.findChildren<QDoubleSpinBox*>().at(0);
+  look_at("robot1");
+  CHECK(until([&] { return asked(one, 0.2) > 0; }));
+  x->setValue(0.31);
+  look_at("robot2");
+  CHECK(until([&] { return asked(two, 0.2) > 0; }));
+  CHECK(!until([&] { return asked(two, 0.31) > 0; }, 1000));
+  CHECK(std::abs(x->value() - 0.2) < 1e-6);
 }
 
 // 슬라이더로 가는 중에 ★ 를 바꾸면 앞 로봇의 각도가 새 로봇에게 가지 않는다. 보내는 때와 바꾸는 때가 맞아야 하니 되풀이한다

@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The web panels are written in TypeScript with SWC (`viz/web/*.ts`) and built into one file, `artifacts/viz/web/srf_manipulation.js`, served as `/srf_manipulation.js` (was `/plugins/manipulator.js`, `moveit.js`, `move_group.js`). They look as before, and need a srf-viz with `srf_viz_web_library`.
 - The planner box of the MoveIt screens (web, Qt, terminal) shows and switches the planner the app uses (`moveit_planner/set_plugin`), like srf-nav's; the screens no longer put `planner_id` in their goals. The gateway RPC `moveit/query_planner_interface` gave way to `moveit/list_plugins` · `moveit/set_plugin`, and the `planner` value left the page address.
 - The planner, kinematics and controller-manager plugins derive from `srf_engine::Plugin`, and their registries are `srf_engine::PluginRegistry` (needs the srf-engine with `plugin.hpp`). `query_planner_interface` puts the description of the planner in use in `name`, not that of `planner.plugin`. A `planner.plugin` that is not registered no longer keeps `moveit_planner` from starting: goals that name a planner work, and `set_plugin` puts a good one in. Removed: the `…Factory` aliases.
 - The texts of the viewer plugins are in `artifacts/lang/`, one file per language, and shown in the language of the viewer (see "Texts in other languages" of srf-engine).
@@ -47,6 +48,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Web, Qt: the target typed or dragged in the MoveIt panel for one arm is not sent to the next reference app ★: the values are filled anew with where that arm is, and nothing is planned or run before it has said so.
+- Web: "Stop arm", an E-STOP and another reference app also end what the sliders and a pose on its way were doing (was: up to 8 seconds of commands after Stop arm). The sliders wait for the first `joint_states`, and a torque switch-on that is refused is shown with its reason.
 - Qt arm panel: torque, the sliders, the poses and the reset do not hold up the window either. One of them at a time: the other buttons wait, "Stop arm" never does and drops what is left. The sliders move the arm once the controller is switched, to the newest position. Another reference app ends what is still being sent to the one before. The torque comes on again after a reset whatever was pressed meanwhile.
 - Qt arm panel: an E-STOP ends what the sliders were doing, so releasing it does not send the arm the rest of the way. A torque switch-on that the robot refuses is shown with its reason and no longer as on, and nothing is sent to an arm without torque. When the reference app changes while a slider moves the arm, the angles of the arm before are not sent to the next one.
 - Qt: "Stop arm", the named poses, the planners and everything the MoveIt panel asks no longer hold up the window (was: 5 seconds at a time while the ★ App did not answer, and E-STOP waited with it). While the slider of a planned path is dragged one request is on its way, then the newest.

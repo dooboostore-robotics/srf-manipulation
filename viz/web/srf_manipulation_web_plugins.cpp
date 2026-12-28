@@ -94,7 +94,7 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
             return result;
           });
 
-  // {goal_id} → {done, error}: 끝났는지 · 왜 안 됐는지. 화면이 끝날 때까지 되묻는다 (move_group.js 의 goalError)
+  // {goal_id} → {done, error}: 끝났는지 · 왜 안 됐는지. 화면이 끝날 때까지 되묻는다 (move_group.ts 의 goalError)
   rpc.add("moveit/get_result",
           [state](const srf_engine::Json& params, const WebRpc::Notify&) {
             std::lock_guard<std::mutex> lock(state->mutex);
@@ -229,11 +229,11 @@ std::map<std::string, std::string> js_options(const ManipulatorWebOptions& optio
 }  // namespace
 
 MoveItWebPlugin::MoveItWebPlugin(const ManipulatorWebOptions& options)
-    : VizWebPlugin({"moveit", "MoveIt", "/plugins/moveit.js", js_options(options)}) {}
+    : VizWebPlugin({"moveit", "MoveIt", "/srf_manipulation.js", js_options(options)}) {}
 void MoveItWebPlugin::configure(srf_viz::web::VizWebHost& host) { configure_panel(host); }
 
 ManipulatorWebPlugin::ManipulatorWebPlugin(const ManipulatorWebOptions& options)
-    : VizWebPlugin({"manipulator", "Manipulator", "/plugins/manipulator.js", js_options(options)}) {}
+    : VizWebPlugin({"manipulator", "Manipulator", "/srf_manipulation.js", js_options(options)}) {}
 void ManipulatorWebPlugin::configure(srf_viz::web::VizWebHost& host) { configure_panel(host); }
 
 void register_web_plugins(srf_viz::web::VizWebPluginRegistry& registry, const std::vector<std::string>& ids,

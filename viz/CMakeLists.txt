@@ -50,8 +50,17 @@ if(TARGET srf_viz::web AND TARGET srf_manipulation::srf_manipulation AND NOT TAR
   add_library(srf_manipulation::viz_web ALIAS srf_manipulation_viz_web)
   target_include_directories(srf_manipulation_viz_web PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/web)
   target_link_libraries(srf_manipulation_viz_web PUBLIC srf_viz::web srf_manipulation::srf_manipulation)
-  target_compile_definitions(srf_manipulation_viz_web PRIVATE SRF_MANIPULATION_VIZ_WEB_WWW="${CMAKE_CURRENT_SOURCE_DIR}/web/www")
+  target_compile_definitions(srf_manipulation_viz_web PRIVATE SRF_MANIPULATION_VIZ_WEB_WWW="${CMAKE_CURRENT_SOURCE_DIR}/../artifacts/viz/web")
   target_compile_options(srf_manipulation_viz_web PRIVATE -Wall -Wextra -Wpedantic)
+  srf_viz_web_library(srf_manipulation_viz_web)  # web/*.ts → ../artifacts/viz/web/srf_manipulation.js
+  if(SRF_MANIPULATION_BUILD_TESTS AND NODE_EXECUTABLE)  # 진짜 Chrome 으로: 없으면 건너뛴다
+    get_target_property(_srf_manipulation_web_viz_dir srf_viz_core SOURCE_DIR)
+    add_executable(srf_manipulation_viz_web_viewer tests/web_viewer.cpp)
+    target_link_libraries(srf_manipulation_viz_web_viewer PRIVATE srf_manipulation::viz_web)
+    target_compile_options(srf_manipulation_viz_web_viewer PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME srf_manipulation_viz_web COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_web.mjs $<TARGET_FILE:srf_manipulation_viz_web_viewer> ${_srf_manipulation_web_viz_dir})
+    set_tests_properties(srf_manipulation_viz_web PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+  endif()
 endif()
 
 if(SRF_MANIPULATION_BUILD_TESTS AND TARGET srf_manipulation_viz_qt AND NOT TARGET srf_manipulation_viz_moveit_qt_tests)

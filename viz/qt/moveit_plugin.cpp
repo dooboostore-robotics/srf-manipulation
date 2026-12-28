@@ -311,6 +311,10 @@ void MoveItPlugin::send_goal(bool plan_only, const std::string& preset) {
     }
     return;
   }
+  if (preset.empty() && !target_initialized_) {  // 아직 이 팔의 자리를 모른다
+    if (status_label_ != nullptr) srf_viz::qt::say(status_label_, "srf-manipulation.moveit.now_waiting_for_the_tcp");
+    return;
+  }
   move_error_.clear();
   MoveGroupGoal goal;
   goal.plan_only = plan_only;
@@ -380,6 +384,7 @@ void MoveItPlugin::follow_robot() {
   if (const std::string robot = host_->model().focus_robot(); robot != robot_) {
     robot_ = robot, ++turn_;
     sending_ = preview_again_ = scrubbing_ = scrub_again_ = world_loaded_ = false;
+    target_initialized_ = false;  // 앞 팔에게 적은 목표를 이 팔에게 보내지 않는다: 이 팔의 지금 자리로 다시 채운다
     forget_planners();
     planner_->setEnabled(false);  // 읽을 때까지: 앞 로봇의 것을 이 로봇에게 고르지 않게
   }

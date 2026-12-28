@@ -289,7 +289,7 @@ include/srf_manipulation/   msgs.hpp · codecs.hpp · arm_chain.hpp · nodes/ (m
                             kinematics/ · planners/ · controllers/
 src/                        implementation, mirroring include/srf_manipulation/
 tests/                      srf_manipulation_tests: test_manipulation · test_moveit_codecs · test_planning_scene · test_trajopt
-viz/                        viewer plugins: core/ (화면과 상관없는 모델 · 글 규칙) tui/ qt/ web/ (+ web/www/plugins/*.js) · tests/ — see "Viewer plugins"
+viz/                        viewer plugins: core/ (화면과 상관없는 모델 · 글 규칙) tui/ qt/ web/ (TypeScript + SWC, artifacts/viz/web/srf_manipulation.js 한 파일로 빌드) · tests/ — see "Viewer plugins"
 docs/                       architecture · messages
 docs/moveit/                overview · move_group · kinematics · planners · controllers
 ```
