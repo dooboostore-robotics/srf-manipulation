@@ -4,6 +4,7 @@
 #include <cmath>
 #include <mutex>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "core/moveit_text.hpp"
@@ -94,7 +95,9 @@ class FakeMoveGroup {
         arm_stop_(node_.create_service<msgs::TriggerRequest, msgs::TriggerResponse>("arm/stop", [this](const msgs::TriggerRequest&) {
           ++stops;
           return msgs::TriggerResponse{true, "held"};
-        })) {}
+        })) {
+    node_.subscribe<msgs::String>("trajectory_execution_event", [this](const msgs::String&) { ++events; });
+  }
   ~FakeMoveGroup() { stop = true; }
 
   std::vector<manip::MoveGroupGoal> goals() {
@@ -116,7 +119,7 @@ class FakeMoveGroup {
   void publish_state(const std::string& text) { node_.publish("moveit_state", msgs::String{text}, srf_engine::QOS_DEFAULT); }  // 앱이 내는 QoS 와 같다 (웹 · Qt 패널도 기본)
 
   std::atomic<bool> hang{false}, stop{false}, fail_next{false};
-  std::atomic<int> running{0}, stops{0};
+  std::atomic<int> running{0}, stops{0}, events{0};  // events: trajectory_execution_event
 
  private:
   srf_engine::Node node_;
@@ -218,4 +221,33 @@ SRF_TEST(moveit_screen_shows_the_planner_the_app_uses) {
   CHECK_EQ(std::string("arm/ByLine"), fake.planner());
   fake.choose("arm/RRTConnect");  // 다른 화면이 바꿨다
   CHECK(until(drive, [&] { return drive.shows("RRTConnect"); }));
+}
+
+// 팔 달린 App 이 둘: 정지는 기준 ★ 에게만 간다
+SRF_TEST(moveit_screen_stops_the_arm_of_the_reference_app) {
+  const auto options = [](const char* name) {
+    srf_engine::Context::Options o;
+    o.name = o.network.name = name, o.network.host = "127.0.0.1", o.network.port = 0, o.network.announce = false, o.network.security = false;
+    return o;
+  };
+  srf_engine::Context one(options("robot1")), two(options("robot2"));
+  FakeMoveGroup first(one), second(two);
+  auto o = options("viz");
+  o.network.add_server("127.0.0.1", one.peer_network()->port());
+  o.network.add_server("127.0.0.1", two.peer_network()->port());
+  srf_engine::Context context(o);
+  srf_viz::tui::App app(context, {.title = "t"});
+  app.install(std::make_unique<manip::viz::MoveitTuiPlugin>());
+  srf_viz::tui::TuiDriver drive(app, 170, 40);
+  drive.press("m");
+  CHECK(until(drive, [&] { first.publish_state("tcp=0.2,0,0.1"), second.publish_state("tcp=0.2,0,0.1"); return app.robots().names().size() == 2; }));
+  for (const auto& [name, fake, other] : {std::tuple{"robot1", &first, &second}, {"robot2", &second, &first}}) {
+    for (const auto& known : app.robots().names()) if (known.starts_with(name)) app.robots().set_focus(known);
+    const int stops = fake->stops, events = fake->events, other_stops = other->stops, other_events = other->events;
+    drive.press("x");
+    CHECK(until(drive, [&, fake = fake] { return fake->stops == stops + 1 && fake->events == events + 1; }));
+    std::this_thread::sleep_for(200ms);
+    CHECK_EQ(other_stops, other->stops.load());
+    CHECK_EQ(other_events, other->events.load());
+  }
 }

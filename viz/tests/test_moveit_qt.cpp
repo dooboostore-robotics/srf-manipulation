@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "srf_engine/action.hpp"
@@ -33,7 +34,7 @@ srf_engine::Context::Options options(const char* name) {
 }
 
 struct Robot {
-  Robot() {
+  explicit Robot(const char* name = "robot1", std::string now = "arm/Cartesian") : planner(std::move(now)), context(options(name)) {
     node.create_service<msgs::String, msgs::String>("moveit_planner/list_plugins", [this](const msgs::String&) {
       std::lock_guard<std::mutex> lock(mutex);
       return msgs::String{R"({"current":")" + planner + R"(","loaded":[],"available":[{"type":"arm/Broken","description":"none"},{"type":"arm/Cartesian","description":"a line"},{"type":"arm/RRTConnect","description":"a tree"}]})"};
@@ -55,9 +56,9 @@ struct Robot {
     return read();
   }
   std::mutex mutex;
-  std::string planner = "arm/Cartesian";
+  std::string planner;
   std::vector<manip::MoveGroupGoal> goals;
-  srf_engine::Context context{options("robot1")};
+  srf_engine::Context context;
   srf_engine::Node node{context, "arm"};
   srf_engine::ActionServer<manip::MoveGroupGoal, manip::MoveGroupFeedback, manip::MoveGroupResult> action{context, manip::MOVE_ACTION, [this](auto& handle) {
     std::lock_guard<std::mutex> lock(mutex);
@@ -115,6 +116,27 @@ TEST(qt_planner_box_shows_and_switches_the_planner_of_the_app) {
 
   robot.locked([&] { return robot.planner = "arm/Cartesian"; });  // 다른 화면이 바꿨다
   CHECK(until([&] { return shows("arm/Cartesian", "a line"); }));
+}
+
+TEST(qt_planner_box_shows_the_planner_of_the_reference_app) {
+  manip::register_codecs();
+  Robot one("robot1", "arm/Cartesian"), two("robot2", "arm/RRTConnect");
+  auto o = options("viz");
+  o.network.add_server("127.0.0.1", one.context.peer_network()->port());
+  o.network.add_server("127.0.0.1", two.context.peer_network()->port());
+  srf_engine::Context viz(o);
+  srf_viz::qt::VizWindow window(viz);
+  srf_viz::qt::VizPluginRegistry registry;
+  manip::viz::register_qt_plugins(registry, {"moveit"});
+  window.load_plugins(registry, {"moveit"});
+  window.show();
+  auto* box = window.findChild<QComboBox*>("moveitPlanner");
+  CHECK(until([&] { return window.model().robots().size() == 2; }));
+  for (const auto& [app, planner] : {std::pair{"robot1", "arm/Cartesian"}, {"robot2", "arm/RRTConnect"}, {"robot1", "arm/Cartesian"}}) {
+    for (const auto& name : window.model().robots()) if (name.starts_with(app)) window.model().set_focus_robot(name);
+    CHECK(until([&, planner = planner] { return box->isEnabled() && box->currentData().toString() == planner; }));
+    CHECK(!until([&, planner = planner] { return box->isEnabled() && box->currentData().toString() != planner; }, 3500));  // 3 초마다 다시 읽어도 그대로
+  }
 }
 
 int main(int argc, char** argv) {

@@ -395,7 +395,10 @@ void MoveItPlugin::load_planners() {
   }
   if (steady_seconds() < planners_retry_) return;
   planners_retry_ = steady_seconds() + 3.0;
-  planners_answer_ = std::async(std::launch::async, [&node] { return node.call_service<srf_engine::msgs::String, srf_engine::msgs::String>("moveit_planner/list_plugins", {}).data; });
+  planners_answer_ = std::async(std::launch::async, [&node, to = srf_engine::net::detail::publish_target()] {
+    const srf_engine::net::detail::PublishTargetScope scope(to);  // 이 스레드에도 기준 ★ 를 건다
+    return node.call_service<srf_engine::msgs::String, srf_engine::msgs::String>("moveit_planner/list_plugins", {}).data;
+  });
 }
 
 // 고른 것으로 앱의 플래너를 바꾼다 (moveit_planner/set_plugin): 플래너를 안 적은 모든 목표가 이것을 쓴다. 플러그인은 로봇마다 다르니 기준 ★ 에게만

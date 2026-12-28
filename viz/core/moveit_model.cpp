@@ -128,7 +128,10 @@ core::Task<core::Unit> MoveitModel::cancel() {
 
 core::Task<msgs::TriggerResponse> MoveitModel::stop() {
   srf_engine::Context& context = context_;
-  return bus_.run([&context] { return stop_arm(context); });
+  return bus_.run([&context, to = bus_.robots().target()] {
+    const srf_engine::net::detail::PublishTargetScope scope(to);  // 기준 ★ 에게만 (웹 · Qt 와 같다)
+    return stop_arm(context);
+  });
 }
 
 core::Task<msgs::SetBoolResponse> MoveitModel::look_around(bool on) {
