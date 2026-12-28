@@ -1,5 +1,5 @@
 import { t } from 'srf-viz/i18n';
-import defineManipulator, { NAMES, RESET_TARGETS, type Joint, type Manipulator } from './Manipulator.ts';
+import defineManipulator, { NAMES, RESET_TARGETS, type EStopLevel, type Joint, type Manipulator } from './Manipulator.ts';
 import { goalError, onMoveGroup, setTorque, stops, type ArmHost, type MoveGroup, type Options, type Reply } from './move_group.ts';
 
 const RESET_MS = 2000;  // the motors start again
@@ -8,7 +8,7 @@ const FAULTS = [[1, 'voltage'], [4, 'too_hot'], [8, 'encoder'], [16, 'electric_s
 type ManipulatorHost = {
   onTopic(name: 'joint_states', callback: (message: SrfViz.Messages[7]) => void): () => void;
   onTopic(name: 'arm_status', callback: (message: SrfViz.Messages[2]) => void): () => void;
-  onTopic(name: 'hardware/e_stop', callback: (message: SrfViz.Messages[15]) => void, options: SrfViz.TopicOptions): () => void;
+  onTopic(name: 'hardware/e_stop_level', callback: (message: SrfViz.Messages[2]) => void, options: SrfViz.TopicOptions): () => void;
   rpc(method: 'arm/set_torque_joints', params: { mask: string }, timeoutMs: undefined, app: string): Promise<Reply>;
   rpc(method: 'controller/switch', params: { start: string[]; stop: (string | undefined)[]; strictness: number }, timeoutMs: undefined, app: string): Promise<{ ok: boolean; message?: string }>;
   stopArm(): Promise<Reply>;
@@ -26,7 +26,7 @@ export function manipulator(host: ManipulatorHost, entry: { options?: Options } 
 
   let group: MoveGroup | null = null;  // what onMoveGroup has read
   const torque = [true, true, true, true, true];
-  let eStop = false, eStopTimer = 0;
+  let eStop: EStopLevel = '', eStopTimer = 0;
   // Where the sliders have the arm go. output: what was sent last, NaN = not known: such a joint is never sent
   const output: number[] = Array(5).fill(NaN), target: number[] = Array(5).fill(NaN), measured = [0, 0, 0, 0];
   let moving = false;
@@ -56,7 +56,7 @@ export function manipulator(host: ManipulatorHost, entry: { options?: Options } 
     halt();
     moveError = '';
     clearTimeout(eStopTimer);
-    showEStop(false);
+    showEStop('');
   }
   window.addEventListener('app-reference', followRobot);
 
@@ -209,18 +209,18 @@ export function manipulator(host: ManipulatorHost, entry: { options?: Options } 
     panel.tell(t((tr) => `${moveError && `${tr(moveError)}  |  `}j1 ${angle(at[0])}°  j2 ${angle(at[1])}°  j3 ${angle(at[2])}°  j4 ${angle(at[3])}°  grip ${((at[4] || 0) * 1000).toFixed(1).padStart(5, ' ')} mm`), moveError ? 'bad' : '');
   });
 
-  function showEStop(on: boolean) {
-    if (on === eStop) return;
-    eStop = on;
-    if (on) stop();  // when it is pressed, not when it is reset: after the reset nothing goes on
+  function showEStop(level: EStopLevel) {
+    if (level === eStop) return;
+    eStop = level;
+    if (level) stop();  // when it is pressed, not when it is reset: after the reset nothing goes on
     showTorque();
   }
-  host.onTopic('hardware/e_stop', (message) => {  // every 0.5 s. Silence: not known, so the buttons are free again. It is the robot that refuses
+  host.onTopic('hardware/e_stop_level', (message) => {  // every 0.5 s. Silence: not known, so the buttons are free again. It is the robot that refuses
     followRobot();
     clearTimeout(eStopTimer);
-    eStopTimer = window.setTimeout(() => showEStop(false), 2000);
-    showEStop(Boolean(message.data));
-  }, { kind: 15, qos: 'latched' });
+    eStopTimer = window.setTimeout(() => showEStop(''), 2000);
+    showEStop(message.data as EStopLevel);
+  }, { kind: 2, qos: 'latched' });
   host.onTopic('arm_status', (message) => {  // err= and temp=, joint1~4 and the gripper
     const text = String(message?.data || '');
     const error = /err=([^;]+)/.exec(text)?.[1], temperatures = /temp=([^;]+)/.exec(text)?.[1].split(',').map(Number) ?? [];

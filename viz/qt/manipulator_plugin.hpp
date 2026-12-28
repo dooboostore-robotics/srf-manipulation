@@ -95,9 +95,10 @@ class ManipulatorPlugin final : public QObject, public srf_viz::qt::VizPlugin {
   QString reset_answer_;
   QString move_error_;  // 자세 단추 · 팔 멈추기가 안 된 까닭: 다음에 누를 때까지 관절 글 앞에 보인다
   std::chrono::steady_clock::time_point note_until_{};
-  std::atomic<std::int64_t> e_stop_ms_{0};  // 보는 로봇의 E-STOP 이 걸렸다고 들은 때 (steady ms, 0 = 풀림): 걸린 동안 토크를 끌 수 없다
+  std::atomic<std::int64_t> e_stop_ms_{0};  // 보는 로봇의 E-STOP 이 걸렸다고 들은 때 (steady ms, 0 = 풀림)
+  std::atomic<bool> holds_{false};          // 걸렸지만 토크는 쥐고 있다 (E-PAUSE)
   [[nodiscard]] bool e_stop_on() const;
-  srf_engine::Subscription<srf_engine::msgs::Bool> e_stop_states_;
+  srf_engine::Subscription<srf_engine::msgs::String> e_stop_states_;
   bool manual_mode_ = false;
   std::array<double, 5> target_{};
   std::array<double, 5> output_{};

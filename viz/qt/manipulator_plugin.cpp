@@ -25,6 +25,7 @@
 #include "srf_manipulation/codecs.hpp"
 #include "srf_manipulation/move_failure.hpp"
 #include "srf_manipulation/stop_arm.hpp"
+#include "srf_engine/hardware/hardware.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/net/origin.hpp"
 #include "srf_engine/qos.hpp"
@@ -194,12 +195,13 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   host.add_dock(dock_, Qt::RightDockWidgetArea);
   move_client_ = std::make_shared<MoveClient>(host.model().node().context(),
                                               srf_manipulation::MOVE_ACTION);
-  e_stop_states_ = host.model().node().subscribe<srf_engine::msgs::Bool>(
-      "hardware/e_stop",
-      [this, model = &host.model()](const srf_engine::msgs::Bool& state) {  // 0.5 초마다 온다
+  e_stop_states_ = host.model().node().subscribe<srf_engine::msgs::String>(
+      "hardware/e_stop_level",
+      [this, model = &host.model()](const srf_engine::msgs::String& level) {  // 0.5 초마다 온다. 빈 글 = 풀림
         if (!model->from_focus()) return;
-        const bool pressed = state.data && !e_stop_on();
-        e_stop_ms_ = state.data ? std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() : 0;
+        const bool on = !level.data.empty(), pressed = on && !e_stop_on();
+        holds_ = on && srf_engine::hardware::e_stop_from(level.data) == srf_engine::hardware::EStop::HoldTorque;
+        e_stop_ms_ = on ? std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() : 0;
         if (pressed) QMetaObject::invokeMethod(this, [this] { forget_motion(); }, Qt::QueuedConnection);  // 풀 때가 아니라 걸릴 때: 바로 풀어도 남은 길을 잇지 않는다
       },
       srf_engine::QOS_SENSOR_DATA);
@@ -354,10 +356,11 @@ void ManipulatorPlugin::move_by_hand() {
 }
 
 void ManipulatorPlugin::show_buttons() {
-  torque_->setEnabled(!busy_ && !(torque_on_ && e_stop_on()));  // E-STOP: 막는 것은 로봇이 한다. 여기서는 보이기만
-  torque_->setToolTip(torque_on_ && e_stop_on() ? QObject::tr("srf-manipulation.manipulator.torque_stays_on") : QString());
-  srf_viz::qt::say(torque_, torque_on_ ? srf_viz::i18n::tr_later("srf-manipulation.manipulator.torque_on") : srf_viz::i18n::tr_later("srf-manipulation.manipulator.torque_off"));
-  torque_->setStyleSheet(torque_on_ ? "background:#1f6b43;" : "background:#7a2a2a;");
+  const bool stopped = e_stop_on(), on = torque_on_ && (!stopped || holds_), locked = stopped && (on || !holds_);  // 막는 것은 로봇이 한다. 여기서는 보이기만
+  torque_->setEnabled(!busy_ && !locked);
+  torque_->setToolTip(locked ? QObject::tr("srf-manipulation.manipulator.torque_refused") : QString());
+  srf_viz::qt::say(torque_, on ? srf_viz::i18n::tr_later("srf-manipulation.manipulator.torque_on") : srf_viz::i18n::tr_later("srf-manipulation.manipulator.torque_off"));
+  torque_->setStyleSheet(on ? "background:#1f6b43;" : "background:#7a2a2a;");
   reset_button_->setEnabled(!busy_);
   for (auto* button : pose_buttons_) button->setEnabled(!busy_);
 }

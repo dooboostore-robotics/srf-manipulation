@@ -151,6 +151,7 @@ SRF_TEST(joint_counts_trajectories) {
       ++tried, straight += plan && plan->cartesian;
     }
     std::printf("       %zu joints: %d of %d slow straight lines\n", n, straight, tried);
+    CHECK(n < 6 || tried > 10);
     CHECK(straight == tried);
     CHECK(!srf_manipulation::plan_trajectory(chain, start, Joints(n - 1), options, error).has_value());
   }

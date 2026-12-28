@@ -52,7 +52,7 @@ translation:
   "srf-manipulation.manipulator.torque_off": "토크 꺼짐"
   "srf-manipulation.manipulator.torque_off_the_arm_moves": "토크 꺼짐. 손으로 움직일 수 있다"
   "srf-manipulation.manipulator.torque_on": "토크 켜짐"
-  "srf-manipulation.manipulator.torque_stays_on": "E-STOP이 걸린 동안은 안 된다. 먼저 푸세요. 토크가 없으면 팔이 떨어지고 바퀴가 구른다"
+  "srf-manipulation.manipulator.torque_refused": "E-STOP이 걸린 동안은 안 된다. 먼저 푸세요"
   "srf-manipulation.manipulator.voltage": "전압"
   "srf-manipulation.move_group.pose_moveit": "%s 자세 (MoveIt)"
   "srf-manipulation.moveit.arm": "팔"

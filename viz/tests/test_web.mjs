@@ -65,25 +65,27 @@ try {
       assert.deepEqual(await later(), [], way);
     }
 
-    // The E-STOP: what was going out ends, a slider does nothing, and after the reset nothing goes on
-    for (const topic of ['arm_servo/joint_target', 'arm_joint_command']) {
+    // The E-STOP, without torque ('0') and with it ('1'): what was going out ends, a slider does nothing, and after the reset nothing goes on
+    for (const [topic, level] of [['arm_servo/joint_target', '0'], ['arm_joint_command', '0'], ['arm_joint_command', '1']]) {
       await evaluate("joints(12, 20, 30, 40); slide(0, 60); 0");
       await go(topic);
-      await evaluate("feed('hardware/e_stop', { data: true }); 0");
-      assert.deepEqual(await later(), [], 'E-STOP');
+      await evaluate(`feed('hardware/e_stop_level', { data: '${level}' }); 0`);
+      assert.deepEqual(await later(), [], `E-STOP ${level}`);
+      assert.equal(await label(), level === '0' ? text.off : text.on);  // the E-STOP has taken the torque
+      assert.ok(await evaluate("document.querySelector('srf-manipulator [data-press=torque]').disabled"));
       await evaluate("joints(12, 20, 30, 40); slide(1, 50); 0");
-      assert.deepEqual(await later(), [], 'a slider while the E-STOP is on');
-      await evaluate("joints(12, 20, 30, 40); feed('hardware/e_stop', { data: false }); joints(12, 20, 30, 40); 0");
+      assert.deepEqual(await later(), [], 'a slider while it is on');
+      await evaluate(`joints(12, 20, 30, 40); feed('hardware/e_stop_level', { data: '' }); joints(12, 20, 30, 40); 0`);
       assert.deepEqual(await later(), [], 'after the reset');
       if (topic.includes('servo')) await evaluate("press('srf-manipulator [type=checkbox]')");
     }
     // a pose that waits for the torque when the E-STOP comes is not sent
     await sleep(2100);  // the reset of above switches the torque on
     await asked();
-    await evaluate("slow = 200; joints(12, 20, 30, 40); press('srf-manipulator [data-pose=home]'); feed('hardware/e_stop', { data: true }); 0");
+    await evaluate("slow = 200; joints(12, 20, 30, 40); press('srf-manipulator [data-pose=home]'); feed('hardware/e_stop_level', { data: '0' }); 0");
     await sleep(600);
     assert.deepEqual((await asked()).map(([method]) => method), ['arm/set_torque']);
-    await evaluate("slow = 0; feed('hardware/e_stop', { data: false }); 0");
+    await evaluate("slow = 0; feed('hardware/e_stop_level', { data: '' }); 0");
 
     // torque that is refused: the reason, the button as it was, and no motion
     await evaluate("joints(12, 20, 30, 40); press('srf-manipulator [data-press=torque]')");

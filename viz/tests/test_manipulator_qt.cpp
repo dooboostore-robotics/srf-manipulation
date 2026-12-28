@@ -1,4 +1,4 @@
-// Qt arm panel (offscreen, a robot on a real connection): the answer to "Stop arm" stays long enough to read, and the torque cannot be switched off while the E-STOP is on
+// Qt arm panel (offscreen, a robot on a real connection): the answer to "Stop arm" stays long enough to read, and the torque cannot be switched off while the E-STOP holds it, nor on while the E-STOP has taken it
 #include <QApplication>
 #include <QLabel>
 #include <QPushButton>
@@ -97,13 +97,13 @@ TEST(qt_stop_arm_does_not_hold_up_the_window) {
   CHECK(f.until([&] { return f.shows("Stop arm: held"); }));
 }
 
-TEST(qt_torque_cannot_be_switched_off_while_the_e_stop_is_on) {
+TEST(qt_torque_cannot_be_switched_while_the_robot_is_stopped) {
   Fixture f;
-  std::atomic<bool> on{true}, tells{true};
-  f.node.create_timer(0.1, [&] { if (tells) f.node.publish("hardware/e_stop", msgs::Bool{on}, srf_engine::QOS_LATCHED); });  // not from this thread: the window has set for it to whom it publishes
+  std::atomic<bool> on{true}, tells{true}, released{false};
+  f.node.create_timer(0.1, [&] { if (tells) f.node.publish("hardware/e_stop_level", msgs::String{released ? "0" : on ? "1" : ""}, srf_engine::QOS_LATCHED); });  // not from this thread: the window has set for it to whom it publishes
   f.node.create_service<msgs::SetBoolRequest, msgs::SetBoolResponse>("arm/set_torque", [&](const msgs::SetBoolRequest& request) {
     if (request.data || !on) return msgs::SetBoolResponse{true, ""};
-    return msgs::SetBoolResponse{false, "Not while the E-STOP is on: reset it first. Without torque the arm falls and the wheels roll freely"};  // opencr_srf::TORQUE_REFUSED
+    return msgs::SetBoolResponse{false, "Not while the E-STOP is on: reset it first"};  // opencr_srf::TORQUE_REFUSED
   });
   auto* torque = f.button("Torque on");
   CHECK(f.until([&] { return !torque->isEnabled(); }));
@@ -116,6 +116,10 @@ TEST(qt_torque_cannot_be_switched_off_while_the_e_stop_is_on) {
   srf_viz::i18n::set_language("en");
   on = false, tells = true;
   CHECK(f.until([&] { return torque->isEnabled(); }));
+  released = true;  // it has taken the torque
+  CHECK(f.until([&] { return !torque->isEnabled() && torque->text() == "Torque off"; }));
+  released = false;
+  CHECK(f.until([&] { return torque->isEnabled() && torque->text() == "Torque on"; }));
 }
 
 // 로봇이 답하지 않는 동안에도 창이 멎지 않는다. 슬라이더는 채비를 한 번만 하고 그 뒤에 가장 새 목표로, 멈추기는 바로 나가고 남은 것을 하지 않는다
@@ -212,7 +216,7 @@ TEST(qt_sliders_do_not_go_on_after_the_e_stop_is_released) {
     now.name = {"joint1", "joint2", "joint3", "joint4", "gripper_left_joint"}, now.position = {joint1, 0.0, 0.0, 0.0, 0.0};
     f.node.publish("joint_states", now);
   });
-  const auto e_stop = [&](bool on) { std::thread([&] { f.node.publish("hardware/e_stop", msgs::Bool{on}, srf_engine::QOS_LATCHED); }).join(); };  // 이 스레드에서 내면 ★ 에게만 간다
+  const auto e_stop = [&](bool on) { std::thread([&] { f.node.publish("hardware/e_stop_level", msgs::String{on ? "0" : ""}, srf_engine::QOS_LATCHED); }).join(); };  // 이 스레드에서 내면 ★ 에게만 간다
   auto* slider = f.window.findChildren<QSlider*>().at(0);
   CHECK(!f.until([] { return false; }, 700));
   slider->setValue(120);

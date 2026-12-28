@@ -13,6 +13,9 @@ export interface Joint {
   fault: SrfViz.Said;
 }
 
+export const RELEASE_TORQUE = '0', HOLD_TORQUE = '1';  // hardware/e_stop_level: srf_engine::hardware::EStop. '' = off
+export type EStopLevel = '' | typeof RELEASE_TORQUE | typeof HOLD_TORQUE;
+
 export interface Manipulator extends HTMLElement {
   /** All of these are set before the element is on the page. jointTorque: a torque button for each joint · armServo: the robot has the servo switch · servo: it is on */
   jointTorque: boolean;
@@ -35,7 +38,8 @@ export interface Manipulator extends HTMLElement {
   beep(frequency: number, ms: number): void;
 
   tell(text: SrfViz.Said, level?: string): void;
-  torques(on: readonly boolean[], eStop: boolean): void;
+  /** eStop: its level, '' = off */
+  torques(on: readonly boolean[], eStop: EStopLevel): void;
   poses(names: readonly string[]): void;
   /** the ends of the sliders, rad */
   limits(lower: readonly number[], upper: readonly number[]): void;
@@ -75,7 +79,7 @@ export default (w: Window) => {
     beep!: Manipulator['beep'];
     private status: [SrfViz.Said, string] = ['-', ''];
     private on: readonly boolean[] = [true, true, true, true, true];
-    private eStop = false;
+    private eStop: EStopLevel = '';
     private names: readonly string[] = [];
     // until the robot answers; its own limits are lower_limits and upper_limits of moveit_planner
     private ends = [['-180', '180'], ['-180', '180'], ['-180', '180'], ['-180', '180'], ['0', '27']];
@@ -164,26 +168,26 @@ export default (w: Window) => {
       if (this.firstElementChild) setLevel(this.find('[data-status]'), text, level);
     }
 
-    torques(on: readonly boolean[], eStop: boolean) {
-      this.on = [...on];
+    torques(on: readonly boolean[], eStop: EStopLevel) {
+      this.on = on.map((one) => one && eStop !== RELEASE_TORQUE);  // the E-STOP has taken it
       this.eStop = eStop;
       if (this.firstElementChild) this.drawTorques();
     }
 
-    // while the E-STOP is on the torque cannot be switched off, only on
+    // RELEASE_TORQUE: the torque comes back with the reset. HOLD_TORQUE: it stays on, so the arm does not fall
     private drawTorques() {
-      const any = this.on.some(Boolean), all = this.find<HTMLButtonElement>('[data-press=torque]'), stays = t('srf-manipulation.manipulator.torque_stays_on');
+      const any = this.on.some(Boolean), all = this.find<HTMLButtonElement>('[data-press=torque]'), locked = (on: boolean) => this.eStop === RELEASE_TORQUE || (this.eStop === HOLD_TORQUE && on), refused = t('srf-manipulation.manipulator.torque_refused');
       say(all, any ? t('srf-manipulation.manipulator.torque_on') : t('srf-manipulation.manipulator.torque_off'));
       all.className = any ? 'primary' : 'danger';
-      all.disabled = this.eStop && any;
-      say(all, all.disabled ? stays : '', 'title');
+      all.disabled = locked(any);
+      say(all, all.disabled ? refused : '', 'title');
       this.on.forEach((on, index) => {
         const one = this.find<HTMLButtonElement>(`[data-joint="${index}"] > [data-torque]`);
         one.hidden = !this.jointTorque;
         say(one, on ? 'T' : t('srf-manipulation.manipulator.off'));
         one.className = on ? '' : 'danger';
-        one.disabled = this.eStop && on;
-        say(one, one.disabled ? stays : t((tr) => `${NAMES[index]}: ${on ? tr('srf-manipulation.manipulator.torque_on') : tr('srf-manipulation.manipulator.torque_off_the_arm_moves')} (${tr('srf-manipulation.manipulator.press_to_change_it')})`), 'title');
+        one.disabled = locked(on);
+        say(one, one.disabled ? refused : t((tr) => `${NAMES[index]}: ${on ? tr('srf-manipulation.manipulator.torque_on') : tr('srf-manipulation.manipulator.torque_off_the_arm_moves')} (${tr('srf-manipulation.manipulator.press_to_change_it')})`), 'title');
       });
     }
 

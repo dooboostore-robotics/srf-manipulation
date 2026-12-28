@@ -52,7 +52,7 @@ translation:
   "srf-manipulation.manipulator.torque_off": "Torque off"
   "srf-manipulation.manipulator.torque_off_the_arm_moves": "Torque off. The arm moves by hand"
   "srf-manipulation.manipulator.torque_on": "Torque on"
-  "srf-manipulation.manipulator.torque_stays_on": "Not while the E-STOP is on: reset it first. Without torque the arm falls and the wheels roll freely"
+  "srf-manipulation.manipulator.torque_refused": "Not while the E-STOP is on: reset it first"
   "srf-manipulation.manipulator.voltage": "voltage"
   "srf-manipulation.move_group.pose_moveit": "Pose %s (MoveIt)"
   "srf-manipulation.moveit.arm": "Arm"
