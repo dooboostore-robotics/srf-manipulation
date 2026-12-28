@@ -47,6 +47,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Qt arm panel: torque, the sliders, the poses and the reset do not hold up the window either. One of them at a time: the other buttons wait, "Stop arm" never does and drops what is left. The sliders move the arm once the controller is switched, to the newest position. Another reference app ends what is still being sent to the one before. The torque comes on again after a reset whatever was pressed meanwhile.
+- Qt arm panel: an E-STOP ends what the sliders were doing, so releasing it does not send the arm the rest of the way. A torque switch-on that the robot refuses is shown with its reason and no longer as on, and nothing is sent to an arm without torque. When the reference app changes while a slider moves the arm, the angles of the arm before are not sent to the next one.
 - Qt: "Stop arm", the named poses, the planners and everything the MoveIt panel asks no longer hold up the window (was: 5 seconds at a time while the ★ App did not answer, and E-STOP waited with it). While the slider of a planned path is dragged one request is on its way, then the newest.
 - With two arm apps connected, the Qt planner box read the planner of any of them, and Stop in the terminal's MoveIt screen reached the wrong one. Both now go to the reference app ★.
 - The Qt `manipulator` panel makes its pose buttons from the robot's `pose_names`, as the web does. `STOW` and `HOME` were fixed, so a robot without a pose of that name refused the button.

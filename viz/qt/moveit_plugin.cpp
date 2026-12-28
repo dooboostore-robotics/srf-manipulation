@@ -338,7 +338,9 @@ void MoveItPlugin::send_goal(bool plan_only, const std::string& preset) {
                                  [this, plan_only, turn = turn_, stops = stops_](std::optional<MoveHandle> sent, const std::string& error) {
     if (sent && stops != stops_) cancel(*sent);  // 보내는 사이에 [취소] 를 눌렀다
     if (follow_robot(); turn != turn_) {
-      if (sent && !plan_only && !handle_) handle_ = *sent;  // 앞 로봇이 움직인다: [취소] 가 닿게 쥐고 있는다
+      if (!sent || plan_only) return;  // 앞 로봇이 움직인다: [취소] 가 닿게 쥐고 있는다. 벌써 이 로봇에게도 보냈으면 둘을 쥘 수 없으니 앞의 것을 취소한다
+      if (!handle_ && !sending_) handle_ = *sent;
+      else cancel(*sent);
       return;
     }
     sending_ = false;

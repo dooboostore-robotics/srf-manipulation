@@ -4,6 +4,7 @@
 #include <QComboBox>
 #include <QLabel>
 #include <QPushButton>
+#include <QSlider>
 
 #include <algorithm>
 #include <atomic>
@@ -60,6 +61,11 @@ struct Robot {
       if (request.names == std::vector<std::string>{"pose_names"}) return rcl::GetParametersResponse{{srf_engine::parameter_value_message(std::vector<std::string>{"home of " + name})}};
       return rcl::GetParametersResponse{{srf_engine::parameter_value_message(false)}};
     });
+    node.create_service<msgs::SetBoolRequest, msgs::SetBoolResponse>("arm/set_torque", [this](const msgs::SetBoolRequest&) {
+      ++torques;
+      wait();
+      return msgs::SetBoolResponse{true, ""};
+    });
     node.create_timer(0.1, [this] {
       node.publish("odom", msgs::Odometry{});
       msgs::JointState joints;
@@ -73,25 +79,30 @@ struct Robot {
     std::lock_guard<std::mutex> lock(mutex);
     return read();
   }
-  ~Robot() { silent = false; }
+  ~Robot() { silent = moving = false; }
   void wait() {
     for (++asked; silent;) std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   std::atomic<bool> silent{false};  // 답하지 않는다
-  std::atomic<int> asked{0};
+  std::atomic<int> asked{0}, torques{0}, canceled{0};
+  std::atomic<bool> moving{false};  // 자세로 가는 중: 취소할 때까지 끝나지 않는다
   std::mutex mutex;
   std::string planner;
   std::vector<manip::MoveGroupGoal> goals;
   srf_engine::Context context;
   srf_engine::Node node{context, "arm"};
   srf_engine::ActionServer<manip::MoveGroupGoal, manip::MoveGroupFeedback, manip::MoveGroupResult> action{context, manip::MOVE_ACTION, [this](auto& handle) {
-    std::lock_guard<std::mutex> lock(mutex);
-    goals.push_back(handle.goal());
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      goals.push_back(handle.goal());
+    }
+    while (moving && !handle.is_cancel_requested()) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    canceled += handle.is_cancel_requested() ? 1 : 0;
     return manip::MoveGroupResult{};
   }, [this](const manip::MoveGroupGoal&) { wait(); return true; }};
 };
 
-double worst = 0.0;  // 창 스레드가 한 번에 가장 오래 기다린 시간 (ms)
+double worst = 0.0;  // 창 스레드가 한 번에 가장 오래 기다린 시간 (ms). 답을 기다리면 5000 이다. ★ 를 바꾸면 설정 파일을 한 번 써서, 바쁜 디스크에서는 100 쯤 나온다
 double ms_since(std::chrono::steady_clock::time_point begin) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count(); }
 
 template <class Pred>
@@ -129,6 +140,7 @@ TEST(qt_planner_box_shows_and_switches_the_planner_of_the_app) {
   CHECK(box->currentText() == "Cartesian");
   CHECK(until([&] { return robot.locked([&] { return !robot.goals.empty(); }); }));  // 손끝을 알면 미리 보기를 한 번 계획한다
 
+  CHECK(until([&] { return !window.model().focus_robot().empty(); }));  // 고르는 사이 ★ 가 정해지면 앞 답을 버려 미리 보기를 다시 하지 않는다
   const auto before = robot.locked([&] { return robot.goals.size(); });
   pick("arm/RRTConnect");
   CHECK(until([&] { return shows("arm/RRTConnect", "a tree"); }));
@@ -201,7 +213,7 @@ TEST(qt_arm_panels_a_silent_reference_does_not_hold_up_the_window) {
   look_at("live");  // 앞의 답을 기다리지 않고 새 ★ 에게 묻는다
   CHECK(until(shows_live, 2000));
   std::printf("worst %.1f ms\n", worst);
-  CHECK(worst < 100.0);
+  CHECK(worst < 500.0);
 
   look_at("hung");
   const int asked = hung.asked;
@@ -213,6 +225,90 @@ TEST(qt_arm_panels_a_silent_reference_does_not_hold_up_the_window) {
   hung.silent = false;
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
   QApplication::processEvents();  // 늦은 답이 없어진 창을 만지지 않는다
+}
+
+// 자세 단추: 토크 → 컨트롤러 → 목표. 팔 멈추기는 가던 것을 취소하고, 보내는 중에 ★ 를 바꾸면 앞 로봇은 움직이지 않는다
+TEST(qt_pose_goes_to_the_arm_and_not_after_the_reference_changed) {
+  manip::register_codecs();
+  Robot one("robot1"), two("robot2");
+  auto o = options("viz");
+  for (auto* robot : {&one, &two}) o.network.add_server("127.0.0.1", robot->context.peer_network()->port());
+  srf_engine::Context viz(o);
+  srf_viz::qt::VizWindow window(viz);
+  window.model().prefer_targets({}, "");  // 앞 시험이 저장한 ★ 를 되살리지 않는다
+  srf_viz::qt::VizPluginRegistry registry;
+  manip::viz::register_qt_plugins(registry, {"manipulator"});
+  window.load_plugins(registry, {"manipulator"});
+  window.show();
+  CHECK(until([&] { return window.model().robots().size() == 2; }));
+  const auto look_at = [&](const std::string& app) {
+    for (const auto& name : window.model().robots()) if (name.starts_with(app)) window.model().set_focus_robot(name);
+  };
+  const auto button = [&](const QString& name) -> QPushButton* {
+    for (auto* one : window.findChildren<QPushButton*>()) if (one->text() == name && one->isEnabled()) return one;
+    return nullptr;
+  };
+  const auto poses = [](Robot& robot) { return robot.locked([&] { return std::count_if(robot.goals.begin(), robot.goals.end(), [](const auto& goal) { return !goal.preset.empty(); }); }); };
+  look_at("robot1");
+  CHECK(until([&] { return button("HOME OF ROBOT1") != nullptr; }));
+  one.moving = true;
+  button("HOME OF ROBOT1")->click();
+  CHECK(until([&] { return poses(one) == 1; }));
+  CHECK(one.torques == 1);
+  CHECK(until([&] { return button("HOME OF ROBOT1") != nullptr; }));
+  button("Stop arm")->click();
+  CHECK(until([&] { return one.canceled == 1; }));
+
+  button("HOME OF ROBOT1")->click();
+  CHECK(until([&] { return poses(one) == 2 && button("HOME OF ROBOT1") != nullptr; }));
+  look_at("robot2");
+  CHECK(until([&] { return button("HOME OF ROBOT2") != nullptr; }));
+  button("Stop arm")->click();  // 다른 로봇을 보고 있어도 가던 자세에 닿는다
+  CHECK(until([&] { return one.canceled == 2; }));
+  look_at("robot1");
+  CHECK(until([&] { return button("HOME OF ROBOT1") != nullptr; }));
+  one.moving = false;
+
+  one.silent = true;
+  button("HOME OF ROBOT1")->click();
+  CHECK(until([&] { return one.torques == 3; }));
+  look_at("robot2");
+  CHECK(until([&] { return button("HOME OF ROBOT2") != nullptr; }));
+  one.silent = false;
+  CHECK(!until([&] { return poses(one) > 2 || poses(two) > 0; }, 1500));
+}
+
+// 슬라이더로 가는 중에 ★ 를 바꾸면 앞 로봇의 각도가 새 로봇에게 가지 않는다. 보내는 때와 바꾸는 때가 맞아야 하니 되풀이한다
+TEST(qt_sliders_do_not_move_the_next_reference) {
+  manip::register_codecs();
+  Robot one("robot1"), two("robot2");
+  std::atomic<int> to_one{0}, to_two{0};
+  one.node.subscribe<msgs::JointState>("arm_joint_command", [&](const msgs::JointState&) { ++to_one; });
+  two.node.subscribe<msgs::JointState>("arm_joint_command", [&](const msgs::JointState&) { ++to_two; });
+  auto o = options("viz");
+  for (auto* robot : {&one, &two}) o.network.add_server("127.0.0.1", robot->context.peer_network()->port());
+  srf_engine::Context viz(o);
+  srf_viz::qt::VizWindow window(viz);
+  window.model().prefer_targets({}, "");  // 앞 시험이 저장한 ★ 를 되살리지 않는다
+  srf_viz::qt::VizPluginRegistry registry;
+  manip::viz::register_qt_plugins(registry, {"manipulator"});
+  window.load_plugins(registry, {"manipulator"});
+  window.show();
+  CHECK(until([&] { return window.model().robots().size() == 2; }));
+  const auto look_at = [&](const std::string& app) {
+    for (const auto& name : window.model().robots()) if (name.starts_with(app)) window.model().set_focus_robot(name);
+  };
+  auto* slider = window.findChildren<QSlider*>().at(0);
+  for (int i = 0; i < 20; ++i) {
+    look_at("robot1");
+    CHECK(!until([] { return false; }, 300));
+    const int before = to_one;
+    slider->setValue(i % 2 == 0 ? 150 : -150);
+    CHECK(until([&] { return to_one > before + 2; }));
+    CHECK(!until([] { return false; }, 7 * i));
+    look_at("robot2");
+    CHECK(!until([&] { return to_two > 0; }, 200));
+  }
 }
 
 int main(int argc, char** argv) {
