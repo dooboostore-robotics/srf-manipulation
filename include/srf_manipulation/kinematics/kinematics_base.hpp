@@ -17,14 +17,15 @@ namespace srf_manipulation {
 
 struct KinematicsQuery {
   srf_engine::msgs::Vector3 target;
-  double pitch_down = 0.0;
-  std::array<double, 4> seed{};
+  double pitch_down = 0.0;                    // 관절 4개인 팔
+  srf_engine::msgs::Quaternion orientation;  // 다른 팔: 손끝의 방향
+  Joints seed{};
   bool fast = false;
 };
 
 struct KinematicsResult {
   bool success = false;
-  std::array<double, 4> solution{};
+  Joints solution{};
   std::string error;
 };
 
@@ -33,7 +34,7 @@ class MoveItKinematicsPlugin : public srf_engine::Plugin {
   virtual bool initialize(srf_engine::Node& node, const std::string& name, const srf_manipulation::ArmChain& chain);
 
   [[nodiscard]] virtual KinematicsResult search_position_ik(const KinematicsQuery& query) const = 0;
-  [[nodiscard]] virtual srf_engine::msgs::Vector3 get_position_fk(const std::array<double, 4>& joints) const = 0;
+  [[nodiscard]] virtual srf_engine::msgs::Vector3 get_position_fk(const Joints& joints) const = 0;
 
  protected:
   srf_engine::Node* node_ = nullptr;

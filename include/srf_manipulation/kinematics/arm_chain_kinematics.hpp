@@ -8,7 +8,7 @@ namespace srf_manipulation {
 class ArmChainKinematics final : public MoveItKinematicsPlugin {
  public:
   [[nodiscard]] KinematicsResult search_position_ik(const KinematicsQuery& query) const override;
-  [[nodiscard]] srf_engine::msgs::Vector3 get_position_fk(const std::array<double, 4>& joints) const override;
+  [[nodiscard]] srf_engine::msgs::Vector3 get_position_fk(const Joints& joints) const override;
   [[nodiscard]] std::string type() const override { return "srf_moveit/ArmChainKinematics"; }
 };
 

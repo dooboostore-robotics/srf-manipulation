@@ -8,6 +8,7 @@
 
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/urdf.hpp"
+#include "srf_manipulation/joints.hpp"
 
 // MoveIt-lite의 핵심: URDF 체인에서 팔 링크/관절을 뽑아 FK/IK를 계산하고,
 // 관절공간/Cartesian 궤적을 시간 파라미터화한다. ROS나 MoveIt 패키지에 의존하지 않는다.
@@ -28,8 +29,8 @@ struct ArmChain {
   std::string base_link;
   std::string tip_link;
   std::vector<std::string> joint_names;
-  std::array<double, 4> lower{{-3.141592653589793, -1.5, -1.5, -1.7}};
-  std::array<double, 4> upper{{3.141592653589793, 1.5, 1.4, 1.97}};
+  Joints lower{-3.141592653589793, -1.5, -1.5, -1.7};  // 관절 4 개인 팔의 URDF 에 한계가 없을 때
+  Joints upper{3.141592653589793, 1.5, 1.4, 1.97};
   std::vector<ArmChainSegment> segments;
 
   // IK 초기해(q1)를 계산하기 위한 첫 movable 관절의 부모 링크/원점.
@@ -42,27 +43,34 @@ struct ArmChain {
                                                          const std::vector<std::string>& joint_names,
                                                          std::string& error);
 
-  [[nodiscard]] bool valid() const { return joint_names.size() == 4 && segments.size() >= 2; }
+  [[nodiscard]] bool valid() const { return !joint_names.empty() && lower.size() == joint_names.size() && upper.size() == joint_names.size() && segments.size() >= 2; }
 
   // q는 joint_names 순서(rad). 반환값은 base_link 기준 tip_link 변환.
-  [[nodiscard]] srf_engine::msgs::Transform fk(const std::array<double, 4>& q) const;
+  [[nodiscard]] srf_engine::msgs::Transform fk(const Joints& q) const;
   [[nodiscard]] std::vector<std::pair<std::string, srf_engine::msgs::Transform>> link_transforms(
-      const std::array<double, 4>& q) const;
-  [[nodiscard]] srf_engine::msgs::Vector3 tcp(const std::array<double, 4>& q) const;
+      const Joints& q) const;
+  [[nodiscard]] srf_engine::msgs::Vector3 tcp(const Joints& q) const;
   // 접근축(+x)이 아래를 보는 각도 [rad]. 0=수평, +면 아래.
-  [[nodiscard]] double pitch_down(const std::array<double, 4>& q) const;
-  [[nodiscard]] double tool_yaw(const std::array<double, 4>& q) const;
+  [[nodiscard]] double pitch_down(const Joints& q) const;
+  [[nodiscard]] double tool_yaw(const Joints& q) const;
 
   // target은 base_link 기준 TCP 위치, pitch_down은 접근축 하향 각도(rad).
   // seed에서 시작해 관절한계를 지키는 해를 찾는다.
   // fast=true면 seed에서 가까운 해가 나오는 즉시 반환한다 (드래그 preview용).
+  // 관절 4개인 팔 (base yaw + pitch 셋) 만. 다른 팔은 아래의 것을 쓴다.
   [[nodiscard]] bool ik(const srf_engine::msgs::Vector3& target, double pitch_down,
-                        const std::array<double, 4>& seed, std::array<double, 4>& solution,
+                        const Joints& seed, Joints& solution,
                         std::string& error, bool fast = false) const;
+
+  // target은 base_link 기준 tip_link의 자세. 관절이 6개 이상이면 위치와 방향을 다, 5개면 위치와 tip의 +x가 보는 쪽을
+  // (그 축으로 도는 각은 팔이 정한다), 3개 이하면 위치만 맞춘다. 4개면 위의 것 (위치와 하향 각도).
+  // seed에서 가까운 해를 찾는다. fast=true면 seed에서만 시작한다.
+  [[nodiscard]] bool ik(const srf_engine::msgs::Transform& target, const Joints& seed, Joints& solution, std::string& error,
+                        bool fast = false) const;
 };
 
 struct TrajectoryPoint {
-  std::array<double, 4> position{};
+  Joints position{};
   double time = 0.0;
 };
 
@@ -91,8 +99,8 @@ struct PlanOptions {
 // start/goal은 joint_names 순서(rad). Cartesian을 요청했는데 경로 IK가 실패하면
 // joint-space 계획으로 자동 대체하고 fallback=true를 채운다.
 [[nodiscard]] std::optional<Trajectory> plan_trajectory(const ArmChain& chain,
-                                                        const std::array<double, 4>& start,
-                                                        const std::array<double, 4>& goal,
+                                                        const Joints& start,
+                                                        const Joints& goal,
                                                         const PlanOptions& options,
                                                         std::string& error);
 

@@ -80,7 +80,7 @@ controller_manager 쪽 JTC 의 이름이 `arm_controller` 이고 `action_name` �
 
 ## 주의와 한계
 
-- planner 는 궤적의 관절 이름을 `joint_names` + `gripper_left_joint` 로 만든다. JTC 의 `joints` 가운데 하나라도 궤적에 없으면 JTC 가 `INVALID_TRAJECTORY` 로 끝낸다 (그래서 gripper 관절도 JTC 에 있어야 한다).
+- planner 는 궤적의 관절 이름을 `joint_names` + `gripper_joint` (기본 `gripper_left_joint`, 비우면 그리퍼 없음) 로 만든다. JTC 의 `joints` 가운데 하나라도 궤적에 없으면 JTC 가 `INVALID_TRAJECTORY` 로 끝낸다 (그래서 gripper 관절도 JTC 에 있어야 한다).
 - JTC 가 켜져 있지 않으면 goal 이 거절된다. `moveit_executor` 가 먼저 켜 보려 한다 ([move_group 의 주의](move_group_KO.md#주의와-한계)).
 
 ## 함께 볼 문서

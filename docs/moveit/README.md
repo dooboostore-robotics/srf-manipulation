@@ -88,7 +88,7 @@ The kinematics and planner plugins belong to `moveit_planner`, the controller-ma
 | | MoveIt 2 | SRF |
 |---|---|---|
 | Action | `move_action` (`moveit_msgs/MoveGroup`, full MotionPlanRequest) | `move_action` — only `target_pose`, `joint_goal`, `preset`, `cartesian`, `plan_only`, `grip`, `speed`, `planner_id`, `controller`, `goal_orientation_tolerance`, `allowed_touch_objects` |
-| Robot model | URDF + SRDF, any DOF | Only a **4-joint chain** from the URDF (+ `gripper_left_joint`) |
+| Robot model | URDF + SRDF, any DOF | One chain from the URDF, any number of joints (+ `gripper_joint`) |
 | IK | Plugins such as KDL, TRAC-IK | Closed form for the OpenMANIPULATOR-X geometry, numerical otherwise — 3 position + 1 pitch |
 | Planning | OMPL, Pilz, CHOMP | Default: TCP straight-line or joint-space interpolation (trapezoidal velocity), no obstacle avoidance. With the 3D map: `RRTConnectPlanner`, `TrajOptPlanner` |
 | Collision checking / planning scene | Yes | Off by default (only a `min_tcp_z` floor height check). `read_esdf_world: true` checks every path against the objects in the 3D map and the arm itself; no objects by name, no attached object |

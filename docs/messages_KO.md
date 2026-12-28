@@ -63,7 +63,7 @@ classDiagram
 | Goal 칸 | 타입 | 기본값 | 단위 | 뜻 | MoveIt 에서는 |
 |---|---|---|---|---|---|
 | `target_pose` | `PoseStamped` | — | m | `base_link` 에서 본 툴 끝 pose (`frame_id` 는 안 본다); pitch + = 아래로 | `goal_constraints` |
-| `joint_goal` | `double[]` | 빔 | rad | `joint_names` 차례의 관절 각도 넷 | `goal_constraints.joint_constraints` |
+| `joint_goal` | `double[]` | 빔 | rad | `joint_names` 차례로 관절마다 하나; 수가 다르면 거절한다 | `goal_constraints.joint_constraints` |
 | `preset` | `string` | 빔 | — | `pose_names` 에 있는 이름 | named target (`setNamedTarget`) |
 | `planner_id` | `string` | 빔 | — | planner 타입; 비면 지금 고른 것 (`moveit_planner/set_plugin`) | `request.planner_id` |
 | `controller` | `string` | 빔 | — | controller-manager 플러그인; 비면 executor 자신의 것 | — |
@@ -96,7 +96,7 @@ classDiagram
 | Goal 칸 | 타입 | 기본값 | 뜻 |
 |---|---|---|---|
 | `request` | `MoveGroupGoal` | — | 들어온 goal 그대로 |
-| `start` | `double[4]` | 0 | 시작할 관절 각도 [rad] |
+| `start` | `double[]` | 빔 | 시작할 관절 각도 [rad] |
 | `has_start` | `bool` | `false` | `start` 가 채워졌나; 아니면 goal 을 거절한다 |
 | `grip` | `double` | `0` | 모든 점에 넣을 gripper 값 [m] |
 | `preview` | `bool` | `false` | IK 만 풀고 궤적은 안 만든다 |
@@ -108,8 +108,8 @@ Feedback: `state` (`string`), 지금은 내지 않는다.
 |---|---|---|
 | `error_code` | `int` | `NONE` 0 · `INVALID_GOAL` 1 · `PLANNING_FAILED` 2 · `UNKNOWN` 3 |
 | `error_msg` | `string` | 까닭 |
-| `trajectory` | `JointTrajectory` | 관절 넷 + `gripper_left_joint`, `time_from_start` 는 s |
-| `goal_joints` | `double[4]` | 계획이 끝나는 자세 [rad] |
+| `trajectory` | `JointTrajectory` | 관절들 + `gripper_joint` (비면 없음), `time_from_start` 는 s |
+| `goal_joints` | `double[]` | 계획이 끝나는 자세 [rad] |
 | `cartesian` · `fallback` | `bool` | 끝이 곧게 간다 · 곧은 줄을 달라 했지만 joint 공간으로 갔다 |
 | `planner_type` | `string` | 이 궤적을 만든 planner |
 

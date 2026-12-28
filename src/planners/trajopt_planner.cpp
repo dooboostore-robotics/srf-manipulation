@@ -18,10 +18,10 @@ class CpuBackend final : public Backend {
   [[nodiscard]] std::string name() const override { return "cpu"; }
   void load(const CollisionModel& model) override { model_ = model; }
   void collide(const std::vector<float>& q, std::vector<float>& out) override {
-    const std::size_t poses = q.size() / 4, workers = std::clamp<std::size_t>(std::thread::hardware_concurrency() / 2, 1, 8);
-    out.resize(poses * 5);
+    const std::size_t joints = model_.joints.size() / 6, poses = q.size() / joints, workers = std::clamp<std::size_t>(std::thread::hardware_concurrency() / 2, 1, 8);
+    out.resize(poses * (joints + 1));
     const auto work = [&](std::size_t from) {
-      for (std::size_t i = from; i < poses; i += workers) Math<float>::collide(model_.joints, model_.spheres, model_.grids, model_.distances, model_.pairs, q.data() + 4 * i, out.data() + 5 * i);
+      for (std::size_t i = from; i < poses; i += workers) Math<float>::collide(model_.joints, model_.spheres, model_.grids, model_.distances, model_.pairs, q.data() + joints * i, out.data() + (joints + 1) * i);
     };
     std::vector<std::thread> threads;
     for (std::size_t w = 1; w < workers; ++w) threads.emplace_back(work, w);
@@ -44,17 +44,18 @@ constexpr int kIterations = 100, kMemory = 8;
 constexpr std::array<double, 4> kSteps{1.0, 0.4, 0.1, 0.02};
 
 std::vector<Value> evaluate(trajopt::Backend& backend, const Problem& p, const std::vector<X>& xs) {
-  std::vector<float> poses(xs.size() * kSamples * 4), hits;
+  const std::size_t joints = p.start.size();
+  std::vector<float> poses(xs.size() * kSamples * joints), hits;
   for (std::size_t n = 0; n < xs.size(); ++n) {
     const auto c = controls(p, xs[n]);
     for (std::size_t s = 0; s < kSamples; ++s) {
       const Q q = at(c, static_cast<double>(s) / kPer);
-      for (std::size_t k = 0; k < 4; ++k) poses[(n * kSamples + s) * 4 + k] = static_cast<float>(q[k]);
+      for (std::size_t k = 0; k < joints; ++k) poses[(n * kSamples + s) * joints + k] = static_cast<float>(q[k]);
     }
   }
   backend.collide(poses, hits);
   std::vector<Value> out;
-  for (std::size_t n = 0; n < xs.size(); ++n) out.push_back(value_of(p, xs[n], poses.data() + n * kSamples * 4, hits.data() + n * kSamples * 5));
+  for (std::size_t n = 0; n < xs.size(); ++n) out.push_back(value_of(p, xs[n], poses.data() + n * kSamples * joints, hits.data() + n * kSamples * (joints + 1)));
   return out;
 }
 
@@ -65,6 +66,7 @@ void optimize(trajopt::Backend& backend, const Problem& p, std::vector<X>& xs, s
   struct Memory {
     X s, y;
   };
+  const std::size_t size = p.start.size() * kControls + 1;
   auto now = evaluate(backend, p, xs);
   std::vector<std::deque<Memory>> memory(xs.size());
   std::vector<bool> done(xs.size(), false);
@@ -77,7 +79,7 @@ void optimize(trajopt::Backend& backend, const Problem& p, std::vector<X>& xs, s
       std::vector<double> alpha;
       for (auto m = memory[n].rbegin(); m != memory[n].rend(); ++m) {
         alpha.push_back(dot(m->s, d) / dot(m->s, m->y));
-        for (std::size_t i = 0; i < kSize; ++i) d[i] -= alpha.back() * m->y[i];
+        for (std::size_t i = 0; i < size; ++i) d[i] -= alpha.back() * m->y[i];
       }
       if (!memory[n].empty()) {
         const auto& m = memory[n].back();
@@ -87,14 +89,14 @@ void optimize(trajopt::Backend& backend, const Problem& p, std::vector<X>& xs, s
       for (const auto& m : memory[n]) {
         const double beta = alpha.back() - dot(m.y, d) / dot(m.s, m.y);
         alpha.pop_back();
-        for (std::size_t i = 0; i < kSize; ++i) d[i] += beta * m.s[i];
+        for (std::size_t i = 0; i < size; ++i) d[i] += beta * m.s[i];
       }
       double most = 0.0;
       for (const double v : d) most = std::max(most, std::abs(v));
       const double scale = most > 0.0 ? std::min(memory[n].empty() ? 0.1 / most : 1.0, 0.3 / most) : 0.0;  // 처음 걸음은 방향만 안다
       for (const double step : kSteps) {
         tries.push_back(xs[n]), owner.push_back(n);
-        for (std::size_t i = 0; i < kSize; ++i) tries.back()[i] -= step * scale * d[i];
+        for (std::size_t i = 0; i < size; ++i) tries.back()[i] -= step * scale * d[i];
       }
     }
     if (tries.empty()) return;
@@ -109,8 +111,8 @@ void optimize(trajopt::Backend& backend, const Problem& p, std::vector<X>& xs, s
         memory[n].clear();
         continue;
       }
-      Memory m{X(kSize), X(kSize)};
-      for (std::size_t i = 0; i < kSize; ++i) m.s[i] = tries[best][i] - xs[n][i], m.y[i] = values[best].slope[i] - now[n].slope[i];
+      Memory m{X(size), X(size)};
+      for (std::size_t i = 0; i < size; ++i) m.s[i] = tries[best][i] - xs[n][i], m.y[i] = values[best].slope[i] - now[n].slope[i];
       if (dot(m.s, m.y) > 1e-12) memory[n].push_back(std::move(m));
       if (memory[n].size() > kMemory) memory[n].pop_front();
       xs[n] = tries[best], now[n] = values[best];
@@ -120,19 +122,20 @@ void optimize(trajopt::Backend& backend, const Problem& p, std::vector<X>& xs, s
 
 // 길을 길이로 고르게 나눠 제어점으로
 X seed_from(const Problem& p, const std::vector<Q>& path) {
+  const std::size_t joints = p.start.size();
   std::vector<double> length{0.0};
   for (std::size_t i = 0; i + 1 < path.size(); ++i) {
     double d = 0.0;
-    for (std::size_t k = 0; k < 4; ++k) d += (path[i + 1][k] - path[i][k]) * (path[i + 1][k] - path[i][k]);
+    for (std::size_t k = 0; k < joints; ++k) d += (path[i + 1][k] - path[i][k]) * (path[i + 1][k] - path[i][k]);
     length.push_back(length.back() + std::sqrt(d));
   }
-  X x(kSize);
+  X x(joints * kControls + 1);
   std::size_t i = 0;
   for (std::size_t n = 0; n < kControls; ++n) {
     const double want = length.back() * static_cast<double>(n + 1) / (kControls + 1);
     while (i + 2 < path.size() && length[i + 1] < want) ++i;
     const double t = std::clamp((want - length[i]) / std::max(length[i + 1] - length[i], 1e-9), 0.0, 1.0);
-    for (std::size_t k = 0; k < 4; ++k) x[4 * n + k] = path[i][k] + (path[i + 1][k] - path[i][k]) * t;
+    for (std::size_t k = 0; k < joints; ++k) x[joints * n + k] = path[i][k] + (path[i + 1][k] - path[i][k]) * t;
   }
   x.back() = std::log(shortest_interval(p, x));
   return x;
@@ -144,6 +147,7 @@ TrajOptPlanner::TrajOptPlanner() = default;
 TrajOptPlanner::~TrajOptPlanner() = default;
 
 bool TrajOptPlanner::initialize(srf_engine::Node& node, const std::string& name, const ArmChain& chain, const PlanOptions& options) {
+  backend_.reset();  // 커널은 관절 수로 지어진다
   return MoveItPlannerPlugin::initialize(node, name, chain, options) && rrt_.initialize(node, name, chain, options);
 }
 
@@ -153,6 +157,10 @@ PlanningResult TrajOptPlanner::plan(const PlanningRequest& request) {
     result.error = chain_ == nullptr ? "URDF 체인이 없다" : "궤적 최적화는 3D 지도가 있어야 한다 (read_esdf_world)";
     return result;
   }
+  const std::size_t joints = chain_->joint_names.size();
+  if (request.start.size() != joints || request.goal.size() != joints) return result.error = "start and goal need " + std::to_string(joints) + " joints", result;
+  // shortcut: 비용 식은 도는 관절만 안다. 미는 관절이 있는 팔로 이 계획기가 필요해지면 trajopt_place 와 trajopt_pair 에 넣는다
+  if (std::any_of(chain_->segments.begin(), chain_->segments.end(), [](const auto& segment) { return segment.prismatic; })) return result.error = "TrajOptPlanner knows turning joints only, this arm has a sliding one: use srf_moveit/RRTConnectPlanner", result;
   const auto& check = request.why_invalid;
   if (const auto why = check(request.start); !why.empty()) return result.error = "지금 자세에서 " + why, result;
   if (const auto why = check(request.goal); !why.empty()) return result.error = "목표 자세에서 " + why, result;
@@ -177,11 +185,11 @@ PlanningResult TrajOptPlanner::plan(const PlanningRequest& request) {
   for (std::size_t n = xs.size(); n < kSeeds; ++n) {  // 가운데를 한쪽으로 밀고 (반 파) S 자로 민다 (한 파)
     X x = xs[n % paths.size()];
     const double size = 0.15 + 0.6 * static_cast<double>(n) / kSeeds;
-    for (std::size_t k = 0; k < 4; ++k) {
+    for (std::size_t k = 0; k < joints; ++k) {
       const double a = std::normal_distribution<double>(0.0, size)(rng), b = std::normal_distribution<double>(0.0, size / 2.0)(rng);
       for (std::size_t i = 0; i < kControls; ++i) {
         const double s = 3.14159265358979 * static_cast<double>(i + 1) / (kControls + 1);
-        x[4 * i + k] = std::clamp(x[4 * i + k] + a * std::sin(s) + b * std::sin(2.0 * s), chain_->lower[k], chain_->upper[k]);
+        x[joints * i + k] = std::clamp(x[joints * i + k] + a * std::sin(s) + b * std::sin(2.0 * s), chain_->lower[k], chain_->upper[k]);
       }
     }
     x.back() = std::log(shortest_interval(problem, x));
@@ -192,7 +200,7 @@ PlanningResult TrajOptPlanner::plan(const PlanningRequest& request) {
 #ifdef SRF_ENGINE_HAS_OPENCL
   if (!backend_ && options_.device != "cpu") {
     std::string log;
-    backend_ = trajopt::make_opencl_backend(options_.device, log);
+    backend_ = trajopt::make_opencl_backend(options_.device, joints, log);
     if (!backend_ && !log.empty()) std::fprintf(stderr, "[trajopt] GPU 를 못 써 cpu 로: %s\n", log.c_str());
   }
 #endif

@@ -1,10 +1,10 @@
 /* 자세 하나의 충돌 비용과 관절마다의 기울기. cpu (trajopt_backend.hpp) 와 OpenCL (trajopt_opencl.cpp) 이 이 한 벌을 같이 쓴다.
    방법은 cuRobo 의 논문 (arXiv 2310.17274 의 식 10: 거리 η 안에서 2 차로 매끈해지는 충돌 비용) 을 따랐다. 코드를 옮긴 것은 없다. 표의 뜻은 planning_scene.hpp 의 CollisionModel */
 TRAJOPT_MATH(
-/* at: 관절 0 – 4 개를 지난 변환 (3 x 4 다섯), axis · origin: 지금 자세의 관절 축과 그 위의 점 */
-FN void trajopt_place(MEM real* joints, const real* q, real* at, real* axis, real* origin) {
+/* n: 관절 수, at: 관절 0 – n 개를 지난 변환 (3 x 4 가 n + 1), axis · origin: 지금 자세의 관절 축과 그 위의 점 */
+FN void trajopt_place(const int n, MEM real* joints, const real* q, real* at, real* axis, real* origin) {
   for (int i = 0; i < 12; ++i) at[i] = i % 5 == 0 ? 1 : 0;
-  for (int j = 0; j < 4; ++j) {
+  for (int j = 0; j < n; ++j) {
     real w[3]; real o[3]; real r[9]; real t[3];
     for (int k = 0; k < 3; ++k) { w[k] = joints[6 * j + k]; o[k] = joints[6 * j + 3 + k]; }
     const real c = cos(q[j]);

@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Arms of any number of joints (was exactly 4): `ArmChain`, the kinematics and planner plugins, `move_group`, `moveit_planner`, `moveit_executor` and `arm_servo` take the joints of `joint_names` with the limits of the URDF. `ArmChain::ik` for the pose of the tip; `arm_servo/target` with `qx` … `qw`. `TrajOptPlanner` too, its GPU kernel is built for the number of joints. `look_around`, `moveit_target` and the viewer panels are still for 4 joints and say so. `moveit_executor` refuses a trajectory that does not start with its `joint_names`.
+- Parameter `gripper_joint` of `move_group` and `moveit_planner` (default `gripper_left_joint`); empty = no gripper in the trajectory.
 - `manipulator` panels (web · Qt): the torque buttons that would switch the torque off are greyed out while the robot's E-STOP is on, and a refusal is shown with its reason.
 - Every topic can be switched off and on while the node runs (`enable_moveit_state`, `enable_command`, …; see srf-engine).
 - Arm planning split out of [srf-engine](https://github.com/dooboostore-robotics/srf-engine) as its own repository (`srf_manipulation`, CMake target `srf::manipulation`), with its history. Header paths are unchanged (`srf/manipulation/...`, `srf/manipulation/arm_servo.hpp`, `srf/manipulation/arm_chain.hpp`).
@@ -30,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Joint values are `srf_manipulation::Joints` (`std::vector<double>`, converts to and from `std::array`) in `ArmChain`, `TrajectoryPoint`, `PlanningRequest`, `PlanGoal` and `PlanResult`, instead of `std::array<double, 4>`: pass a `Joints` where IK writes its answer, and size a `TrajectoryPoint::position` yourself in your own planner plugin.
+- A `joint_goal` with a wrong count or a value that is not a number is refused; it was read as a pose goal, or let through.
 - The web panels are written in TypeScript with SWC (`viz/web/front/*.ts`) and built into one file, `artifacts/viz/web/srf_manipulation.js`, served as `/srf_manipulation.js` (was `/plugins/manipulator.js`, `moveit.js`, `move_group.js`). They look as before, and need a srf-viz with `srf_viz_web_library`.
 - The planner box of the MoveIt screens (web, Qt, terminal) shows and switches the planner the app uses (`moveit_planner/set_plugin`), like srf-nav's; the screens no longer put `planner_id` in their goals. The gateway RPC `moveit/query_planner_interface` gave way to `moveit/list_plugins` · `moveit/set_plugin`, and the `planner` value left the page address.
 - The planner, kinematics and controller-manager plugins derive from `srf_engine::Plugin`, and their registries are `srf_engine::PluginRegistry` (needs the srf-engine with `plugin.hpp`). `query_planner_interface` puts the description of the planner in use in `name`, not that of `planner.plugin`. A `planner.plugin` that is not registered no longer keeps `moveit_planner` from starting: goals that name a planner work, and `set_plugin` puts a good one in. Removed: the `…Factory` aliases.

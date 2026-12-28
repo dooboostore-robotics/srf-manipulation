@@ -16,6 +16,7 @@
 
 #include "srf_engine/math.hpp"
 #include "srf_engine/urdf.hpp"
+#include "srf_manipulation/joints.hpp"
 
 namespace srf_manipulation {
 
@@ -28,7 +29,7 @@ struct SelfPadding {
 // 궤적 최적화가 읽는 장면: 자세 하나의 충돌 비용을 GPU 에서도 구할 수 있게 납작하게 늘어놓은 것. 좌표는 지도 상자의 구석에서 잰다 (world 의 원점은 멀 수 있어 float 가 모자란다)
 struct CollisionModel {
   std::vector<float> joints;     // 팔 관절마다 6: 팔 관절이 모두 0 일 때의 축 · 축 위의 점
-  std::vector<float> spheres;    // 겉면 점 한 묶음마다 5: 가운데 · 반지름 · 팔 관절 몇 개를 따라 움직이나 (1 – 4)
+  std::vector<float> spheres;    // 겉면 점 한 묶음마다 5: 가운데 · 반지름 · 팔 관절 몇 개를 따라 움직이나
   std::vector<float> grids;      // 거리장마다 19: distances 의 시작 · 칸 수 3 · 칸 크기 · 따라 움직이는 관절 수 · (팔 관절 0 의 좌표 → 칸 번호) 3 x 4 · 상자 밖이 막혔나. 0 번이 지도 (닿아도 되는 물체가 있으면 1 번은 손이 보는 지도)
   std::vector<float> distances;  // 막힌 데까지 (m, 속은 음수), x 가 먼저
   std::vector<float> pairs;      // 볼 것마다 4: 공 · 거리장 · 두어야 할 틈 · 그 앞에서부터 밀어내는 거리
@@ -43,7 +44,8 @@ class RobotBody {
   using Matrix = std::array<double, 12>;  // 3 x 4, 행 먼저
   // 관절값: 이름 → 값을 이 몸의 차례로. 없는 관절은 0, 그리퍼 오른쪽 (없으면) 은 왼쪽과 같이
   [[nodiscard]] std::vector<double> values(const std::map<std::string, double>& joints) const;
-  void set_arm(std::vector<double>& values, const std::array<double, 4>& q) const;
+  void set_arm(std::vector<double>& values, const Joints& q) const;
+  [[nodiscard]] std::size_t arm_size() const { return arm_.size(); }
   [[nodiscard]] std::vector<Matrix> place(const srf_engine::msgs::Transform& world_from_root, const std::vector<double>& values) const;
   // f(점, 링크 번호) 가 false 면 그만둔다. arm_only: 팔 관절을 따라 움직이는 링크만.
   //   skip(가운데): 거기서 kGroupRadius 안의 점들 (한 묶음) 을 볼 것도 없으면 true
@@ -100,7 +102,7 @@ class RobotBody {
   [[nodiscard]] bool touches(const Link& a, const Matrix& from_a, const Link& b, const Matrix& from_b, std::size_t padding) const;
   std::vector<Link> links_;  // 부모가 먼저
   std::vector<std::string> joints_;
-  std::array<int, 4> arm_{};
+  std::vector<int> arm_;
   Pairs pairs_;
   std::vector<std::size_t> paddings_;  // pairs_ 의 차례로, 칸
 };
@@ -141,7 +143,7 @@ class PlanningScene {
 
   PlanningScene(std::shared_ptr<const RobotBody> body, const Map& map, const SweptCells& swept, const srf_engine::msgs::Transform& world_from_root, std::vector<double> values, Unseen unseen, double padding, const std::vector<Box>& allowed = {});
   // 이 자세면 안 되는 까닭 (빈 글 = 된다). 시작 자세에 이미 닿아 있던 제 몸의 쌍은 허락한다
-  [[nodiscard]] std::string why_invalid(const std::array<double, 4>& q) const;
+  [[nodiscard]] std::string why_invalid(const Joints& q) const;
   // 같은 규칙으로 막힌 칸까지의 거리와 몸 (공으로 줄인 것이라 why_invalid 와 조금 다르다: 길을 고르는 데만 쓰고 마지막은 why_invalid 로 본다)
   [[nodiscard]] CollisionModel collision_model() const;
 

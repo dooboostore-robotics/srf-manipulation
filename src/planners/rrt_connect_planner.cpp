@@ -8,7 +8,7 @@
 namespace srf_manipulation {
 namespace {
 
-using Q = std::array<double, 4>;
+using Q = Joints;
 constexpr double kStep = 0.3;  // 나무가 한 번에 뻗는 만큼 (가장 많이 도는 관절, rad)
 constexpr int kShortcuts = 150;
 
@@ -20,7 +20,7 @@ struct Tree {
     double least = 1e18;
     for (std::size_t i = 0; i < nodes.size(); ++i) {
       double d = 0.0;
-      for (std::size_t k = 0; k < 4; ++k) d += (nodes[i][k] - q[k]) * (nodes[i][k] - q[k]);
+      for (std::size_t k = 0; k < q.size(); ++k) d += (nodes[i][k] - q[k]) * (nodes[i][k] - q[k]);
       if (d < least) least = d, best = static_cast<int>(i);
     }
     return best;
@@ -33,8 +33,8 @@ struct Tree {
 };
 
 Q towards(const Q& a, const Q& b, double t) {
-  Q q;
-  for (std::size_t k = 0; k < 4; ++k) q[k] = a[k] + (b[k] - a[k]) * t;
+  Q q(a.size());
+  for (std::size_t k = 0; k < q.size(); ++k) q[k] = a[k] + (b[k] - a[k]) * t;
   return q;
 }
 
@@ -61,7 +61,7 @@ PlanningResult RRTConnectPlanner::plan(const PlanningRequest& request) {
     const auto extend = [&](Tree& tree, int from, const Q& to, bool& reached) {
       const Q a = tree.nodes[static_cast<std::size_t>(from)];
       double far = 0.0;
-      for (std::size_t k = 0; k < 4; ++k) far = std::max(far, std::abs(to[k] - a[k]));
+      for (std::size_t k = 0; k < a.size(); ++k) far = std::max(far, std::abs(to[k] - a[k]));
       reached = far <= kStep;
       const Q b = reached ? to : towards(a, to, kStep / far);
       if (!first_invalid(a, b, check).empty()) return reached = false, -1;
@@ -70,8 +70,8 @@ PlanningResult RRTConnectPlanner::plan(const PlanningRequest& request) {
     };
     for (std::size_t turn = 0; path.empty(); turn = 1 - turn) {
       if (std::chrono::steady_clock::now() > deadline) return result.error = "시간 안에 돌아갈 길을 못 찾았다 (allowed_planning_time) — 곧게 가면 " + first_invalid(request.start, request.goal, check), result;
-      Q random;
-      for (std::size_t k = 0; k < 4; ++k) random[k] = std::uniform_real_distribution<double>(chain_->lower[k], chain_->upper[k])(rng);
+      Q random(request.start.size());
+      for (std::size_t k = 0; k < random.size(); ++k) random[k] = std::uniform_real_distribution<double>(chain_->lower[k], chain_->upper[k])(rng);
       bool reached = false;
       const int grown = extend(trees[turn], trees[turn].nearest(random), random, reached);
       if (grown < 0) continue;

@@ -32,14 +32,14 @@ stateDiagram-v2
 
 한 `Context` 안의 노드 셋이 일을 나눈다. `MoveGroupNode` (goal 받기, 상태, 미리보기), `MoveItPlannerNode` (IK 와 궤적, kinematics 와 planner 플러그인), `MoveItExecutorNode` (controller-manager 플러그인) 이다. 셋을 모두 만들고, 팔 파라미터는 똑같이 주어야 한다.
 
-1. **chain 만들기**: `robot_description` (URDF 글) 이 오면 move_group 과 moveit_planner 가 저마다 `base_link` 와 `tip_link` 사이에서 `joint_names` 4 개를 찾아 `ArmChain` 을 만들고, 관절 한계를 자기 `lower_limits` / `upper_limits` 로 덮어쓴다. planner 는 이때 kinematics 와 planner 플러그인도 만든다. 같은 URDF 가 또 오면 넘어간다.
-2. **지금 관절**: `joint_states` 에 `joint_names` 4 개가 모두 있을 때만 쓴다 (아니면 "모름"). `gripper_left_joint` 도 기억한다.
+1. **chain 만들기**: `robot_description` (URDF 글) 이 오면 move_group 과 moveit_planner 가 저마다 `base_link` 와 `tip_link` 사이에서 `joint_names` 를 찾아 `ArmChain` 을 만들고, 자기 `lower_limits` / `upper_limits` 가 관절마다 하나씩 있으면 관절 한계를 그것으로 덮어쓴다. planner 는 이때 kinematics 와 planner 플러그인도 만든다. 같은 URDF 가 또 오면 넘어간다.
+2. **지금 관절**: `joint_states` 에 `joint_names` 가 모두 있을 때만 쓴다 (아니면 "모름"). `gripper_joint` 도 기억한다.
 3. **팔 오류**: `arm_status` 의 `err=a,b,c,d,e;` 부분을 본다. 하나라도 0 보다 크면 "오류" 이다. 그러면 새 goal 은 `INVALID_GOAL` 로 거절하고, executor 도 실행하지 않는다. 움직이는 **동안** 온 오류는 팔을 세운다. executor 가 controller 의 goal 을 취소하고, 결과는 "ARM ERR — …" 가 붙은 `CONTROLLER_FAILED` 이다.
 4. **계획**: move_group 이 요청과 지금 관절을 담아 `moveit/plan` 을 보내고 10 s 까지 기다린다. planner 는 목표를 이 차례로 고른다.
    1. `preset` — planner 의 `pose_names` 에 있는 자세 이름 (대소문자 안 가림; 모르는 이름이면 아는 이름들을 적고 실패)
-   2. 값이 4 개인 `joint_goal` — 관절 한계를 확인한다
+   2. 관절마다 값이 하나인 `joint_goal` — 관절 한계를 확인한다
    3. 아니면 `target_pose` 의 위치와 pitch 를 IK 로 푼다 (`z < min_tcp_z` 면 거절). 달라고 한 yaw 는 팔이 닿는 yaw 와 0.12 rad 안에서 맞아야 하고, pitch 에 못 닿으면 닿는 pitch 를 오류 글로 알려 준다. `goal_orientation_tolerance` 가 0 보다 크면 그만큼까지 5° 씩 다른 pitch (와 다른 쪽 팔꿈치) 를 덜 바뀌는 것부터 해 본다. 달라고 한 자세가 3D 지도에 막혔을 때도 그렇다.
-5. **궤적**: `joint_names` + `gripper_left_joint` 이고, 모든 점의 gripper 값은 같다: `grip` 을 `gripper_limits` 로 자른 값이다. `grip` 이 아래 한계보다 작으면 (기본 `-1`) 마지막에 명령한 값을 지킨다 (명령한 적이 없으면 잰 값). `speed` (0.1~4.0 으로 자름) 는 모든 속도 · 가속도 한계에 곱한다.
+5. **궤적**: `joint_names` + `gripper_joint` 이고 (비어 있으면 뺀다), 모든 점의 gripper 값은 같다: `grip` 을 `gripper_limits` 로 자른 값이다. `grip` 이 아래 한계보다 작으면 (기본 `-1`) 마지막에 명령한 값을 지킨다 (명령한 적이 없으면 잰 값). `speed` (0.1~4.0 으로 자름) 는 모든 속도 · 가속도 한계에 곱한다.
 6. **실행** (`plan_only` 가 아니면): move_group 이 `moveit/execute` 를 보낸다. executor 는 궤적 controller 로 바꾸고, 궤적의 시작이 지금 관절과 0.08 rad 넘게 다르면 거절한다. 그다음 controller-manager 플러그인으로 보내고, 10 ms 마다 상태를 보며 0.1 s 마다 feedback 을 낸다.
 7. **뷰어 토픽**: 실행 feedback 이 미리보기를 고친다. 1 s 타이머가 상태와 미리보기를 다시 낸다. 목표가 아직 없으면 지금 TCP 가 목표 표시 (`moveit_target_pose`, 뷰어에서 끄는 손잡이) 가 된다.
 
@@ -56,7 +56,7 @@ stateDiagram-v2
 | Goal 칸 | 타입 | 쓰임 |
 |---|---|---|
 | `target_pose` | PoseStamped | 툴 끝 위치 (`base_link` 에서) + pitch 와 yaw (프레임 변환 없음) |
-| `joint_goal` | double[] | 값이 4 개면 관절 목표 |
+| `joint_goal` | double[] | 관절 목표, 관절마다 하나; 개수가 다르면 거절하고 비어 있으면 안 쓴다 |
 | `preset` | string | `pose_names` 의 자세 이름 (가장 먼저 본다) |
 | `cartesian` | bool (`true`) | TCP 가 곧게 가는 계획을 달라 |
 | `plan_only` | bool (`false`) | 궤적만 돌려주고 실행하지 않는다 |
@@ -132,7 +132,8 @@ srf-nav 의 서버들과 같은 서비스다 ([srf-engine 플러그인](https://
 | 이름 | 타입 | 기본값 | 설명 |
 |---|---|---|---|
 | `base_link` / `tip_link` | string | `"base_link"` / `"end_effector_link"` | chain 의 두 끝; `base_link` 는 출력의 프레임 (읽기 전용) |
-| `joint_names` | string[] | `["joint1","joint2","joint3","joint4"]` | 4 개여야 한다 (읽기 전용) |
+| `joint_names` | string[] | `["joint1","joint2","joint3","joint4"]` | 팔의 관절, 몇 개든 (읽기 전용) |
+| `gripper_joint` | string | `"gripper_left_joint"` | 궤적의 끝에 붙는다; 비우면 그리퍼 없음 (읽기 전용) |
 | `lower_limits` / `upper_limits` | double[] | `[-π, -2.2, -2.0, -2.0]` / `[π, 2.2, 2.0, 2.2]` | 관절 한계, URDF 를 덮어쓴다; 바꿀 수 있음 |
 | `gripper_limits` | double[] | `[0.0, 0.03]` | gripper 범위 [m] |
 | `min_tcp_z` | double | `0.02` | 여기 값은 `move_action` 이 안 쓴다; planner 의 값을 따른다 |
@@ -140,7 +141,7 @@ srf-nav 의 서버들과 같은 서비스다 ([srf-engine 플러그인](https://
 | `look_around.settle_time` | double ≥ 0 | `0.5` | 자세마다 멈춰 있는 시간 [s] |
 | `enable_moveit_status`, `enable_moveit_state`, `enable_moveit_arm`, `enable_moveit_path`, `enable_moveit_target_pose` | bool | `true` | 그 토픽을 내나; 도는 중에 바꿀 수 있음 |
 
-`moveit_planner` — 같은 `base_link`, `tip_link`, `joint_names`, 한계, `gripper_limits`, `min_tcp_z` 에 더해:
+`moveit_planner` — 같은 `base_link`, `tip_link`, `joint_names`, `gripper_joint`, 한계, `gripper_limits`, `min_tcp_z` 에 더해:
 
 | 이름 | 타입 | 기본값 | 설명 |
 |---|---|---|---|
@@ -224,7 +225,7 @@ auto move = std::any_cast<srf_manipulation::MoveGroupResult>(result.result);
 ## ROS 2 MoveIt 과 견주면
 
 - **같은 점**: 액션 이름 `move_action`, "모델 → IK → 계획 → FollowJointTrajectory 실행" 구조, kinematics · planner · controller manager 를 플러그인으로 뗀 것.
-- **다른 점**: [개요의 비교 표](README_KO.md#ros-2-moveit-과-견주면) 를 본다. 큰 것만 적으면: 관절 4 개로 고정, 충돌 검사는 `read_esdf_world` 일 때만 (기본 꺼짐), `planner_id` 와 `controller` 는 goal 마다 플러그인 하나를 고르는 것 (pipeline 없음), gripper 관절 이름은 `gripper_left_joint` 로 고정.
+- **다른 점**: [개요의 비교 표](README_KO.md#ros-2-moveit-과-견주면) 를 본다. 큰 것만 적으면: 충돌 검사는 `read_esdf_world` 일 때만 (기본 꺼짐), `planner_id` 와 `controller` 는 goal 마다 플러그인 하나를 고르는 것 (pipeline 없음).
 
 ## 주의와 한계
 

@@ -27,8 +27,7 @@ double clamp_joint(double value, double lower, double upper) {
   return std::clamp(value, lower, upper);
 }
 
-std::array<double, 4> clamp_joints(const std::array<double, 4>& q, const std::array<double, 4>& lower,
-                                   const std::array<double, 4>& upper) {
+std::array<double, 4> clamp_joints(const std::array<double, 4>& q, const Joints& lower, const Joints& upper) {
   std::array<double, 4> out{};
   for (std::size_t i = 0; i < q.size(); ++i) {
     out[i] = clamp_joint(q[i], lower[i], upper[i]);
@@ -140,9 +139,8 @@ double profile_duration(double distance, double speed, double accel) {
   return distance / v + v / a;
 }
 
-std::array<double, 4> interpolate_joints(const std::array<double, 4>& a, const std::array<double, 4>& b,
-                                         double ratio) {
-  std::array<double, 4> out{};
+Joints interpolate_joints(const Joints& a, const Joints& b, double ratio) {
+  Joints out(a.size());
   for (std::size_t i = 0; i < out.size(); ++i) {
     out[i] = a[i] + (b[i] - a[i]) * ratio;
   }
@@ -164,7 +162,7 @@ double max_joint_velocity(const std::vector<TrajectoryPoint>& points) {
     if (dt <= 1e-9) {
       continue;
     }
-    for (std::size_t j = 0; j < 4; ++j) {
+    for (std::size_t j = 0; j < points[i].position.size(); ++j) {
       maximum = std::max(maximum, std::abs(points[i].position[j] - points[i - 1].position[j]) / dt);
     }
   }
@@ -180,7 +178,7 @@ double max_joint_acceleration(const std::vector<TrajectoryPoint>& points) {
     if (dt <= 1e-9) {
       continue;
     }
-    for (std::size_t j = 0; j < 4; ++j) {
+    for (std::size_t j = 0; j < points[i].position.size(); ++j) {
       const double v1 = (points[i - 1].position[j] - points[i - 2].position[j]) / dt1;
       const double v2 = (points[i].position[j] - points[i - 1].position[j]) / dt2;
       maximum = std::max(maximum, std::abs(v2 - v1) / dt);
@@ -189,10 +187,10 @@ double max_joint_acceleration(const std::vector<TrajectoryPoint>& points) {
   return maximum;
 }
 
-bool plan_joint(const ArmChain& chain, const std::array<double, 4>& start, const std::array<double, 4>& goal,
+bool plan_joint(const ArmChain& chain, const Joints& start, const Joints& goal,
                 const PlanOptions& options, Trajectory& trajectory, std::string& error) {
   double max_delta = 0.0;
-  for (std::size_t i = 0; i < 4; ++i) {
+  for (std::size_t i = 0; i < start.size(); ++i) {
     max_delta = std::max(max_delta, std::abs(goal[i] - start[i]));
   }
   const double sample_time = std::max(0.01, options.sample_time);
@@ -227,14 +225,22 @@ bool plan_joint(const ArmChain& chain, const std::array<double, 4>& start, const
   return true;
 }
 
-bool plan_cartesian(const ArmChain& chain, const std::array<double, 4>& start, const std::array<double, 4>& goal,
-                    const srf_engine::msgs::Vector3& start_tcp, const srf_engine::msgs::Vector3& goal_tcp, double start_pitch,
-                    double goal_pitch, const PlanOptions& options, Trajectory& trajectory, std::string& error) {
+// 두 방향 사이의 각 [rad]
+double angle_between(const srf_engine::msgs::Quaternion& a, const srf_engine::msgs::Quaternion& b) {
+  return 2.0 * std::acos(std::min(1.0, std::abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w)));
+}
+
+bool plan_cartesian(const ArmChain& chain, const Joints& start, const Joints& goal, const PlanOptions& options,
+                    Trajectory& trajectory, std::string& error) {
+  const bool four = start.size() == 4;
+  const srf_engine::msgs::Transform start_tip = chain.fk(start), goal_tip = chain.fk(goal);
+  const srf_engine::msgs::Vector3 &start_tcp = start_tip.translation, &goal_tcp = goal_tip.translation;
+  const double start_pitch = chain.pitch_down(start), goal_pitch = chain.pitch_down(goal);
   const double dx = goal_tcp.x - start_tcp.x;
   const double dy = goal_tcp.y - start_tcp.y;
   const double dz = goal_tcp.z - start_tcp.z;
   const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-  const double pitch_delta = std::abs(goal_pitch - start_pitch);
+  const double pitch_delta = four ? std::abs(goal_pitch - start_pitch) : angle_between(start_tip.rotation, goal_tip.rotation);
   const double sample_time = std::max(0.01, options.sample_time);
   if (distance < 1e-6 && pitch_delta < 1e-6) {
     return plan_joint(chain, start, goal, options, trajectory, error);
@@ -246,7 +252,7 @@ bool plan_cartesian(const ArmChain& chain, const std::array<double, 4>& start, c
   trajectory.cartesian = true;
   trajectory.fallback = false;
   trajectory.note.clear();
-  std::array<double, 4> seed = start;
+  Joints seed = start;
   for (int retry = 0; retry < 6; ++retry) {
     double duration = std::max(profile_duration(effective_distance, speed, accel), sample_time);
     const int steps = std::max(1, static_cast<int>(std::ceil(duration / sample_time)));
@@ -265,12 +271,16 @@ bool plan_cartesian(const ArmChain& chain, const std::array<double, 4>& start, c
       const double ratio = trapezoid_progress(time, duration, effective_distance, speed, accel);
       srf_engine::msgs::Vector3 target{start_tcp.x + ratio * dx, start_tcp.y + ratio * dy, start_tcp.z + ratio * dz};
       const double pitch = start_pitch + ratio * (goal_pitch - start_pitch);
-      std::array<double, 4> solution{};
+      Joints solution;
       std::string ik_error;
       // 경로 샘플은 이전 해(seed) 근처의 해면 충분하다. fast=false로 두면
       // 도달 불가능한 경로에서 모든 seed×iteration을 매 스텝 반복해 수 분씩
       // 블록될 수 있다. fast=true로 실패를 빨리 감지하고 joint-space로 대체한다.
-      if (!chain.ik(target, pitch, seed, solution, ik_error, true)) {
+      // 관절이 남는 팔은 같은 자세에 답이 여럿이라, 시작과 목표를 관절로 곧게 이은 자리에서 푼다: 끝이 목표의 관절값에 이어진다
+      const bool solved = four ? chain.ik(target, pitch, seed, solution, ik_error, true)
+                               : chain.ik({target, srf_engine::math::slerp(start_tip.rotation, goal_tip.rotation, ratio)},
+                                          interpolate_joints(start, goal, ratio), solution, ik_error, true);
+      if (!solved) {
         std::string message = "Cartesian 경로 IK 실패 (t=" + std::to_string(time) + "s): " + ik_error;
         error = message;
         trajectory.note = message;
@@ -312,8 +322,8 @@ std::optional<ArmChain> ArmChain::from_urdf(const srf_engine::UrdfRobot& robot, 
                                             const std::string& tip_link,
                                             const std::vector<std::string>& joint_names,
                                             std::string& error) {
-  if (joint_names.size() != 4) {
-    error = "팔 관절은 정확히 4개여야 한다";
+  if (joint_names.empty()) {
+    error = "joint_names is empty";
     return std::nullopt;
   }
   if (robot.find_link(base_link) == nullptr) {
@@ -354,8 +364,8 @@ std::optional<ArmChain> ArmChain::from_urdf(const srf_engine::UrdfRobot& robot, 
   chain.base_link = base_link;
   chain.tip_link = tip_link;
   chain.joint_names = joint_names;
-  std::array<bool, 4> seen{{false, false, false, false}};
-  std::array<bool, 4> limit_seen{{false, false, false, false}};
+  if (joint_names.size() != 4) chain.lower.assign(joint_names.size(), 0.0), chain.upper.assign(joint_names.size(), 0.0);
+  std::vector<bool> seen(joint_names.size()), limit_seen(joint_names.size());
   bool before_first_movable = true;
   srf_engine::msgs::Transform running{};
   for (const srf_engine::UrdfJoint* joint : reversed) {
@@ -413,7 +423,7 @@ std::optional<ArmChain> ArmChain::from_urdf(const srf_engine::UrdfRobot& robot, 
   return chain;
 }
 
-srf_engine::msgs::Transform ArmChain::fk(const std::array<double, 4>& q) const {
+srf_engine::msgs::Transform ArmChain::fk(const Joints& q) const {
   srf_engine::msgs::Transform transform{};
   for (const auto& segment : segments) {
     transform = srf_engine::math::compose(transform, segment.origin);
@@ -433,7 +443,7 @@ srf_engine::msgs::Transform ArmChain::fk(const std::array<double, 4>& q) const {
 }
 
 std::vector<std::pair<std::string, srf_engine::msgs::Transform>> ArmChain::link_transforms(
-    const std::array<double, 4>& q) const {
+    const Joints& q) const {
   std::vector<std::pair<std::string, srf_engine::msgs::Transform>> out;
   srf_engine::msgs::Transform transform{};
   for (const auto& segment : segments) {
@@ -454,14 +464,14 @@ std::vector<std::pair<std::string, srf_engine::msgs::Transform>> ArmChain::link_
   return out;
 }
 
-srf_engine::msgs::Vector3 ArmChain::tcp(const std::array<double, 4>& q) const { return fk(q).translation; }
+srf_engine::msgs::Vector3 ArmChain::tcp(const Joints& q) const { return fk(q).translation; }
 
-double ArmChain::pitch_down(const std::array<double, 4>& q) const {
+double ArmChain::pitch_down(const Joints& q) const {
   const srf_engine::msgs::Vector3 axis = srf_engine::math::rotate(fk(q).rotation, {1.0, 0.0, 0.0});
   return -std::asin(std::clamp(axis.z, -1.0, 1.0));
 }
 
-double ArmChain::tool_yaw(const std::array<double, 4>& q) const {
+double ArmChain::tool_yaw(const Joints& q) const {
   const srf_engine::msgs::Vector3 axis = srf_engine::math::rotate(fk(q).rotation, {1.0, 0.0, 0.0});
   return std::atan2(axis.y, axis.x);
 }
@@ -719,12 +729,17 @@ int analytic_ik(const ArmChain& chain, const srf_engine::msgs::Vector3& target, 
 
 }  // namespace
 
-bool ArmChain::ik(const srf_engine::msgs::Vector3& target, double desired_pitch, const std::array<double, 4>& seed,
-                  std::array<double, 4>& solution, std::string& error, bool fast) const {
+bool ArmChain::ik(const srf_engine::msgs::Vector3& target, double desired_pitch, const Joints& seed_joints,
+                  Joints& solution, std::string& error, bool fast) const {
   if (!valid()) {
     error = "URDF 체인이 준비되지 않았다";
     return false;
   }
+  if (joint_names.size() != 4 || seed_joints.size() != 4) {
+    error = "a position and a pitch are for an arm of 4 joints, this one has " + std::to_string(joint_names.size()) + ": give the pose of the tip";
+    return false;
+  }
+  const std::array<double, 4> seed{seed_joints[0], seed_joints[1], seed_joints[2], seed_joints[3]};
   if (!std::isfinite(target.x) || !std::isfinite(target.y) || !std::isfinite(target.z) ||
       !std::isfinite(desired_pitch)) {
     error = "목표가 유한한 값이 아니다";
@@ -914,11 +929,188 @@ bool ArmChain::ik(const srf_engine::msgs::Vector3& target, double desired_pitch,
   return true;
 }
 
-std::optional<Trajectory> plan_trajectory(const ArmChain& chain, const std::array<double, 4>& start,
-                                          const std::array<double, 4>& goal, const PlanOptions& options,
+namespace {
+
+using Vector = std::array<double, 3>;
+constexpr double kTurnWeight = 0.3;     // 방향 1 rad 를 0.3 m 로 센다
+constexpr double kPoseDamping = 0.02, kPoseStep = 0.25;
+constexpr int kPoseSteps = 200, kPosePatience = 10;  // 1 % 도 못 가까워진 걸음 수
+constexpr double kPoseNear = 2e-4, kTurnNear = 1e-3;  // m · rad: 여기까지 왔으면 닿았다
+constexpr double kPoseExact = 1e-7;  // 여기까지는 계속 좁힌다. 곧은 길의 점마다 답이 들쭉날쭉하면 그것이 가속도로 보인다
+
+Vector vector(const srf_engine::msgs::Vector3& v) { return {v.x, v.y, v.z}; }
+Vector cross(const Vector& a, const Vector& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+double dot(const Vector& a, const Vector& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+// 축 x 각
+Vector turn_of(srf_engine::msgs::Quaternion q) {
+  if (q.w < 0.0) q = {-q.x, -q.y, -q.z, -q.w};
+  const double sine = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z);
+  const double scale = sine < 1e-12 ? 2.0 : 2.0 * std::atan2(sine, q.w) / sine;
+  return {q.x * scale, q.y * scale, q.z * scale};
+}
+
+// a 를 b 쪽으로 돌리는 가장 짧은 회전. 정반대면 a 에 수직인 아무 축
+Vector turn_between(const Vector& a, const Vector& b) {
+  Vector axis = cross(a, b);
+  const double sine = std::sqrt(dot(axis, axis)), cosine = dot(a, b);
+  if (sine < 1e-9) {
+    if (cosine > 0.0) return {};
+    axis = std::abs(a[0]) < 0.9 ? cross(a, {1.0, 0.0, 0.0}) : cross(a, {0.0, 1.0, 0.0});
+    const double length = std::sqrt(dot(axis, axis));
+    return {axis[0] / length * kPi, axis[1] / length * kPi, axis[2] / length * kPi};
+  }
+  const double scale = std::atan2(sine, cosine) / sine;
+  return {axis[0] * scale, axis[1] * scale, axis[2] * scale};
+}
+
+using Six = std::array<double, 6>;
+// a x = b, a 는 대칭이고 양수 (감쇠가 있다)
+Six solve6(std::array<Six, 6> a, Six b) {
+  for (std::size_t i = 0; i < 6; ++i)
+    for (std::size_t r = i + 1; r < 6; ++r) {
+      const double f = a[r][i] / a[i][i];
+      for (std::size_t c = i; c < 6; ++c) a[r][c] -= f * a[i][c];
+      b[r] -= f * b[i];
+    }
+  for (std::size_t i = 6; i-- > 0;) {
+    for (std::size_t c = i + 1; c < 6; ++c) b[i] -= a[i][c] * b[c];
+    b[i] /= a[i][i];
+  }
+  return b;
+}
+
+struct PoseTry {
+  Joints q;
+  bool reached = false;
+  double error = std::numeric_limits<double>::infinity(), away = 0.0, turned = 0.0;
+};
+
+// 감쇠 최소 제곱: 한계에 걸린 관절은 빼고 나머지로 간다
+PoseTry pose_from(const ArmChain& chain, const srf_engine::msgs::Transform& target, Joints q) {
+  const std::size_t n = q.size();
+  for (std::size_t i = 0; i < n; ++i) q[i] = clamp_joint(q[i], chain.lower[i], chain.upper[i]);
+  PoseTry best;
+  double last = std::numeric_limits<double>::infinity();
+  int last_step = 0;
+  for (int step = 0; step < kPoseSteps; ++step) {
+    srf_engine::msgs::Transform tip{};
+    std::vector<Vector> at(n), axes(n);
+    std::vector<bool> slides(n);
+    for (const auto& segment : chain.segments) {
+      tip = srf_engine::math::compose(tip, segment.origin);
+      if (!segment.movable) continue;
+      const auto k = static_cast<std::size_t>(segment.joint_index);
+      Vector axis = vector(srf_engine::math::rotate(tip.rotation, segment.axis));
+      const double length = std::max(std::sqrt(dot(axis, axis)), 1e-12);
+      for (double& value : axis) value /= length;
+      at[k] = vector(tip.translation), axes[k] = axis, slides[k] = segment.prismatic;
+      tip = srf_engine::math::compose(tip, segment.prismatic
+                                               ? srf_engine::msgs::Transform{{segment.axis.x * q[k], segment.axis.y * q[k], segment.axis.z * q[k]}, {}}
+                                               : srf_engine::msgs::Transform{{}, srf_engine::math::from_axis_angle(segment.axis, q[k])});
+    }
+    const Vector here = vector(tip.translation), there = vector(target.translation);
+    const Vector away{there[0] - here[0], there[1] - here[1], there[2] - here[2]};
+    Vector turn{}, forward{};
+    if (n >= 6) {
+      const auto& from = tip.rotation;
+      turn = turn_of(srf_engine::math::compose({{}, target.rotation}, srf_engine::math::inverse({{}, from})).rotation);
+    } else if (n >= 4) {
+      forward = vector(srf_engine::math::rotate(tip.rotation, {1.0, 0.0, 0.0}));
+      turn = turn_between(forward, vector(srf_engine::math::rotate(target.rotation, {1.0, 0.0, 0.0})));
+    }
+    const double distance = std::sqrt(dot(away, away)), angle = std::sqrt(dot(turn, turn)), error = std::hypot(distance, angle * kTurnWeight);
+    if (error < best.error) best = {q, distance < kPoseNear && angle < kTurnNear, error, distance, angle};
+    if (error < kPoseExact) return best;
+    if (error < last * 0.99) last = error, last_step = step;
+    else if (step - last_step >= kPosePatience) break;
+
+    std::vector<Six> columns(n);
+    for (std::size_t k = 0; k < n; ++k) {
+      const Vector move = slides[k] ? axes[k] : cross(axes[k], {here[0] - at[k][0], here[1] - at[k][1], here[2] - at[k][2]});
+      Vector spin = slides[k] || n < 4 ? Vector{} : axes[k];
+      if (n < 6) {  // tip 의 +x 로 도는 것은 세지 않는다
+        const double along = dot(spin, forward);
+        for (std::size_t r = 0; r < 3; ++r) spin[r] -= along * forward[r];
+      }
+      for (std::size_t r = 0; r < 3; ++r) columns[k][r] = move[r], columns[k][r + 3] = spin[r] * kTurnWeight;
+    }
+    const Six wanted{away[0], away[1], away[2], turn[0] * kTurnWeight, turn[1] * kTurnWeight, turn[2] * kTurnWeight};
+    std::vector<bool> held(n);
+    std::vector<double> move(n);
+    for (bool again = true; again;) {
+      std::array<Six, 6> square{};
+      for (std::size_t r = 0; r < 6; ++r) {
+        square[r][r] = kPoseDamping * kPoseDamping;
+        for (std::size_t c = 0; c < 6; ++c)
+          for (std::size_t k = 0; k < n; ++k)
+            if (!held[k]) square[r][c] += columns[k][r] * columns[k][c];
+      }
+      const Six y = solve6(square, wanted);
+      again = false;
+      for (std::size_t k = 0; k < n; ++k) {
+        move[k] = 0.0;
+        for (std::size_t r = 0; r < 6 && !held[k]; ++r) move[k] += columns[k][r] * y[r];
+      }
+      for (std::size_t k = 0; k < n && !again; ++k)
+        if (!held[k] && ((move[k] > 1e-9 && q[k] >= chain.upper[k]) || (move[k] < -1e-9 && q[k] <= chain.lower[k]))) held[k] = again = true;
+    }
+    double most = 0.0;
+    for (const double value : move) most = std::max(most, std::abs(value));
+    const double scale = most > kPoseStep ? kPoseStep / most : 1.0;
+    for (std::size_t k = 0; k < n; ++k) q[k] = clamp_joint(q[k] + move[k] * scale, chain.lower[k], chain.upper[k]);
+  }
+  return best;
+}
+
+}  // namespace
+
+bool ArmChain::ik(const srf_engine::msgs::Transform& target, const Joints& seed, Joints& solution, std::string& error, bool fast) const {
+  if (!valid() || seed.size() != joint_names.size()) {
+    error = valid() ? "the seed has " + std::to_string(seed.size()) + " joints, the arm " + std::to_string(joint_names.size()) : "URDF 체인이 준비되지 않았다";
+    return false;
+  }
+  const auto& p = target.translation;
+  const auto& r = target.rotation;
+  const double length = std::sqrt(r.x * r.x + r.y * r.y + r.z * r.z + r.w * r.w);
+  if (!std::isfinite(p.x + p.y + p.z) || !(std::abs(length - 1.0) < 0.01)) {
+    error = "the target must be finite, its orientation a unit quaternion";
+    return false;
+  }
+  const srf_engine::msgs::Transform unit{p, {r.x / length, r.y / length, r.z / length, r.w / length}};
+  if (joint_names.size() == 4) {
+    const auto forward = srf_engine::math::rotate(unit.rotation, {1.0, 0.0, 0.0});
+    return ik(p, -std::asin(std::clamp(forward.z, -1.0, 1.0)), seed, solution, error, fast);
+  }
+  PoseTry best = pose_from(*this, unit, seed);
+  // 곧게 편 팔은 어느 쪽으로 굽힐지 모른다: 관절 하나씩 굽힌 데서 다시
+  for (std::size_t i = 0; i < seed.size() && !best.reached && !fast; ++i) {
+    for (const double bend : {0.6, -0.6}) {
+      Joints bent = seed;
+      bent[i] += bend;
+      if (auto next = pose_from(*this, unit, std::move(bent)); next.error < best.error) best = std::move(next);
+      if (best.reached) break;
+    }
+  }
+  if (!best.reached) {
+    char message[128];
+    std::snprintf(message, sizeof(message), "out of reach (nearest: %.3f m and %.1f deg away)", best.away, best.turned * 180.0 / kPi);
+    error = message;
+    return false;
+  }
+  solution = std::move(best.q);
+  error.clear();
+  return true;
+}
+
+std::optional<Trajectory> plan_trajectory(const ArmChain& chain, const Joints& start, const Joints& goal, const PlanOptions& options,
                                           std::string& error) {
   if (!chain.valid()) {
     error = "URDF 체인이 준비되지 않았다";
+    return std::nullopt;
+  }
+  if (start.size() != chain.joint_names.size() || goal.size() != start.size()) {
+    error = "start and goal must have a value for each of the " + std::to_string(chain.joint_names.size()) + " joints";
     return std::nullopt;
   }
   Trajectory trajectory;
@@ -928,13 +1120,8 @@ std::optional<Trajectory> plan_trajectory(const ArmChain& chain, const std::arra
     }
     return trajectory;
   }
-  const srf_engine::msgs::Vector3 start_tcp = chain.tcp(start);
-  const srf_engine::msgs::Vector3 goal_tcp = chain.tcp(goal);
-  const double start_pitch = chain.pitch_down(start);
-  const double goal_pitch = chain.pitch_down(goal);
   std::string cartesian_error;
-  if (plan_cartesian(chain, start, goal, start_tcp, goal_tcp, start_pitch, goal_pitch, options, trajectory,
-                     cartesian_error)) {
+  if (plan_cartesian(chain, start, goal, options, trajectory, cartesian_error)) {
     return trajectory;
   }
   if (!plan_joint(chain, start, goal, options, trajectory, error)) {

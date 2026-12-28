@@ -40,7 +40,8 @@ inline ServoAxis servo_step(ServoAxis axis, double target, double dt, double max
 
 // MoveIt Servo 의 최소 버전: 바뀌는 목표를 궤적 재계획 없이 부드럽게 따라간다 (추적 · lock on).
 //   arm_servo/target (String JSON {"x","y","z","pitch"} — base_link 기준 끝점, pitch = 접근축 하향 rad) → IK
-//   arm_servo/joint_target (JointState — 이름 또는 순서로 joint1~4) → 그대로
+//     관절이 4개가 아닌 팔은 {"x","y","z","qx","qy","qz","qw"} — 끝의 방향까지
+//   arm_servo/joint_target (JointState — 이름 또는 joint_names 의 순서로) → 그대로
 //   → 관절마다 속도·가속 한계로 → command_topic (joint_state_mux 입력). 그리퍼는 마지막 명령값을 그대로 낸다.
 //   입력이 input_timeout 동안 없으면 감속해 서고 내기를 멈춘다 (mux 가 MoveIt 으로 돌아간다).
 class ArmServoNode final : public srf_engine::Node {
@@ -50,13 +51,14 @@ class ArmServoNode final : public srf_engine::Node {
 
  private:
   void apply_limits();
+  void apply_limits_locked();
   void on_robot_description(const srf_engine::msgs::String& message);
   void on_joint_states(const srf_engine::msgs::JointState& message);
   void on_gripper_command(const srf_engine::msgs::JointState& message);
   void on_target(const srf_engine::msgs::String& message);
   void on_joint_target(const srf_engine::msgs::JointState& message);
-  void set_goal_locked(const std::array<double, 4>& goal);
-  [[nodiscard]] std::array<double, 4> seed_locked() const;
+  void set_goal_locked(const Joints& goal);
+  [[nodiscard]] Joints seed_locked() const;
   void warn_throttled(const char* format, const std::string& text);
   void tick();
 
@@ -79,12 +81,12 @@ class ArmServoNode final : public srf_engine::Node {
   std::mutex mutex_;
   std::optional<srf_manipulation::ArmChain> chain_;
   std::string robot_description_;
-  std::array<double, 4> lower_{};
-  std::array<double, 4> upper_{};
-  std::optional<std::array<double, 4>> measured_;
+  Joints lower_, upper_;            // 쓰는 한계
+  Joints urdf_lower_, urdf_upper_;  // robot_description 의 것
+  std::optional<Joints> measured_;
   std::optional<double> gripper_;
-  std::array<ServoAxis, 4> output_{};
-  std::array<double, 4> goal_{};
+  std::vector<ServoAxis> output_;
+  Joints goal_;
   bool active_ = false;    // 내는 중 (measured 에서 시작했다)
   bool stopping_ = false;  // 입력이 끊겨 서는 중
   double last_input_ = -1e18;

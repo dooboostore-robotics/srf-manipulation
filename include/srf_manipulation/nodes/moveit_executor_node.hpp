@@ -51,7 +51,7 @@ class MoveItExecutorNode final : public srf_engine::Node {
   std::unique_ptr<MoveItControllerManagerPlugin> controller_manager_;
 
   mutable std::mutex mutex_;
-  std::optional<std::array<double, 4>> current_;
+  std::optional<Joints> current_;
   bool arm_error_ = false;
   std::shared_ptr<FollowJointTrajectoryHandle> follow_;
 

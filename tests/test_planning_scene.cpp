@@ -17,7 +17,7 @@ using srf_manipulation::PlanningScene;
 using srf_manipulation::RobotBody;
 using srf_manipulation::SweptCells;
 using Cell = PlanningScene::Cell;
-using Q = std::array<double, 4>;
+using Q = srf_manipulation::Joints;
 
 // 20 cm 높이의 어깨 · 15 cm 마디 둘 (수평으로 뻗는다) · 10 cm 손
 const std::string kUrdf = R"(<robot name="arm">
@@ -67,7 +67,7 @@ SRF_TEST(planning_scene_cells_follow_the_measured_order) {
   const auto b = body();
   const SweptCells none(0.01);
   SweptCells swept(0.01);
-  const Q start{}, side{0.8, 0, 0, 0};
+  const Q start(4), side{0.8, 0, 0, 0};
   for (double a = 0.0; a <= 0.8; a += 0.01) {
     auto values = b->values({{"j1", a}});
     b->each(b->place({}, values), false, [&](const std::array<double, 3>& p, std::size_t) { return swept.add(p), true; });
@@ -165,7 +165,7 @@ struct Rig {  // 지도 서비스 · TF · joint_states 를 흉내낸 계획 노
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
   }
-  srf_manipulation::PlanResult plan(const Q& to, bool through_unseen = false, const std::string& planner_id = "", const Q& from = {}) {
+  srf_manipulation::PlanResult plan(const Q& to, bool through_unseen = false, const std::string& planner_id = "", const Q& from = Q(4)) {
     srf_manipulation::PlanGoal goal;
     goal.start = from;
     goal.request.joint_goal.assign(to.begin(), to.end()), goal.request.cartesian = false, goal.request.planner_id = planner_id;
@@ -210,7 +210,7 @@ SRF_TEST(nearby_goal_ends_for_any_tolerance) {
   for (const double tolerance : {1e7, std::numeric_limits<double>::infinity()}) {
     int tried = 0;
     const auto never = [&](double, const Q&, Q&) { return ++tried > 1000 ? throw std::runtime_error("끝나지 않는다") : false; };
-    CHECK(!srf_manipulation::nearby_goal(never, {}, tolerance, {}));
+    CHECK(!srf_manipulation::nearby_goal(never, Q(4), tolerance, {}));
     CHECK_EQ(37 * 2 * 3, tried);  // 0 – 180 도를 5 도씩, 양쪽, 씨앗 셋
   }
 }
@@ -218,7 +218,7 @@ SRF_TEST(nearby_goal_ends_for_any_tolerance) {
 SRF_TEST(planner_node_bends_the_goal_only_as_far_as_the_caller_allows) {
   Rig rig;
   srf_manipulation::PlanGoal goal;
-  goal.request.target_pose.pose.position = {0.30, 0, 0.12}, goal.has_start = true, goal.request.cartesian = false;
+  goal.request.target_pose.pose.position = {0.30, 0, 0.12}, goal.start = Q(4), goal.has_start = true, goal.request.cartesian = false;
   const auto plan = [&](double pitch, double tolerance) {
     goal.request.target_pose.pose.orientation = srf_engine::math::from_rpy(0, pitch, 0), goal.request.goal_orientation_tolerance = tolerance;
     srf_engine::ActionClient<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback, srf_manipulation::PlanResult> client(rig.world, srf_manipulation::PLAN_ACTION);
@@ -289,7 +289,7 @@ SRF_TEST(planner_node_touches_the_object_only_for_the_goal_that_allows_it) {
   const Q grasp{1.35, 0, 0, 0};
   const auto plan = [&](std::vector<srf_manipulation::CollisionObject> allowed, const std::string& planner = "") {
     srf_manipulation::PlanGoal goal;
-    goal.request.joint_goal.assign(grasp.begin(), grasp.end()), goal.has_start = true, goal.request.planner_id = planner, goal.request.allowed_touch_objects = std::move(allowed);
+    goal.request.joint_goal.assign(grasp.begin(), grasp.end()), goal.start = Q(4), goal.has_start = true, goal.request.planner_id = planner, goal.request.allowed_touch_objects = std::move(allowed);
     srf_engine::ActionClient<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback, srf_manipulation::PlanResult> client(rig.world, srf_manipulation::PLAN_ACTION);
     return std::any_cast<srf_manipulation::PlanResult>(client.send_goal(goal)->result(20.0).result);
   };

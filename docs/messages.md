@@ -58,12 +58,12 @@ There is no version field in `move_action`: when a field is added, rebuild every
 
 ## `move_action` — `MoveGroupGoal` · `MoveGroupFeedback` · `MoveGroupResult`
 
-A cut-down `moveit_msgs/action/MoveGroup`. The target is the first of `preset`, `joint_goal` (4 values), `target_pose`.
+A cut-down `moveit_msgs/action/MoveGroup`. The target is the first of `preset`, `joint_goal`, `target_pose`.
 
 | Goal field | Type | Default | Unit | Meaning | In MoveIt |
 |---|---|---|---|---|---|
 | `target_pose` | `PoseStamped` | — | m | Tool tip pose in `base_link` (`frame_id` is ignored); pitch + = down | `goal_constraints` |
-| `joint_goal` | `double[]` | empty | rad | Four joint angles in `joint_names` order | `goal_constraints.joint_constraints` |
+| `joint_goal` | `double[]` | empty | rad | A value for each joint, in `joint_names` order; another count is refused | `goal_constraints.joint_constraints` |
 | `preset` | `string` | empty | — | A name in `pose_names` | named target (`setNamedTarget`) |
 | `planner_id` | `string` | empty | — | Planner type; empty = the one in use (`moveit_planner/set_plugin`) | `request.planner_id` |
 | `controller` | `string` | empty | — | Controller-manager plugin; empty = the executor's own | — |
@@ -96,7 +96,7 @@ A cut-down `moveit_msgs/action/MoveGroup`. The target is the first of `preset`, 
 | Goal field | Type | Default | Meaning |
 |---|---|---|---|
 | `request` | `MoveGroupGoal` | — | The goal as it came |
-| `start` | `double[4]` | 0 | Joint angles to start from [rad] |
+| `start` | `double[]` | empty | Joint angles to start from [rad] |
 | `has_start` | `bool` | `false` | `start` is filled; otherwise the goal is refused |
 | `grip` | `double` | `0` | Gripper value for every point [m] |
 | `preview` | `bool` | `false` | Only solve IK, make no trajectory |
@@ -108,8 +108,8 @@ Feedback: `state` (`string`), not published today.
 |---|---|---|
 | `error_code` | `int` | `NONE` 0 · `INVALID_GOAL` 1 · `PLANNING_FAILED` 2 · `UNKNOWN` 3 |
 | `error_msg` | `string` | The reason |
-| `trajectory` | `JointTrajectory` | Four joints + `gripper_left_joint`, `time_from_start` in s |
-| `goal_joints` | `double[4]` | Where the plan ends [rad] |
+| `trajectory` | `JointTrajectory` | The joints + `gripper_joint` (unless that is empty), `time_from_start` in s |
+| `goal_joints` | `double[]` | Where the plan ends [rad] |
 | `cartesian` · `fallback` | `bool` | The tip moves straight · a straight line was asked for but joint space was used |
 | `planner_type` | `string` | The planner that made it |
 

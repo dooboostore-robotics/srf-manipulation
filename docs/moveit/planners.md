@@ -32,7 +32,7 @@ flowchart TD
 
 - **Joint space**: computes a trapezoidal (accelerate → cruise → decelerate) timing from the change of the joint that moves the most, and interpolates all joints at the same ratio (they start and arrive together). Points come out at `sample_time` intervals, and the last point is exactly the goal. If the resulting max joint velocity exceeds 1.08× the limit, planning fails.
 - **Cartesian**: gets two TCP points and two pitch values from FK of the start and goal joints, times "distance + 0.15 × pitch change" with a trapezoid, and runs IK at each point. If joint velocity exceeds 1.05× the limit or acceleration exceeds 1.25×, it lowers TCP velocity and acceleration and resamples.
-- A `Trajectory` holds the points (4 joints + time), the TCP path (for the viewer's `moveit_path`), the length, and `cartesian`, `fallback`, and `note`. On fallback, move_group appends "Cartesian 실패 → joint-space 대체" ("Cartesian failed → joint-space fallback") to the status text.
+- A `Trajectory` holds the points (joints + time), the TCP path (for the viewer's `moveit_path`), the length, and `cartesian`, `fallback`, and `note`. On fallback, move_group appends "Cartesian 실패 → joint-space 대체" ("Cartesian failed → joint-space fallback") to the status text.
 
 ## Obstacles from the 3D map
 
@@ -101,12 +101,12 @@ An arm fixed to a bench (`srf-examples/tests/manipulator`, simulation, 2026-12-2
 #include "srf_manipulation/planners/planner_manager.hpp"  // declares these, in namespace srf_manipulation
 
 struct PlanningRequest {
-  std::array<double,4> start{}, goal{};
+  srf_manipulation::Joints start, goal;
   bool cartesian = true;
   double max_joint_speed = 0.35, max_joint_accel = 1.0, sample_time = 0.05;
   double max_joint_jerk = 5.0;               // TrajOptPlanner only
   double cartesian_speed = 0.08, cartesian_accel = 0.25;
-  std::function<std::string(const std::array<double,4>&)> why_invalid;  // empty text = this pose is fine; unset = no 3D map
+  std::function<std::string(const srf_manipulation::Joints&)> why_invalid;  // empty text = this pose is fine; unset = no 3D map
   const srf_manipulation::PlanningScene* scene = nullptr;      // the scene behind why_invalid (TrajOptPlanner reads distances from it)
   double allowed_planning_time = 5.0;
 };

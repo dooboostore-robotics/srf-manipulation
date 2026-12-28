@@ -32,7 +32,7 @@ flowchart TD
 
 - **Joint 공간**: 가장 많이 움직이는 관절의 변화로 사다리꼴 시간 (빨라짐 → 고른 속도 → 느려짐) 을 셈하고, 모든 관절을 같은 비율로 보간한다 (함께 떠나 함께 닿는다). 점은 `sample_time` 간격으로 나오고 마지막 점은 정확히 목표다. 관절의 최고 속도가 한계의 1.08 배를 넘으면 실패다.
 - **Cartesian**: 시작과 목표 관절의 FK 로 TCP 점 둘과 pitch 둘을 얻고, "거리 + 0.15 × pitch 변화" 에 사다리꼴로 시간을 매긴 뒤 점마다 IK 를 푼다. 관절 속도가 한계의 1.05 배나 가속도가 1.25 배를 넘으면 TCP 속도와 가속도를 낮춰 다시 뽑는다.
-- `Trajectory` 에는 점 (관절 4 + 시간), TCP 길 (뷰어의 `moveit_path` 용), 길이, 그리고 `cartesian`, `fallback`, `note` 가 들어 있다. 대체했을 때는 move_group 이 상태 글에 "Cartesian 실패 → joint-space 대체" 를 붙인다.
+- `Trajectory` 에는 점 (관절 + 시간), TCP 길 (뷰어의 `moveit_path` 용), 길이, 그리고 `cartesian`, `fallback`, `note` 가 들어 있다. 대체했을 때는 move_group 이 상태 글에 "Cartesian 실패 → joint-space 대체" 를 붙인다.
 
 ## 3D 지도의 장애물
 
@@ -101,12 +101,12 @@ flowchart LR
 #include "srf_manipulation/planners/planner_manager.hpp"  // declares these, in namespace srf_manipulation
 
 struct PlanningRequest {
-  std::array<double,4> start{}, goal{};
+  srf_manipulation::Joints start, goal;
   bool cartesian = true;
   double max_joint_speed = 0.35, max_joint_accel = 1.0, sample_time = 0.05;
   double max_joint_jerk = 5.0;               // TrajOptPlanner only
   double cartesian_speed = 0.08, cartesian_accel = 0.25;
-  std::function<std::string(const std::array<double,4>&)> why_invalid;  // empty text = this pose is fine; unset = no 3D map
+  std::function<std::string(const srf_manipulation::Joints&)> why_invalid;  // empty text = this pose is fine; unset = no 3D map
   const srf_manipulation::PlanningScene* scene = nullptr;      // the scene behind why_invalid (TrajOptPlanner reads distances from it)
   double allowed_planning_time = 5.0;
 };

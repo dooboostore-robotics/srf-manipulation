@@ -2,7 +2,7 @@ English · [한국어](kinematics_KO.md)
 
 # kinematics — kinematics plugin (ArmChainKinematics)
 
-> **Summary**: A `moveit_planner` plugin that uses a 4-joint arm chain extracted from the URDF to compute "joint angles → tool tip position (FK)" and "tool tip position + pitch-down angle → joint angles (IK)".
+> **Summary**: A `moveit_planner` plugin that uses the arm chain extracted from the URDF, with any number of joints, to compute "joint angles → tool tip position (FK)" and "where the tool tip should be → joint angles (IK)".
 
 ## When to use
 
@@ -26,8 +26,9 @@ flowchart TD
 
 ## How it works
 
-- **Chain**: `moveit_planner` receives `robot_description`, collects the joints between `base_link` and `tip_link` with `ArmChain::from_urdf(robot, base_link, tip_link, joint_names)`, and uses the 4 joints in `joint_names` as the actuated joints. Joint limits are overridden by the planner's `lower_limits`/`upper_limits`.
-- **4 target DOF**: 3 for tool tip position + **pitch_down** (the angle at which the approach axis +x points down; 0 = horizontal, + = down). On a 4-axis arm, yaw is determined by position. Pitch is clamped to ±1.5 rad.
+- **Chain**: `moveit_planner` receives `robot_description`, collects the joints between `base_link` and `tip_link` with `ArmChain::from_urdf(robot, base_link, tip_link, joint_names)`, and uses the joints in `joint_names` as the actuated joints. Joint limits come from the planner's `lower_limits`/`upper_limits` when they have one value per joint, otherwise from the URDF.
+- **Target of an arm of 4 joints**: 3 for tool tip position + **pitch_down** (the angle at which the approach axis +x points down; 0 = horizontal, + = down). On a 4-axis arm, yaw is determined by position. Pitch is clamped to ±1.5 rad.
+- **Target of other arms**: `orientation` of the tip in `base_link`. 6 joints or more follow all of it, 5 joints the direction of +x, 3 or fewer only the position. Solved numerically, within 0.2 mm and 1e-3 rad.
 - **IK, closed form**: used when the chain is `base_link` → `end_effector_link` with `joint1` … `joint4`, joint1 about z, the others about y, and links along x (the check is on the URDF, not on a robot name). At most 4 solutions; one that is up to 0.02 rad outside a joint limit is moved onto the limit when the tip then stays within 2 mm and 0.57°. When this geometry fits but no solution exists, IK fails with the joint and limit in the text; the numerical solver is **not** tried.
 - **IK, numerical** (every other 4-joint chain): as shown above, solves with damped least squares (Levenberg–Marquardt family) from several start points, clamping to joint limits on each iteration. A result within 0.8 mm and 8e-3 rad is accepted. With `fast=true`, it returns as soon as a solution near the seed is found (for the planner's straight-line path samples and drag previews).
 - **FK**: `get_position_fk(joints)` returns the chain's TCP position (`ArmChain::tcp`).
@@ -37,13 +38,13 @@ flowchart TD
 ```cpp
 #include "srf_manipulation/kinematics/kinematics_base.hpp"  // declares these, in namespace srf_manipulation
 
-struct KinematicsQuery  { srf_engine::msgs::Vector3 target; double pitch_down = 0.0; std::array<double,4> seed{}; bool fast = false; };
-struct KinematicsResult { bool success = false; std::array<double,4> solution{}; std::string error; };
+struct KinematicsQuery  { srf_engine::msgs::Vector3 target; double pitch_down = 0.0; srf_manipulation::Joints seed; bool fast = false; };
+struct KinematicsResult { bool success = false; srf_manipulation::Joints solution; std::string error; };
 
 class MoveItKinematicsPlugin {
   virtual bool initialize(srf_engine::Node& node, const std::string& name, const srf_manipulation::ArmChain& chain);
   virtual KinematicsResult search_position_ik(const KinematicsQuery& query) const = 0;
-  virtual srf_engine::msgs::Vector3 get_position_fk(const std::array<double,4>& joints) const = 0;
+  virtual srf_engine::msgs::Vector3 get_position_fk(const srf_manipulation::Joints& joints) const = 0;
   virtual std::string type() const = 0;
 };
 ```
@@ -67,7 +68,7 @@ class MyIk final : public srf_manipulation::MoveItKinematicsPlugin {
     r.success = chain_->ik(q.target, q.pitch_down, q.seed, r.solution, r.error, q.fast);
     return r;
   }
-  srf_engine::msgs::Vector3 get_position_fk(const std::array<double, 4>& j) const override { return chain_->tcp(j); }
+  srf_engine::msgs::Vector3 get_position_fk(const srf_manipulation::Joints& j) const override { return chain_->tcp(j); }
   std::string type() const override { return "my_pkg/MyIk"; }
 };
 
@@ -80,11 +81,12 @@ srf_manipulation::MoveItPlannerNode planner(context, "moveit_planner", {{"kinema
 ## Compared with ROS 2 MoveIt
 
 - **Same**: IK/FK split out into a plugin as in `kinematics_base`, with the names `search_position_ik` / `get_position_fk`.
-- **Different**: joint count fixed at 4 (`std::array<double,4>`); the target is position + pitch rather than a 6D pose; closed form or our own numerical IK rather than KDL; the chain is passed in from a topic rather than a `robot_description` parameter.
+- **Different**: what the target means follows the joint count (4: position + pitch, 5: position + the direction the tip points, 6 or more: the full pose); closed form or our own numerical IK rather than KDL; the chain is passed in from a topic rather than a `robot_description` parameter.
 
 ## Caveats and limitations
 
-- Works only with 4-joint arms (`ArmChain::valid()` requires 4 joints).
+- An arm of 5 joints reaches few of the directions you can ask for: then IK fails instead of coming close.
+- Checked with arms of 5, 6 and 7 joints made up for the tests, not on a real one.
 - A pose can have several solutions, and which one comes out depends on the seed. The planner passes the current joints as the seed so the nearest solution is chosen.
 
 ## Related docs

@@ -24,11 +24,13 @@ struct Math {
 #undef TRAJOPT_MATH
 #undef MEM
 #undef FN
-  // out: 비용 · 기울기 4
+  // out: 비용 · 관절마다의 기울기
   static void collide(const std::vector<real>& joints, const std::vector<real>& spheres, const std::vector<real>& grids, const std::vector<real>& distances, const std::vector<real>& pairs, const real* q, real* out) {
-    real at[60], axis[12], origin[12];
-    trajopt_place(joints.data(), q, at, axis, origin);
-    std::fill(out, out + 5, real{0});
+    const std::size_t n = joints.size() / 6;
+    std::vector<real> room(12 * (n + 1) + 6 * n);
+    real *at = room.data(), *axis = at + 12 * (n + 1), *origin = axis + 3 * n;
+    trajopt_place(static_cast<int>(n), joints.data(), q, at, axis, origin);
+    std::fill(out, out + n + 1, real{0});
     for (std::size_t i = 0; i < pairs.size(); i += 4) out[0] += trajopt_pair(pairs.data() + i, spheres.data(), grids.data(), distances.data(), at, axis, origin, out + 1);
   }
 };
@@ -38,14 +40,14 @@ class Backend {
   virtual ~Backend() = default;
   [[nodiscard]] virtual std::string name() const = 0;
   virtual void load(const CollisionModel& model) = 0;
-  // q: 자세마다 4, out: 자세마다 5 (비용 · 기울기). 장치가 실패하면 던진다
+  // q: 자세마다 관절 수, out: 자세마다 하나 더 (비용 · 기울기). 장치가 실패하면 던진다
   virtual void collide(const std::vector<float>& q, std::vector<float>& out) = 0;
 };
 
 std::unique_ptr<Backend> make_cpu_backend();
 #ifdef SRF_ENGINE_HAS_OPENCL
-// want: auto | cuda | gpu | mps. 못 쓰면 nullptr 과 까닭
-std::unique_ptr<Backend> make_opencl_backend(const std::string& want, std::string& log);
+// want: auto | cuda | gpu | mps, joints: 커널을 그 관절 수로 짓는다. 못 쓰면 nullptr 과 까닭
+std::unique_ptr<Backend> make_opencl_backend(const std::string& want, std::size_t joints, std::string& log);
 #endif
 
 }  // namespace srf_manipulation::trajopt

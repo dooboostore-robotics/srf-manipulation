@@ -88,7 +88,7 @@ kinematics 와 planner 플러그인은 `moveit_planner` 의 것이고, controlle
 | | MoveIt 2 | SRF |
 |---|---|---|
 | 액션 | `move_action` (`moveit_msgs/MoveGroup`, MotionPlanRequest 전부) | `move_action` — `target_pose`, `joint_goal`, `preset`, `cartesian`, `plan_only`, `grip`, `speed`, `planner_id`, `controller`, `goal_orientation_tolerance`, `allowed_touch_objects` 만 |
-| 로봇 모델 | URDF + SRDF, 자유도 상관없음 | URDF 에서 뽑은 **관절 4 개짜리 chain** 만 (+ `gripper_left_joint`) |
+| 로봇 모델 | URDF + SRDF, 자유도 상관없음 | URDF 에서 뽑은 chain 하나, 관절 수는 상관없음 (+ `gripper_joint`) |
 | IK | KDL, TRAC-IK 같은 플러그인 | OpenMANIPULATOR-X 모양이면 식으로, 아니면 수치로 — 위치 3 + pitch 1 |
 | 계획 | OMPL, Pilz, CHOMP | 기본: TCP 직선 또는 joint 공간 보간 (사다리꼴 속도), 장애물은 안 피한다. 3D 지도가 있으면: `RRTConnectPlanner`, `TrajOptPlanner` |
 | 충돌 검사 / planning scene | 있음 | 기본은 꺼짐 (`min_tcp_z` 바닥 높이만 본다). `read_esdf_world: true` 면 모든 길을 3D 지도의 물체 · 제 몸과 맞춰 본다; 이름 붙은 물체와 손에 붙인 물체는 없다 |

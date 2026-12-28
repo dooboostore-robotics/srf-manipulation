@@ -25,13 +25,13 @@ const char* kKernel = R"CL(
 __kernel void collide(__global const float* poses, __global const float* joints, __global const float* spheres, __global const float* grids,
                       __global const float* distances, __global const float* pairs, const int count, __global float* out) {
   const int i = get_global_id(0);
-  float q[4], at[60], axis[12], origin[12], slope[4];
-  for (int k = 0; k < 4; ++k) { q[k] = poses[4 * i + k]; slope[k] = 0; }
-  trajopt_place(joints, q, at, axis, origin);
+  float q[JOINTS], at[12 * (JOINTS + 1)], axis[3 * JOINTS], origin[3 * JOINTS], slope[JOINTS];
+  for (int k = 0; k < JOINTS; ++k) { q[k] = poses[JOINTS * i + k]; slope[k] = 0; }
+  trajopt_place(JOINTS, joints, q, at, axis, origin);
   float cost = 0;
   for (int n = 0; n < count; ++n) cost += trajopt_pair(pairs + 4 * n, spheres, grids, distances, at, axis, origin, slope);
-  out[5 * i] = cost;
-  for (int k = 0; k < 4; ++k) out[5 * i + 1 + k] = slope[k];
+  out[(JOINTS + 1) * i] = cost;
+  for (int k = 0; k < JOINTS; ++k) out[(JOINTS + 1) * i + 1 + k] = slope[k];
 }
 )CL";
 
@@ -41,14 +41,14 @@ void check(cl_int status, const char* what) {
 
 class OpenClBackend final : public Backend {
  public:
-  OpenClBackend(cl_device_id device, std::string name) : name_(std::move(name)) {
+  OpenClBackend(cl_device_id device, std::string name, std::size_t joints) : name_(std::move(name)), joints_(joints) {
     try {
       cl_int status = CL_SUCCESS;
       context_ = clCreateContext(nullptr, 1, &device, nullptr, nullptr, &status), check(status, "clCreateContext");
       queue_ = clCreateCommandQueue(context_, device, 0, &status), check(status, "clCreateCommandQueue");
       const char* sources[] = {kHead, kMath, kKernel};
       program_ = clCreateProgramWithSource(context_, 3, sources, nullptr, &status), check(status, "clCreateProgramWithSource");
-      status = clBuildProgram(program_, 1, &device, "", nullptr, nullptr);
+      status = clBuildProgram(program_, 1, &device, ("-DJOINTS=" + std::to_string(joints)).c_str(), nullptr, nullptr);
       if (status != CL_SUCCESS) {
         char text[1000] = {};
         clGetProgramBuildInfo(program_, device, CL_PROGRAM_BUILD_LOG, sizeof(text) - 1, text, nullptr);
@@ -66,13 +66,14 @@ class OpenClBackend final : public Backend {
   [[nodiscard]] std::string name() const override { return name_; }
 
   void load(const CollisionModel& model) override {
+    if (model.joints.size() != 6 * joints_) throw std::invalid_argument("the scene has " + std::to_string(model.joints.size() / 6) + " joints, the kernel " + std::to_string(joints_));
     pairs_ = static_cast<int>(model.pairs.size() / 4);
     std::size_t at = 1;
     for (const auto* v : {&model.joints, &model.spheres, &model.grids, &model.distances, &model.pairs}) fill(buffers_[at++], *v);
   }
   void collide(const std::vector<float>& q, std::vector<float>& out) override {
-    const std::size_t poses = q.size() / 4;
-    out.resize(poses * 5);
+    const std::size_t poses = q.size() / joints_;
+    out.resize(poses * (joints_ + 1));
     if (poses == 0) return;
     fill(buffers_[0], q), reserve(buffers_[6], out.size() * sizeof(float));
     cl_uint arg = 0;
@@ -107,6 +108,7 @@ class OpenClBackend final : public Backend {
     if (context_ != nullptr) clReleaseContext(context_);
   }
   std::string name_;
+  std::size_t joints_;
   cl_context context_ = nullptr;
   cl_command_queue queue_ = nullptr;
   cl_program program_ = nullptr;
@@ -117,10 +119,10 @@ class OpenClBackend final : public Backend {
 
 }  // namespace
 
-std::unique_ptr<Backend> make_opencl_backend(const std::string& want, std::string& log) {
+std::unique_ptr<Backend> make_opencl_backend(const std::string& want, std::size_t joints, std::string& log) {
   for (const auto& found : srf_engine::compute::opencl_devices(want, log)) {
     try {
-      return std::make_unique<OpenClBackend>(found.device, found.kind + ": " + found.name);
+      return std::make_unique<OpenClBackend>(found.device, found.kind + ": " + found.name, joints);
     } catch (const std::exception& error) {
       log += found.kind + " (" + found.name + ") 실패: " + error.what() + " · ";
     }

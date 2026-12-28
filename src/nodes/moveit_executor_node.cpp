@@ -80,9 +80,9 @@ MoveItExecutorNode::~MoveItExecutorNode() {
 
 void MoveItExecutorNode::on_joint_states(const srf_engine::msgs::JointState& message) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (joint_names_.value().size() < 4) return;  // 아래는 관절 4 개를 가정한다 (파라미터가 짧으면 범위 밖을 읽는다)
-  std::array<double, 4> joints{};
-  for (std::size_t i = 0; i < 4; ++i) {
+  Joints joints(joint_names_.value().size());
+  if (joints.empty()) return;
+  for (std::size_t i = 0; i < joints.size(); ++i) {
     bool found = false;
     for (std::size_t j = 0; j < message.name.size() && j < message.position.size(); ++j) {
       if (message.name[j] == joint_names_.value()[i]) {
@@ -161,7 +161,7 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
   // controller_manager 서비스는 노드 mutex 밖에서 호출한다 (joint_states 발행과 락 순서 역전 방지).
   ensure_trajectory_controller();
   const auto& trajectory = goal.trajectory;
-  std::array<double, 4> start{};
+  Joints start;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!current_) {
@@ -184,16 +184,23 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
     result.error_msg = "빈 궤적";
     return result;
   }
+  const auto& mine = joint_names_.value();
+  if (trajectory.joint_names.size() < mine.size() || !std::equal(mine.begin(), mine.end(), trajectory.joint_names.begin())) {
+    busy_.store(false);
+    result.error_code = srf_manipulation::ExecuteResult::INVALID_TRAJECTORY;
+    result.error_msg = "the trajectory is for other joints than joint_names of this node";
+    return result;
+  }
   for (const auto& point : trajectory.points) {
-    if (point.positions.size() < 4) {
+    if (point.positions.size() < start.size()) {
       busy_.store(false);
       result.error_code = srf_manipulation::ExecuteResult::INVALID_TRAJECTORY;
-      result.error_msg = "궤적에 관절값이 4개 미만이다";
+      result.error_msg = "the trajectory has " + std::to_string(point.positions.size()) + " values a point, the arm " + std::to_string(start.size()) + " joints";
       return result;
     }
   }
   double difference = 0.0;
-  for (std::size_t i = 0; i < 4; ++i) {
+  for (std::size_t i = 0; i < start.size(); ++i) {
     difference = std::max(difference, std::abs(trajectory.points.front().positions[i] - start[i]));
   }
   if (difference > 0.08) {

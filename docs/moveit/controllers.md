@@ -80,7 +80,7 @@ If the JTC on the controller_manager side is named `arm_controller` and its `act
 
 ## Caveats and limitations
 
-- The planner builds the trajectory's joint names from `joint_names` + `gripper_left_joint`. If any joint in the JTC's `joints` is missing from the trajectory, the JTC ends with `INVALID_TRAJECTORY` (which is why the gripper joint must also be in the JTC).
+- The planner builds the trajectory's joint names from `joint_names` + `gripper_joint` (default `gripper_left_joint`, empty = no gripper). If any joint in the JTC's `joints` is missing from the trajectory, the JTC ends with `INVALID_TRAJECTORY` (which is why the gripper joint must also be in the JTC).
 - If the JTC is inactive, the goal is rejected. `moveit_executor` tries to start it first ([move_group caveats](move_group.md#caveats-and-limitations)).
 
 ## Related docs

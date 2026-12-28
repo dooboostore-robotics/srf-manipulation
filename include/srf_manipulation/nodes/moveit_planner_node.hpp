@@ -49,10 +49,10 @@ class MoveItPlannerNode final : public srf_engine::Node {
   [[nodiscard]] bool rebuild_chain(std::string& error);
   void prepare_planner_locked(MoveItPlannerPlugin& plugin);  // 이미 했으면 그대로. 안 되면 던진다
   [[nodiscard]] bool solve_ik_locked(const srf_engine::msgs::Vector3& target, double pitch,
-                                     const std::array<double, 4>& seed,
-                                     std::array<double, 4>& goal, std::string& error) const;
+                                     const srf_engine::msgs::Quaternion& orientation, const Joints& seed,
+                                     Joints& goal, std::string& error) const;
   [[nodiscard]] bool goal_from_request_locked(const srf_manipulation::PlanGoal& goal,
-                                              std::array<double, 4>& joints,
+                                              Joints& joints,
                                               std::string& error, bool with_hint = true) const;
   [[nodiscard]] bool nearest_pitch_hint_locked(const srf_manipulation::PlanGoal& goal,
                                                double requested_pitch, std::string& hint) const;
@@ -66,6 +66,7 @@ class MoveItPlannerNode final : public srf_engine::Node {
   srf_engine::Parameter<std::vector<std::string>> joint_names_;
   srf_engine::Parameter<std::vector<double>> lower_limits_;
   srf_engine::Parameter<std::vector<double>> upper_limits_;
+  srf_engine::Parameter<std::string> gripper_joint_;
   srf_engine::Parameter<std::vector<double>> gripper_limits_;  // [하한, 상한] m
   srf_engine::Parameter<double> max_joint_speed_;
   srf_engine::Parameter<double> max_joint_accel_;
@@ -78,7 +79,7 @@ class MoveItPlannerNode final : public srf_engine::Node {
   srf_engine::Parameter<std::string> kinematics_plugin_;
   srf_engine::Parameter<std::string> planner_plugin_;
   // 이름 붙은 자세 (preset): 파라미터 pose_names + poses.<이름> = [joint1~4]. 로봇 값은 그 로봇 쪽 설정이 넘긴다
-  std::map<std::string, std::array<double, 4>> poses_;
+  std::map<std::string, Joints> poses_;
 
   KinematicsRegistry kinematics_registry_;
   PlannerRegistry planner_registry_;

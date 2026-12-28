@@ -222,8 +222,9 @@ RobotBody::RobotBody(const srf_engine::UrdfRobot& robot, const std::map<std::str
       link.moves = links_[i].moves || std::find(arm_joints.begin(), arm_joints.end(), j.name) != arm_joints.end();
       links_.push_back(std::move(link));
     }
-  if (arm_joints.size() != 4) throw std::invalid_argument("팔 관절은 4 개여야 한다");
-  for (std::size_t k = 0; k < 4; ++k) {
+  if (arm_joints.empty()) throw std::invalid_argument("the arm has no joints");
+  arm_.resize(arm_joints.size());
+  for (std::size_t k = 0; k < arm_.size(); ++k) {
     const auto at = std::find(joints_.begin(), joints_.end(), arm_joints[k]);
     if (at == joints_.end()) throw std::invalid_argument("URDF 에 관절이 없다: " + arm_joints[k]);
     arm_[k] = static_cast<int>(at - joints_.begin());
@@ -309,8 +310,8 @@ std::vector<double> RobotBody::values(const std::map<std::string, double>& joint
   return out;
 }
 
-void RobotBody::set_arm(std::vector<double>& values, const std::array<double, 4>& q) const {
-  for (std::size_t k = 0; k < 4; ++k) values[static_cast<std::size_t>(arm_[k])] = q[k];
+void RobotBody::set_arm(std::vector<double>& values, const Joints& q) const {
+  for (std::size_t k = 0; k < arm_.size(); ++k) values[static_cast<std::size_t>(arm_[k])] = q.at(k);
 }
 
 std::vector<RobotBody::Matrix> RobotBody::place(const srf_engine::msgs::Transform& world_from_root, const std::vector<double>& values) const {
@@ -501,12 +502,12 @@ CollisionModel PlanningScene::collision_model() const {
   add_grid(model, blocked_, size_, voxel_size_, 0, {s, 0, 0, -0.5, 0, s, 0, -0.5, 0, 0, s, -0.5}, true);
   if (!hand_blocked_.empty()) add_grid(model, hand_blocked_, size_, voxel_size_, 0, {s, 0, 0, -0.5, 0, s, 0, -0.5, 0, 0, s, -0.5}, true);
   auto values = values_;
-  body_->set_arm(values, {});
+  body_->set_arm(values, Joints(body_->arm_size()));
   body_->add_to(model, body_->place(world_from_root_, values), {low_[0] * voxel_size_, low_[1] * voxel_size_, low_[2] * voxel_size_}, close_);
   return model;
 }
 
-std::string PlanningScene::why_invalid(const std::array<double, 4>& q) const {
+std::string PlanningScene::why_invalid(const Joints& q) const {
   auto values = values_;
   body_->set_arm(values, q);
   const auto placed = body_->place(world_from_root_, values);

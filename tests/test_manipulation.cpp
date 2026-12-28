@@ -172,7 +172,7 @@ class FakeKinematics final : public srf_manipulation::MoveItKinematicsPlugin {
     result.solution = {0.1, 0.2, 0.3, 0.4};
     return result;
   }
-  srf_engine::msgs::Vector3 get_position_fk(const std::array<double, 4>& joints) const override {
+  srf_engine::msgs::Vector3 get_position_fk(const srf_manipulation::Joints& joints) const override {
     (void)joints;
     return {};
   }
@@ -189,8 +189,8 @@ class FakePlanner final : public srf_manipulation::MoveItPlannerPlugin {
     for (int index = 0; index < kPoints; ++index) {
       const double t = static_cast<double>(index) / (kPoints - 1);
       srf_manipulation::TrajectoryPoint point;
-      for (std::size_t joint = 0; joint < 4; ++joint) {
-        point.position[joint] = request.start[joint] + (request.goal[joint] - request.start[joint]) * t;
+      for (std::size_t joint = 0; joint < request.start.size(); ++joint) {
+        point.position.push_back(request.start[joint] + (request.goal[joint] - request.start[joint]) * t);
       }
       point.time = seconds.load() * t;
       result.trajectory.points.push_back(point);
@@ -449,6 +449,7 @@ SRF_TEST(look_around_ends_at_the_stop_event) {
     srf_manipulation::PlanResult result;
     result.trajectory.points.resize(2);
     result.trajectory.points[0].positions.assign(4, 0.0);
+    result.goal_joints = srf_manipulation::Joints(4);
     result.trajectory.points[1].positions = {handle.goal().request.joint_goal.begin(), handle.goal().request.joint_goal.end()};
     return result;
   });
@@ -554,7 +555,7 @@ SRF_TEST(arm_chain_analytic_ik_roundtrip) {
   for (const auto& q : samples) {
     const double pitch = q[1] + q[2] + q[3];
     const auto target = chain->tcp(q);
-    std::array<double, 4> solution{};
+    srf_manipulation::Joints solution;
     std::string why;
     CHECK(chain->ik(target, pitch, {0.0, 0.0, 0.0, 0.0}, solution, why));
     if (!why.empty()) {
@@ -567,7 +568,7 @@ SRF_TEST(arm_chain_analytic_ik_roundtrip) {
     CHECK_NEAR(pitch, chain->pitch_down(solution), 1e-6);
   }
 
-  std::array<double, 4> solution{};
+  srf_manipulation::Joints solution;
   std::string why;
   CHECK(!chain->ik({0.6, 0.0, 0.4}, 0.6, {0.0, 0.0, 0.0, 0.0}, solution, why));
   CHECK(why.find("workspace") != std::string::npos);
@@ -737,7 +738,7 @@ SRF_TEST(arm_chain_ik_rotated_joint1_origin) {
   for (const auto& q : samples) {
     const double pitch = q[1] + q[2] + q[3];
     const auto target = chain->tcp(q);
-    std::array<double, 4> solution{};
+    srf_manipulation::Joints solution;
     std::string why;
     CHECK(chain->ik(target, pitch, {0.0, 0.0, 0.0, 0.0}, solution, why));
     const auto tip = chain->fk(solution);
@@ -844,6 +845,7 @@ SRF_TEST(moveit_planner_parameters_live_and_read_only) {
     return result.result.has_value() ? std::any_cast<srf_manipulation::PlanResult>(result.result) : srf_manipulation::PlanResult{};
   };
   srf_manipulation::PlanGoal joint_goal;
+  joint_goal.start = {0.0, 0.0, 0.0, 0.0};
   joint_goal.has_start = true;
   joint_goal.preview = true;
   joint_goal.request.joint_goal = {0.0, 0.5, 0.0, 0.0};
@@ -931,7 +933,7 @@ struct SwitchedPlanner {
   void urdf(const std::string& note) { io.publish("robot_description", srf_engine::msgs::String{kArmUrdf + note}, srf_engine::QOS_LATCHED); }
   srf_manipulation::PlanResult plan(const std::string& planner_id = {}) {
     srf_manipulation::PlanGoal goal;
-    goal.request.joint_goal = {0.1, 0.2, 0.3, 0.4}, goal.request.planner_id = planner_id, goal.has_start = true;
+    goal.request.joint_goal = {0.1, 0.2, 0.3, 0.4}, goal.request.planner_id = planner_id, goal.start = {0.0, 0.0, 0.0, 0.0}, goal.has_start = true;
     return std::any_cast<srf_manipulation::PlanResult>(client.send_goal(goal)->result(10.0).result);
   }
   bool ready() { return wait_until([&] { return plan("test/One").error_code == srf_manipulation::PlanResult::NONE; }); }

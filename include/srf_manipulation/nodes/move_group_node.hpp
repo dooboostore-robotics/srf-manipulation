@@ -51,6 +51,7 @@ class MoveGroupNode final : public srf_engine::Node {
     double y = 0.0;
     double z = 0.0;
     double pitch = 0.0;
+    std::optional<srf_engine::msgs::Quaternion> orientation;  // 관절이 4개가 아닌 팔
     double grip = 0.0;
     bool cartesian = true;
     bool preview = false;
@@ -69,10 +70,10 @@ class MoveGroupNode final : public srf_engine::Node {
 
   void on_limits();
   [[nodiscard]] bool rebuild_chain(std::string& error);
-  [[nodiscard]] bool current_joints(std::array<double, 4>& joints) const;
+  [[nodiscard]] bool current_joints(Joints& joints) const;
   [[nodiscard]] bool parse_target(const std::string& text, Target& target, std::string& error) const;
   [[nodiscard]] bool has_arm_error_locked() const;
-  [[nodiscard]] std::array<int, 5> arm_errors_locked() const;
+  [[nodiscard]] std::vector<int> arm_errors_locked() const;
 
   // planning 노드에 보낼 goal을 현재 상태에서 만든다 (mutex 보유 상태에서 호출).
   void sync_request_locked(const srf_manipulation::MoveGroupGoal& request);
@@ -105,13 +106,14 @@ class MoveGroupNode final : public srf_engine::Node {
   // 둘러보기 (<노드>/look_around, std_srvs/SetBool — MoveIt 에는 없는 우리 것): 손목 카메라로 팔 둘레를 훑어 못 본 곳을 줄인다.
   //   못 본 곳을 지나므로 사람이 둘레를 보고 true 로 부를 때만 돈다 — 스스로 시작하지 않는다. false 로 부르거나 정지 (trajectory_execution_event "stop") 가 오면 그 자리에서 끝난다
   [[nodiscard]] srf_engine::msgs::SetBoolResponse on_look_around(const srf_engine::msgs::SetBoolRequest& request);
-  void look_around(std::vector<std::array<double, 4>> views);
+  void look_around(std::vector<Joints> views);
 
   srf_engine::Parameter<std::string> base_link_;
   srf_engine::Parameter<std::string> tip_link_;
   srf_engine::Parameter<std::vector<std::string>> joint_names_;
   srf_engine::Parameter<std::vector<double>> lower_limits_;
   srf_engine::Parameter<std::vector<double>> upper_limits_;
+  srf_engine::Parameter<std::string> gripper_joint_;
   srf_engine::Parameter<std::vector<double>> gripper_limits_;  // [하한, 상한] m
   [[nodiscard]] double grip_lower() const { return gripper_limits_.value().size() == 2 ? gripper_limits_.value()[0] : 0.0; }
   [[nodiscard]] double clamp_grip(double grip) const {
@@ -130,7 +132,7 @@ class MoveGroupNode final : public srf_engine::Node {
   std::string robot_description_;
   srf_manipulation::ArmChain chain_;
   bool chain_ready_ = false;
-  std::optional<std::array<double, 4>> current_;
+  std::optional<Joints> current_;
   double gripper_ = 0.0;  // joint_states 로 잰 그리퍼 (쥔 물체가 있으면 그 폭)
   // 마지막으로 명령한 그리퍼 목표. "그대로" (하한보다 작은 grip) 는 이것을 쓴다 — 잰 값을 쓰면 쥔 물체 폭이 목표가 되어
   //   쥐는 힘이 0 이 되고 들다가 놓친다
@@ -141,16 +143,16 @@ class MoveGroupNode final : public srf_engine::Node {
     return keep_grip();
   }
   std::optional<Target> target_;
-  std::optional<std::array<double, 4>> joint_goal_;
+  std::optional<Joints> joint_goal_;
   std::string preset_;
   std::string touch_;  // 지금 · 마지막 목표의 allowed_touch_objects (moveit_state 의 touch)
   srf_tf::Buffer tf_buffer_;
   std::unique_ptr<srf_tf::TransformListener> tf_listener_;
-  std::optional<std::array<double, 4>> goal_;
+  std::optional<Joints> goal_;
   std::optional<srf_manipulation::Trajectory> trajectory_;
   std::optional<srf_engine::msgs::control::JointTrajectory> plan_message_;
   std::vector<srf_engine::msgs::Vector3> preview_path_;
-  std::array<int, 5> arm_errors_{{0, 0, 0, 0, 0}};
+  std::vector<int> arm_errors_;
   bool executing_ = false;
   bool action_owned_ = false;
   int preview_index_ = 0;

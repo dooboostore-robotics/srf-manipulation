@@ -6,6 +6,7 @@
 
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/msgs/control_msgs.hpp"
+#include "srf_manipulation/joints.hpp"
 
 // moveit_msgs/action/MoveGroup의 축소판. MoveIt의 실제 메시지는 MotionPlanRequest 전체를 담지만,
 // srf에서는 target_pose / joint_goal / planner_id / controller / plan_only만 쓴다.
@@ -67,7 +68,7 @@ inline constexpr const char* MOVE_ACTION = "move_action";
 
 struct PlanGoal {
   MoveGroupGoal request;
-  std::array<double, 4> start{};
+  Joints start{};
   bool has_start = false;
   // 궤적에 넣을 그리퍼 위치 [m]. MoveGroupNode이 현재 값을 채워 보낸다.
   double grip = 0.0;
@@ -90,7 +91,7 @@ struct PlanResult {
   int error_code = NONE;
   std::string error_msg;
   srf_engine::msgs::control::JointTrajectory trajectory;
-  std::array<double, 4> goal_joints{};
+  Joints goal_joints{};
   bool cartesian = false;
   bool fallback = false;
   std::string planner_type;

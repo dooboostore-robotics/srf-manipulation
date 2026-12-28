@@ -2,7 +2,7 @@
 
 # srf-manipulation
 
-**손이 갈 곳만 알려 준다.** 로봇 팔의 계획과 제어를 MoveIt과 같은 이름으로, C++로 만들었다. OpenMANIPULATOR-X 모양의 4축 팔에 쓴다. [소개 페이지](https://dooboostore-robotics.github.io/package/srf-manipulation).
+**손이 갈 곳만 알려 준다.** 로봇 팔의 계획과 제어를 MoveIt과 같은 이름으로, C++로 만들었다. 관절 수는 정해져 있지 않다: OpenMANIPULATOR-X 같은 4개, 5개, 6개, 7개. [소개 페이지](https://dooboostore-robotics.github.io/package/srf-manipulation).
 
 ![위에서 본 로봇 팔, 손의 목표, 손이 닿는 자리](docs/images/front/hero.jpg)
 
@@ -33,7 +33,7 @@ int main(int, char** argv) {  // argv[1]: open_manipulator_x.urdf
   const auto arm = srf_manipulation::ArmChain::from_urdf(
       srf_engine::parse_urdf(urdf), "link1", "end_effector_link",
       {"joint1", "joint2", "joint3", "joint4"}, error);
-  std::array<double, 4> home{0.0, -1.0, 0.3, 0.7}, q{};
+  srf_manipulation::Joints home{0.0, -1.0, 0.3, 0.7}, q;
   if (!arm || !arm->ik({0.20, 0.05, 0.10}, 0.5, home, q, error)) return 1;
   const auto path = srf_manipulation::plan_trajectory(*arm, home, q, {}, error);
   if (!path) return 1;
@@ -46,7 +46,19 @@ int main(int, char** argv) {  // argv[1]: open_manipulator_x.urdf
 
 ## 무엇이 들어 있나
 
-ROS 2 스타일 C++ 로보틱스 프레임워크인 [srf](https://github.com/dooboostore-robotics/srf)용 로봇 팔 planning과 제어다. 규모를 줄인 **MoveIt `move_group`**(IK → trajectory planning → JointTrajectoryController에서 실행), 다시 planning하지 않고 움직이는 목표를 따라가는 **arm servo**, 그리고 이 둘이 함께 쓰는 **URDF arm chain**(FK, IK, trajectory 시간 배분)이 들어 있다. OpenMANIPULATOR-X 같은 형태의 4축 팔을 대상으로 만들었다.
+ROS 2 스타일 C++ 로보틱스 프레임워크인 [srf](https://github.com/dooboostore-robotics/srf)용 로봇 팔 planning과 제어다. 규모를 줄인 **MoveIt `move_group`**(IK → trajectory planning → JointTrajectoryController에서 실행), 다시 planning하지 않고 움직이는 목표를 따라가는 **arm servo**, 그리고 이 둘이 함께 쓰는 **URDF arm chain**(FK, IK, trajectory 시간 배분)이 들어 있다.
+
+### 관절이 몇 개든
+
+관절은 `joint_names` 에 적은 것이고, 한계는 URDF 의 것이다. 목표 pose 의 뜻은 팔이 할 수 있는 만큼이다:
+
+| 관절 수 | 손끝이 맞추는 것 | IK |
+|---|---|---|
+| 6, 7, 그 이상 | 위치와 방향 | 수치 (감쇠 최소 제곱), 지금 자세 가까이에서 시작 |
+| 5 | 위치와 손끝의 +x 가 보는 쪽. 그 축으로 도는 각은 팔이 정한다 | 같다 |
+| 4 | 위치와 아래로 숙인 각(pitch). 좌우 방향은 위치가 정한다 | OpenMANIPULATOR-X 모양이면 식으로, 아니면 수치로 |
+
+팔이 둘이면 그룹도 둘이다: 팔마다 노드를 한 벌씩, 이름을 따로 준다. 아직 4 관절만 되는 것: `look_around`, 토픽 `moveit_target`, 뷰어의 `moveit` 패널(대신 `move_action` 을 보낸다). 5 · 6 · 7 관절은 시험용으로 지어낸 팔로 확인했고, 진짜 팔에서는 아직이다.
 
 모든 것이 `srf_manipulation/` 아래 `srf_manipulation` 네임스페이스에 있다 (CMake 타깃 `srf_manipulation::srf_manipulation`) — 경로가 곧 라이브러리이고 곧 네임스페이스다. 클래스, 메시지, 액션 이름은 일부러 MoveIt의 것을 그대로 쓴다. 메시지는 `srf_manipulation/msgs.hpp`에 있고, `srf_manipulation::register_codecs()`(`srf_manipulation/codecs.hpp`)는 `move_action`, `arm/reset`, `query_planner_interface`의 wire codec을 srf-engine의 peer network에 등록한다(`tests/test_moveit_codecs.cpp`가 바이트를 고정해 둔다. goal에는 버전이 없으니, 바뀌면 보내고 받는 앱을 모두 다시 빌드해야 한다). `MoveGroupNode`과 뷰어 플러그인은 스스로 호출한다. `move_action` goal이나 `arm/reset` 호출을 다른 프로세스로 보내기만 하는 프로세스(예: 웹 gateway)에서는 직접 호출한다. 실행은 srf-control의 [controller manager](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md)(JointTrajectoryController, JointStateBroadcaster)를 거친다.
 
@@ -162,7 +174,7 @@ cmake --build build -j 4
 ctest --test-dir build --output-on-failure
 ```
 
-`100% tests passed, 0 tests failed out of 1`이 보여야 한다(`srf_manipulation_tests`: 플러그인을 붙인 move_group, URDF arm chain과 그 IK, arm servo, wire codec, planning scene, `TrajOptPlanner`).
+`100% tests passed, 0 tests failed out of 1`이 보여야 한다(`srf_manipulation_tests`: 플러그인을 붙인 move_group, URDF arm chain과 그 IK, arm servo, wire codec, planning scene, `TrajOptPlanner`, 관절 5 – 7 개인 팔).
 
 ### 6. 실행해 보기
 
@@ -235,7 +247,7 @@ srf_manipulation::MoveGroupNode move_group(context, "move_group", arm);   // 이
 
 ## Arm servo
 
-`ArmServoNode` 는 `robot_description`, `joint_states`, 목표 토픽을 구독한다. 끝점 목표(`{"x","y","z","pitch"}`, `base_link` 기준, pitch 는 아래 방향 rad)는 IK 로 joint 목표가 되고, joint 목표(`JointState`, 이름 또는 순서)는 그대로 쓴다. IK 가 실패하면 하던 목표를 지킨다. joint 마다 속도 · 가속 한계 안에서 따라가며, 그리퍼는 마지막 **명령** 값(명령을 아직 못 봤으면 잰 값)을 함께 낸다. `input_timeout` 동안 입력이 없으면 감속해 선 뒤 publish 를 멈춘다. 충돌 · 바닥 높이 검사는 없다. `lower_limits` / `upper_limits` 가 비어 있으면 URDF 값이 아니라 `ArmChain` 기본값을 쓴다.
+`ArmServoNode` 는 `robot_description`, `joint_states`, 목표 토픽을 구독한다. 끝점 목표(`{"x","y","z","pitch"}`, `base_link` 기준, pitch 는 아래 방향 rad)는 IK 로 joint 목표가 되고(관절이 4 개가 아닌 팔은 `pitch` 대신 손끝의 방향 `"qx","qy","qz","qw"` 를 준다), joint 목표(`JointState`, 이름 또는 순서)는 그대로 쓴다. IK 가 실패하면 하던 목표를 지킨다. joint 마다 속도 · 가속 한계 안에서 따라가며, 그리퍼는 마지막 **명령** 값(명령을 아직 못 봤으면 잰 값)을 함께 낸다. `input_timeout` 동안 입력이 없으면 감속해 선 뒤 publish 를 멈춘다. 충돌 · 바닥 높이 검사는 없다. `lower_limits` / `upper_limits` 가 비어 있으면 4 관절 팔은 URDF 값이 아니라 `ArmChain` 기본값을, 다른 팔은 URDF 값을 쓴다.
 
 | 파라미터 | 기본값 | |
 |---|---|---|

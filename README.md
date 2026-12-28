@@ -2,7 +2,7 @@ English · [한국어](README_KO.md)
 
 # srf-manipulation
 
-**Tell the hand where to be.** Arm planning and control in C++ with the names of MoveIt, for 4-axis arms shaped like OpenMANIPULATOR-X. [See it on the site](https://dooboostore-robotics.github.io/package/srf-manipulation).
+**Tell the hand where to be.** Arm planning and control in C++ with the names of MoveIt, for arms of any number of joints: 4 like OpenMANIPULATOR-X, 5, 6, 7. [See it on the site](https://dooboostore-robotics.github.io/package/srf-manipulation).
 
 ![A robot arm seen from above, the target for its hand, and the places the hand can reach](docs/images/front/hero.jpg)
 
@@ -33,7 +33,7 @@ int main(int, char** argv) {  // argv[1]: open_manipulator_x.urdf
   const auto arm = srf_manipulation::ArmChain::from_urdf(
       srf_engine::parse_urdf(urdf), "link1", "end_effector_link",
       {"joint1", "joint2", "joint3", "joint4"}, error);
-  std::array<double, 4> home{0.0, -1.0, 0.3, 0.7}, q{};
+  srf_manipulation::Joints home{0.0, -1.0, 0.3, 0.7}, q;
   if (!arm || !arm->ik({0.20, 0.05, 0.10}, 0.5, home, q, error)) return 1;
   const auto path = srf_manipulation::plan_trajectory(*arm, home, q, {}, error);
   if (!path) return 1;
@@ -46,7 +46,19 @@ Build it with the `CMakeLists.txt` of [Use it in your project](#7-use-it-in-your
 
 ## What is inside
 
-Arm planning and control for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2–style C++ robotics framework: a scaled-down **MoveIt `move_group`** (IK → trajectory planning → execution on a JointTrajectoryController), an **arm servo** that follows a moving target without replanning, and the **URDF arm chain** (FK, IK, trajectory timing) they share. It is built for 4-axis arms shaped like OpenMANIPULATOR-X.
+Arm planning and control for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2–style C++ robotics framework: a scaled-down **MoveIt `move_group`** (IK → trajectory planning → execution on a JointTrajectoryController), an **arm servo** that follows a moving target without replanning, and the **URDF arm chain** (FK, IK, trajectory timing) they share.
+
+### How many joints
+
+The joints are the ones in `joint_names`, their limits those of the URDF. What a goal pose means depends on what the arm can do:
+
+| Joints | What the tip reaches | IK |
+|---|---|---|
+| 6, 7 and more | position and orientation | numeric (damped least squares), starting near the present pose |
+| 5 | position and where the tip's +x points; the turn about that axis is left to the arm | the same |
+| 4 | position and the angle downwards (pitch); the yaw follows from the position | closed form for arms shaped like OpenMANIPULATOR-X, otherwise numeric |
+
+Two arms are two groups: one set of nodes for each arm, with its own names. Still for 4 joints only: `look_around`, the topic `moveit_target` and the `moveit` panels of the viewers (send `move_action` instead). Tested with arms of 5, 6 and 7 joints made up for the tests, not on a real arm.
 
 Everything is in the `srf_manipulation` namespace under `srf_manipulation/` (CMake target `srf_manipulation::srf_manipulation`) — the path is the library is the namespace; class, message and action names stay MoveIt's on purpose. The messages are `srf_manipulation/msgs.hpp`, and `srf_manipulation::register_codecs()` (`srf_manipulation/codecs.hpp`) registers the wire codecs of `move_action`, `arm/reset` and `query_planner_interface` with srf-engine's peer network (`tests/test_moveit_codecs.cpp` pins the bytes; the goal has no version, so rebuild every app that sends or receives it when it changes). `MoveGroupNode` and the viewer plugin call it themselves; call it yourself in a process that only sends `move_action` goals or `arm/reset` calls to another process (e.g. a web gateway). Execution goes through srf-control's [controller manager](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md) (JointTrajectoryController, JointStateBroadcaster).
 
@@ -162,7 +174,7 @@ cmake --build build -j 4
 ctest --test-dir build --output-on-failure
 ```
 
-You should see `100% tests passed, 0 tests failed out of 1` (`srf_manipulation_tests`: move_group with its plugins, the URDF arm chain and its IK, arm servo, the wire codecs, the planning scene, `TrajOptPlanner`).
+You should see `100% tests passed, 0 tests failed out of 1` (`srf_manipulation_tests`: move_group with its plugins, the URDF arm chain and its IK, arm servo, the wire codecs, the planning scene, `TrajOptPlanner`, arms of 5 – 7 joints).
 
 ### 6. Try it
 
@@ -235,7 +247,7 @@ The same `Context` needs a node that publishes `robot_description` (for example 
 
 ## Arm servo
 
-`ArmServoNode` subscribes to `robot_description`, `joint_states` and the target topics. A tip target (`{"x","y","z","pitch"}` in `base_link`, pitch = downward angle in rad) goes through IK to a joint target; a joint target (`JointState`, by name or order) is used as is. When IK fails it keeps the previous target. Each joint follows within the speed and acceleration limits, and the gripper is published with its last **commanded** value (the measured one before any command). With no input for `input_timeout` it decelerates, stops and stops publishing. There is no collision or floor check. Empty `lower_limits` / `upper_limits` mean the `ArmChain` defaults, not the URDF values.
+`ArmServoNode` subscribes to `robot_description`, `joint_states` and the target topics. A tip target (`{"x","y","z","pitch"}` in `base_link`, pitch = downward angle in rad) goes through IK to a joint target (an arm without 4 joints needs the orientation of the tip instead of `pitch`: `"qx","qy","qz","qw"`); a joint target (`JointState`, by name or order) is used as is. When IK fails it keeps the previous target. Each joint follows within the speed and acceleration limits, and the gripper is published with its last **commanded** value (the measured one before any command). With no input for `input_timeout` it decelerates, stops and stops publishing. There is no collision or floor check. Empty `lower_limits` / `upper_limits` mean the `ArmChain` defaults for an arm of 4 joints, not the URDF values; any other arm takes the URDF's.
 
 | Parameter | Default | |
 |---|---|---|

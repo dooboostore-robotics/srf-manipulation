@@ -28,14 +28,14 @@ stateDiagram-v2
 
 The work is split over three nodes in one `Context`: `MoveGroupNode` (goal intake, state, previews), `MoveItPlannerNode` (IK and trajectory, kinematics and planner plugins) and `MoveItExecutorNode` (controller-manager plugin). All three must be created; give them the same arm parameters.
 
-1. **Build the chain**: when `robot_description` (a URDF string) arrives, move_group and moveit_planner each find the 4 `joint_names` between `base_link` and `tip_link`, build an `ArmChain` and override the joint limits with their own `lower_limits` / `upper_limits`. The planner also creates its kinematics and planner plugins. An identical URDF is ignored.
-2. **Current joints**: values from `joint_states` are used only when all 4 `joint_names` are present (otherwise "unknown"). `gripper_left_joint` is remembered too.
+1. **Build the chain**: when `robot_description` (a URDF string) arrives, move_group and moveit_planner each find the `joint_names` between `base_link` and `tip_link`, build an `ArmChain` and override the joint limits with their own `lower_limits` / `upper_limits` when those have one value per joint. The planner also creates its kinematics and planner plugins. An identical URDF is ignored.
+2. **Current joints**: values from `joint_states` are used only when all `joint_names` are present (otherwise "unknown"). `gripper_joint` is remembered too.
 3. **Arm errors**: the `err=a,b,c,d,e;` part of `arm_status`; any value above 0 means "in error". New goals are then rejected with `INVALID_GOAL` (the executor also refuses to run). An error that comes **during** a motion stops the arm: the executor cancels the controller goal and the result is `CONTROLLER_FAILED` with "ARM ERR — …".
 4. **Plan**: move_group sends `moveit/plan` with the request and the current joints and waits up to 10 s. The planner picks the target in this order:
    1. `preset` — a pose name from the planner's `pose_names` (case-insensitive; an unknown name fails and lists the known ones)
-   2. `joint_goal` with 4 values — checked against the joint limits
+   2. `joint_goal` with one value per joint — checked against the joint limits
    3. otherwise IK for the position and pitch of `target_pose` (rejected if `z < min_tcp_z`). The requested yaw must match the yaw the arm reaches within 0.12 rad; when the pitch is unreachable the error suggests a reachable one. With `goal_orientation_tolerance` above 0 the planner then tries other pitches in 5° steps up to that much (and the other elbow), smallest change first — also when the asked pose is blocked by the 3D map.
-5. **Trajectory**: `joint_names` + `gripper_left_joint`; every point carries the same gripper value: `grip` clamped to `gripper_limits`. A `grip` below the lower limit (default `-1`) keeps the last commanded value (before any command, the measured one). `speed` (clamped to 0.1~4.0) scales all speed and acceleration limits.
+5. **Trajectory**: `joint_names` + `gripper_joint` (left out when that is empty); every point carries the same gripper value: `grip` clamped to `gripper_limits`. A `grip` below the lower limit (default `-1`) keeps the last commanded value (before any command, the measured one). `speed` (clamped to 0.1~4.0) scales all speed and acceleration limits.
 6. **Execute** (unless `plan_only`): move_group sends `moveit/execute`. The executor switches to the trajectory controller, refuses to run if the trajectory start differs from the current joints by more than 0.08 rad, sends it through the controller-manager plugin, checks status every 10 ms and publishes feedback every 0.1 s.
 7. **Viewer topics**: execution feedback updates the preview; a 1 s timer republishes status and previews. With no target yet, the current TCP becomes the target marker (`moveit_target_pose`, a handle to drag in the viewer).
 
@@ -52,7 +52,7 @@ No poses are built in. Declare them on `moveit_planner`: `pose_names` (read-only
 | Goal field | Type | Use |
 |---|---|---|
 | `target_pose` | PoseStamped | Tool tip position (in `base_link`) + pitch and yaw (no frame transform) |
-| `joint_goal` | double[] | Joint target when it has 4 values |
+| `joint_goal` | double[] | Joint target, one value per joint; another count is refused, empty = not used |
 | `preset` | string | Pose name from `pose_names` (highest priority) |
 | `cartesian` | bool (`true`) | Request a straight-line TCP plan |
 | `plan_only` | bool (`false`) | Return the trajectory only, do not execute |
@@ -128,7 +128,8 @@ Same services as srf-nav's servers ([srf-engine plugins](https://github.com/doob
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `base_link` / `tip_link` | string | `"base_link"` / `"end_effector_link"` | Chain ends; `base_link` is the output frame (read-only) |
-| `joint_names` | string[] | `["joint1","joint2","joint3","joint4"]` | Must have 4 (read-only) |
+| `joint_names` | string[] | `["joint1","joint2","joint3","joint4"]` | The joints of the arm, any number (read-only) |
+| `gripper_joint` | string | `"gripper_left_joint"` | Added at the end of the trajectory; empty = no gripper (read-only) |
 | `lower_limits` / `upper_limits` | double[] | `[-π, -2.2, -2.0, -2.0]` / `[π, 2.2, 2.0, 2.2]` | Joint limits, override the URDF; changeable |
 | `gripper_limits` | double[] | `[0.0, 0.03]` | Gripper range [m] |
 | `min_tcp_z` | double | `0.02` | Not used by `move_action` here; the planner's own value applies |
@@ -136,7 +137,7 @@ Same services as srf-nav's servers ([srf-engine plugins](https://github.com/doob
 | `look_around.settle_time` | double ≥ 0 | `0.5` | Pause at each pose [s] |
 | `enable_moveit_status`, `enable_moveit_state`, `enable_moveit_arm`, `enable_moveit_path`, `enable_moveit_target_pose` | bool | `true` | Publish that topic; changeable at run time |
 
-`moveit_planner` — the same `base_link`, `tip_link`, `joint_names`, limits, `gripper_limits` and `min_tcp_z`, plus:
+`moveit_planner` — the same `base_link`, `tip_link`, `joint_names`, `gripper_joint`, limits, `gripper_limits` and `min_tcp_z`, plus:
 
 | Name | Type | Default | Description |
 |---|---|---|---|
@@ -220,7 +221,7 @@ The same `Context` must contain a node that publishes `robot_description` (robot
 ## Compared with ROS 2 MoveIt
 
 - **Same**: the action name `move_action`, the "model → IK → plan → FollowJointTrajectory execution" structure, and kinematics, planner, and controller manager split out into plugins.
-- **Different**: see the [comparison table in the overview](README.md#compared-with-ros-2-moveit). Notably: fixed at 4 joints, collision checking only with `read_esdf_world` (off by default), `planner_id` and `controller` pick a single plugin per goal (no pipeline), gripper joint name fixed to `gripper_left_joint`.
+- **Different**: see the [comparison table in the overview](README.md#compared-with-ros-2-moveit). Notably: collision checking only with `read_esdf_world` (off by default), `planner_id` and `controller` pick a single plugin per goal (no pipeline).
 
 ## Caveats and limitations
 

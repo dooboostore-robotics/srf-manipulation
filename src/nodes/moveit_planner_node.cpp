@@ -21,12 +21,10 @@ constexpr double kPi = 3.14159265358979323846;
 // 켤 때 정하는 배선 (링크 · 관절 이름 · 플러그인) 은 읽기 전용 (ROS 2 read_only)
 const srf_engine::msgs::rcl_interfaces::ParameterDescriptor kReadOnly{.read_only = true};
 
-// lower_limits · upper_limits (4개일 때만) 를 체인에 쓴다 — URDF 를 받을 때와 서비스로 바꿀 때
+// lower_limits · upper_limits 를 체인에 쓴다 — URDF 를 받을 때와 서비스로 바꿀 때. 관절 수와 다르면 URDF 의 한계 그대로
 void apply_limits(srf_manipulation::ArmChain& chain, const std::vector<double>& lower, const std::vector<double>& upper) {
-  for (std::size_t i = 0; i < 4; ++i) {
-    if (lower.size() == 4) chain.lower[i] = lower[i];
-    if (upper.size() == 4) chain.upper[i] = upper[i];
-  }
+  if (lower.size() == chain.joint_names.size()) chain.lower.assign(lower.begin(), lower.end());
+  if (upper.size() == chain.joint_names.size()) chain.upper.assign(upper.begin(), upper.end());
 }
 
 std::string preset_key(const std::string& text) {
@@ -54,6 +52,7 @@ MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string n
       upper_limits_(declare_parameter<std::vector<double>>(
           "upper_limits", std::vector<double>{3.141592653589793, 2.20, 2.00, 2.20}, nullptr,
           [this](const std::vector<double>&) { on_limits(); })),
+      gripper_joint_(declare_parameter<std::string>("gripper_joint", "gripper_left_joint", kReadOnly)),  // 비면 궤적에 그리퍼를 넣지 않는다
       // 그리퍼 관절 범위 [하한, 상한] (m). 하한보다 작은 grip 요청은 "지금 그대로" (기본 -1)
       gripper_limits_(declare_parameter<std::vector<double>>("gripper_limits", std::vector<double>{0.0, 0.03})),
       max_joint_speed_(declare_parameter<double>("max_joint_speed", 0.35,
@@ -97,10 +96,9 @@ MoveItPlannerNode::MoveItPlannerNode(srf_engine::Context& context, std::string n
                                                             [this, pose](const std::vector<double>& joints) { store_pose(pose, joints); })
                          .value());
   }
-  if (joint_names_.value().size() != 4 || lower_limits_.value().size() != 4 ||
-      upper_limits_.value().size() != 4) {
-    logger().error("MoveItPlanner: joint_names/lower_limits/upper_limits는 4개여야 한다");
-  }
+  if (joint_names_.value().empty()) logger().error("MoveItPlanner: joint_names is empty");
+  else if (lower_limits_.value().size() != joint_names_.value().size() || upper_limits_.value().size() != joint_names_.value().size())
+    logger().info("MoveItPlanner: %zu joints with the limits of the URDF (lower_limits / upper_limits have another count)", joint_names_.value().size());
   if (read_esdf_world_.value()) on_read_esdf_world();
   if (planner_registry_.contains(planner_plugin_.value())) planners_.load(planner_plugin_.value(), planner_plugin_.value());  // latched URDF 는 구독하자마자 온다
   robot_description_subscription_ = subscribe<srf_engine::msgs::String>(
@@ -156,15 +154,15 @@ void MoveItPlannerNode::on_robot_description(const srf_engine::msgs::String& mes
   }
 }
 
-// 관절 4개가 아니면 그 자세는 없다 (시작할 때와 같다)
+// 관절 수가 안 맞으면 그 자세는 없다 (시작할 때와 같다)
 void MoveItPlannerNode::store_pose(const std::string& pose, const std::vector<double>& joints) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (joints.size() != 4) {
-    logger().error("MoveItPlanner: poses.%s 는 관절 4개여야 한다 (%zu개)", pose.c_str(), joints.size());
+  if (joints.size() != joint_names_.value().size()) {
+    logger().error("MoveItPlanner: poses.%s has %zu values for %zu joints", pose.c_str(), joints.size(), joint_names_.value().size());
     poses_.erase(preset_key(pose));
     return;
   }
-  poses_[preset_key(pose)] = {joints[0], joints[1], joints[2], joints[3]};
+  poses_[preset_key(pose)] = Joints(joints.begin(), joints.end());
 }
 
 // kinematics · planner 플러그인은 chain_ 을 가리키므로 제자리에서 바꾸면 다음 계획부터 쓴다
@@ -255,8 +253,8 @@ void MoveItPlannerNode::prepare_planner_locked(MoveItPlannerPlugin& plugin) {
 }
 
 bool MoveItPlannerNode::solve_ik_locked(const srf_engine::msgs::Vector3& target, double pitch,
-                                    const std::array<double, 4>& seed,
-                                    std::array<double, 4>& goal, std::string& error) const {
+                                    const srf_engine::msgs::Quaternion& orientation, const Joints& seed,
+                                    Joints& goal, std::string& error) const {
   if (!kinematics_) {
     error = "kinematics 플러그인이 없다";
     return false;
@@ -264,6 +262,7 @@ bool MoveItPlannerNode::solve_ik_locked(const srf_engine::msgs::Vector3& target,
   KinematicsQuery query;
   query.target = target;
   query.pitch_down = pitch;
+  query.orientation = orientation;
   query.seed = seed;
   query.fast = false;
   const auto result = kinematics_->search_position_ik(query);
@@ -276,7 +275,7 @@ bool MoveItPlannerNode::solve_ik_locked(const srf_engine::msgs::Vector3& target,
 }
 
 bool MoveItPlannerNode::goal_from_request_locked(const srf_manipulation::PlanGoal& goal,
-                                             std::array<double, 4>& joints,
+                                             Joints& joints,
                                              std::string& error, bool with_hint) const {
   const auto& request = goal.request;
   if (!srf_engine::strings::trim(request.preset).empty()) {
@@ -289,15 +288,18 @@ bool MoveItPlannerNode::goal_from_request_locked(const srf_manipulation::PlanGoa
     error = "자세 없음: " + srf_engine::strings::trim(request.preset) + " (있는 것: " + (have.empty() ? "없음" : have) + ")";
     return false;
   }
-  if (request.joint_goal.size() == 4) {
-    for (std::size_t i = 0; i < 4; ++i) {
-      if (request.joint_goal[i] < chain_.lower[i] - 1e-6 ||
-          request.joint_goal[i] > chain_.upper[i] + 1e-6) {
+  if (!request.joint_goal.empty()) {
+    if (request.joint_goal.size() != chain_.joint_names.size()) {
+      error = "joint_goal has " + std::to_string(request.joint_goal.size()) + " values, the arm " + std::to_string(chain_.joint_names.size()) + " joints";
+      return false;
+    }
+    for (std::size_t i = 0; i < request.joint_goal.size(); ++i) {
+      if (!(request.joint_goal[i] >= chain_.lower[i] - 1e-6 && request.joint_goal[i] <= chain_.upper[i] + 1e-6)) {
         error = "joint_goal이 관절 한계를 벗어난다";
         return false;
       }
-      joints[i] = request.joint_goal[i];
     }
+    joints.assign(request.joint_goal.begin(), request.joint_goal.end());
     return true;
   }
   const double z = request.target_pose.pose.position.z;
@@ -311,23 +313,25 @@ bool MoveItPlannerNode::goal_from_request_locked(const srf_manipulation::PlanGoa
   const double yaw = rpy.yaw;
   const srf_engine::msgs::Vector3 target{request.target_pose.pose.position.x,
                              request.target_pose.pose.position.y, z};
-  const auto yaw_error = [this, yaw](const std::array<double, 4>& solution) {
+  const auto& orientation = request.target_pose.pose.orientation;
+  if (chain_.joint_names.size() != 4) return solve_ik_locked(target, pitch, orientation, goal.start, joints, error);
+  const auto yaw_error = [this, yaw](const Joints& solution) {
     double difference = chain_.tool_yaw(solution) - yaw;
     while (difference > kPi) difference -= 2.0 * kPi;
     while (difference < -kPi) difference += 2.0 * kPi;
     return difference;
   };
-  if (solve_ik_locked(target, pitch, goal.start, joints, error)) {
+  if (solve_ik_locked(target, pitch, orientation, goal.start, joints, error)) {
     if (std::abs(yaw_error(joints)) <= 0.12) {
       return true;
     }
     // seed가 반대쪽 팔꿈치/베이스를 골랐을 수 있다. 목표 yaw를 seed로 한 번 더.
     if (yaw >= chain_.lower[0] && yaw <= chain_.upper[0]) {
-      std::array<double, 4> retry_seed = goal.start;
+      Joints retry_seed = goal.start;
       retry_seed[0] = yaw;
-      std::array<double, 4> retry{};
+      Joints retry;
       std::string retry_error;
-      if (solve_ik_locked(target, pitch, retry_seed, retry, retry_error) &&
+      if (solve_ik_locked(target, pitch, orientation, retry_seed, retry, retry_error) &&
           std::abs(yaw_error(retry)) <= 0.12) {
         joints = retry;
         return true;
@@ -355,9 +359,9 @@ bool MoveItPlannerNode::nearest_pitch_hint_locked(const srf_manipulation::PlanGo
   const double yaw = srf_engine::math::to_rpy(goal.request.target_pose.pose.orientation).yaw;
   const double base = std::clamp(requested_pitch, -1.5, 1.5);
   const auto reachable = [this, &target, &yaw, &goal](double candidate) {
-    std::array<double, 4> solution{};
+    Joints solution;
     std::string ignored;
-    if (!solve_ik_locked(target, candidate, goal.start, solution, ignored)) {
+    if (!solve_ik_locked(target, candidate, goal.request.target_pose.pose.orientation, goal.start, solution, ignored)) {
       return false;
     }
     double difference = chain_.tool_yaw(solution) - yaw;
@@ -495,6 +499,11 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
     result.error_msg = "시작 관절값이 없다";
     return result;
   }
+  if (goal.start.size() != chain_.joint_names.size()) {
+    result.error_code = srf_manipulation::PlanResult::INVALID_GOAL;
+    result.error_msg = "the start has " + std::to_string(goal.start.size()) + " values, the arm " + std::to_string(chain_.joint_names.size()) + " joints";
+    return result;
+  }
   for (const auto& object : goal.request.allowed_touch_objects) {
     const auto& d = object.dimensions;
     const auto& p = object.pose.pose.position;
@@ -506,13 +515,13 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
     result.error_msg = "allowed_touch_objects: " + object.id + " 의 상자가 이상하다 (한 변 0 – 0.3 m, 자세는 단위 쿼터니언)";
     return result;
   }
-  std::array<double, 4> joints{};
+  Joints joints;
   bool reachable = goal_from_request_locked(goal, joints, result.error_msg);
-  const bool pose_goal = srf_engine::strings::trim(goal.request.preset).empty() && goal.request.joint_goal.size() != 4;
+  const bool pose_goal = srf_engine::strings::trim(goal.request.preset).empty() && goal.request.joint_goal.empty();
   const double tolerance = pose_goal ? std::max(0.0, goal.request.goal_orientation_tolerance) : 0.0;
-  const auto look_nearby = [&](const std::function<std::string(const std::array<double, 4>&)>& why_invalid) {
+  const auto look_nearby = [&](const std::function<std::string(const Joints&)>& why_invalid) {
     const auto rpy = srf_engine::math::to_rpy(goal.request.target_pose.pose.orientation);
-    const auto found = nearby_goal([&](double change, const std::array<double, 4>& seed, std::array<double, 4>& q) {
+    const auto found = nearby_goal([&](double change, const Joints& seed, Joints& q) {
       if (std::abs(rpy.pitch + change) > 1.5) return false;
       auto other = goal;
       other.start = seed, other.request.target_pose.pose.orientation = srf_engine::math::from_rpy(rpy.roll, rpy.pitch + change, rpy.yaw);
@@ -577,7 +586,7 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
       return result;
     }
     request.scene = scene.get();
-    request.why_invalid = [&scene](const std::array<double, 4>& q) { return scene->why_invalid(q); };
+    request.why_invalid = [&scene](const Joints& q) { return scene->why_invalid(q); };
     if (pose_goal && (!reachable || !request.why_invalid(joints).empty())) {
       look_nearby(request.why_invalid);
       if (!reachable) {  // 허용한 각 안의 어느 자세도 못 가거나 막혔다. 말한 각이 안 닿는 까닭은 error_msg 에 있다
@@ -612,14 +621,15 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
   result.planner_type = selected->type();
   result.trajectory.header = srf_engine::msgs::Header{now(), base_link_.value()};
   result.trajectory.joint_names = joint_names_.value();
-  result.trajectory.joint_names.push_back("gripper_left_joint");
+  const bool with_gripper = !gripper_joint_.value().empty();
+  if (with_gripper) result.trajectory.joint_names.push_back(gripper_joint_.value());
   const auto& range = gripper_limits_.value();
   const double grip = range.size() == 2 ? std::clamp(goal.grip, range[0], range[1]) : std::clamp(goal.grip, 0.0, 0.03);
   result.trajectory.points.reserve(planned.trajectory.points.size());
   for (const auto& point : planned.trajectory.points) {
     srf_engine::msgs::control::JointTrajectoryPoint target;
     target.positions.assign(point.position.begin(), point.position.end());
-    target.positions.push_back(grip);
+    if (with_gripper) target.positions.push_back(grip);
     target.time_from_start = point.time;
     result.trajectory.points.push_back(std::move(target));
   }

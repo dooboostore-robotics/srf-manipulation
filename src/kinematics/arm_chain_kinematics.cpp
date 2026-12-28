@@ -8,12 +8,13 @@ KinematicsResult ArmChainKinematics::search_position_ik(const KinematicsQuery& q
     result.error = "URDF 체인이 없다";
     return result;
   }
-  result.success = chain_->ik(query.target, query.pitch_down, query.seed, result.solution,
-                              result.error, query.fast);
+  result.success = chain_->joint_names.size() == 4
+                       ? chain_->ik(query.target, query.pitch_down, query.seed, result.solution, result.error, query.fast)
+                       : chain_->ik({query.target, query.orientation}, query.seed, result.solution, result.error, query.fast);
   return result;
 }
 
-srf_engine::msgs::Vector3 ArmChainKinematics::get_position_fk(const std::array<double, 4>& joints) const {
+srf_engine::msgs::Vector3 ArmChainKinematics::get_position_fk(const Joints& joints) const {
   return chain_ == nullptr ? srf_engine::msgs::Vector3{} : chain_->tcp(joints);
 }
 

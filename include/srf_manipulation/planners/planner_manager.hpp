@@ -21,8 +21,8 @@ namespace srf_manipulation {
 class PlanningScene;
 
 struct PlanningRequest {
-  std::array<double, 4> start{};
-  std::array<double, 4> goal{};
+  Joints start{};
+  Joints goal{};
   bool cartesian = true;
   double max_joint_speed = 0.35;
   double max_joint_accel = 1.0;
@@ -30,22 +30,22 @@ struct PlanningRequest {
   double sample_time = 0.05;
   double cartesian_speed = 0.08;
   double cartesian_accel = 0.25;
-  std::function<std::string(const std::array<double, 4>&)> why_invalid;  // 이 자세면 안 되는 까닭 (빈 글 = 된다). 3D 지도를 안 쓰면 비어 있다
+  std::function<std::string(const Joints&)> why_invalid;  // 이 자세면 안 되는 까닭 (빈 글 = 된다). 3D 지도를 안 쓰면 비어 있다
   const PlanningScene* scene = nullptr;  // why_invalid 가 보는 그 장면 (TrajOptPlanner 가 거리를 읽는다)
   double allowed_planning_time = 5.0;  // s (MotionPlanRequest 의 이름)
 };
 
 // a 에서 b 로 곧게 (관절 공간) 가며 0.01 rad 마다 (손끝이 가장 멀리 가도 9 mm 안팎 — 사이의 자세는 본 자세에서 그 반보다 가깝다) 본 첫 까닭 (빈 글 = 갈 수 있다). a 는 보지 않는다
-[[nodiscard]] std::string first_invalid(const std::array<double, 4>& a, const std::array<double, 4>& b, const std::function<std::string(const std::array<double, 4>&)>& why_invalid);
+[[nodiscard]] std::string first_invalid(const Joints& a, const Joints& b, const std::function<std::string(const Joints&)>& why_invalid);
 
 // 같은 손끝 자리에서 숙인 각을 tolerance (rad) 까지 5 도씩 달리하고 팔꿈치도 바꿔 가며 갈 수 있는 자세를 찾는다. 가장 조금 바꾼 것 (없으면 nullopt).
 //   ik(각의 변화, 씨앗 자세, 답) 은 그 각으로 푼 자세
 struct NearbyGoal {
-  std::array<double, 4> joints{};
+  Joints joints{};
   double pitch_change = 0.0;
 };
-[[nodiscard]] std::optional<NearbyGoal> nearby_goal(const std::function<bool(double, const std::array<double, 4>&, std::array<double, 4>&)>& ik, const std::array<double, 4>& start, double tolerance,
-                                                    const std::function<std::string(const std::array<double, 4>&)>& why_invalid);
+[[nodiscard]] std::optional<NearbyGoal> nearby_goal(const std::function<bool(double, const Joints&, Joints&)>& ik, const Joints& start, double tolerance,
+                                                    const std::function<std::string(const Joints&)>& why_invalid);
 
 struct PlanningResult {
   bool success = false;
