@@ -32,6 +32,7 @@
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_viz/core/i18n.hpp"
+#include "srf_viz/qt/background.hpp"
 #include "srf_viz/qt/scene_view.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 #include "srf_viz/qt/translator.hpp"
@@ -111,7 +112,7 @@ void MoveItPlugin::initialize(srf_viz::qt::VizHost& host) {
 
   build_dock();
   register_codecs();  // move_action goals go to the robot over the peer network
-  client_ = std::make_unique<MoveClient>(host.model().node().context(),
+  client_ = std::make_shared<MoveClient>(host.model().node().context(),
                                          MOVE_ACTION);
   preview_timer_ = new QTimer(&host.window());
   preview_timer_->setSingleShot(true);
@@ -138,7 +139,6 @@ void MoveItPlugin::shutdown() {
   if (scrub_timer_ != nullptr) {
     scrub_timer_->stop();
   }
-  if (planners_answer_.valid()) planners_answer_.wait();  // 노드를 쓰는 중이다
   handle_.reset();
   if (client_) {
     client_->shutdown();
@@ -289,8 +289,9 @@ void MoveItPlugin::publish_target(bool preview) {
   if (updating_ || x_ == nullptr || client_ == nullptr) {
     return;
   }
-  if (handle_ && handle_->status() == srf_engine::GoalStatus::Accepted) {
-    return;  // 이전 plan/execute가 끝난 뒤 다음 preview를 보낸다
+  if (sending_ || (handle_ && handle_->status() == srf_engine::GoalStatus::Accepted)) {
+    preview_again_ = true;  // 이전 plan/execute가 끝난 뒤 다음 preview를 보낸다 (refresh)
+    return;
   }
   if (preview_timer_ != nullptr) {
     preview_timer_->start();
@@ -303,7 +304,8 @@ void MoveItPlugin::send_goal(bool plan_only, const std::string& preset) {
   if (host_ == nullptr || client_ == nullptr || x_ == nullptr) {
     return;
   }
-  if (handle_ && handle_->status() == srf_engine::GoalStatus::Accepted) {
+  follow_robot();
+  if (sending_ || (handle_ && handle_->status() == srf_engine::GoalStatus::Accepted)) {
     if (status_label_ != nullptr) {
       srf_viz::qt::say(status_label_, "srf-manipulation.moveit.moveit_the_last_goal_is");
     }
@@ -323,109 +325,129 @@ void MoveItPlugin::send_goal(bool plan_only, const std::string& preset) {
     goal.target_pose.pose.position = {x_->value(), y_->value(), z_->value()};
     goal.target_pose.pose.orientation = srf_engine::math::from_rpy(0.0, pitch, yaw);
   }
-  try {
-    handle_ = client_->send_goal(goal, [this](const MoveGroupFeedback& feedback) {
-      if (status_label_ != nullptr) {
-        status_label_->setText(QString("MoveIt: %1 %2%")
-                                   .arg(QString::fromStdString(feedback.state))
-                                   .arg(static_cast<int>(feedback.progress * 100.0)));
-      }
-    });
-  } catch (const std::exception& error) {  // move_group 이 없다 · 답이 없다
-    move_error_ = QObject::tr("srf-manipulation.common.moveit_failed").arg(QString::fromStdString(srf_engine::i18n::local_message(error)));
-    if (status_label_ != nullptr) status_label_->setText(move_error_);
-    return;
-  }
+  sending_ = true, preview_again_ = false;
   if (status_label_ != nullptr) {
     srf_viz::qt::say(status_label_, plan_only ? srf_viz::i18n::tr_later("srf-manipulation.moveit.planning") : srf_viz::i18n::tr_later("srf-manipulation.moveit.executing"));
   }
+  const auto feedback = [this](const MoveGroupFeedback& now) {  // 받는 스레드에서 불린다
+    QMetaObject::invokeMethod(dock_, [this, now] {
+      status_label_->setText(QString("MoveIt: %1 %2%").arg(QString::fromStdString(now.state)).arg(static_cast<int>(now.progress * 100.0)));
+    }, Qt::QueuedConnection);
+  };
+  srf_viz::qt::run_in_background(dock_, [client = client_, goal, feedback] { return client->send_goal(goal, feedback); },
+                                 [this, plan_only, turn = turn_, stops = stops_](std::optional<MoveHandle> sent, const std::string& error) {
+    if (sent && stops != stops_) cancel(*sent);  // 보내는 사이에 [취소] 를 눌렀다
+    if (follow_robot(); turn != turn_) {
+      if (sent && !plan_only && !handle_) handle_ = *sent;  // 앞 로봇이 움직인다: [취소] 가 닿게 쥐고 있는다
+      return;
+    }
+    sending_ = false;
+    if (sent) {
+      handle_ = *sent;
+    } else {  // move_group 이 없다 · 답이 없다
+      move_error_ = QObject::tr("srf-manipulation.common.moveit_failed").arg(QString::fromStdString(error));
+      status_label_->setText(move_error_);
+    }
+  });
 }
 
 void MoveItPlugin::send_scrub(int index) {
   if (host_ == nullptr) {
     return;
   }
-  try {
-    const auto response = host_->model().node().call_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(
-        "move_group/scrub", srf_engine::msgs::String{std::to_string(index)});
-    if (!response.data && status_label_ != nullptr) {
+  follow_robot();
+  if (std::exchange(scrubbing_, true)) {  // 앞의 답이 온 뒤 가장 새것으로
+    scrub_again_ = true;
+    return;
+  }
+  srf_viz::qt::run_in_background(dock_, [&node = host_->model().node(), index] {
+    return node.call_service<srf_engine::msgs::String, srf_engine::msgs::Bool>("move_group/scrub", srf_engine::msgs::String{std::to_string(index)}).data;
+  }, [this, turn = turn_](std::optional<bool> moved, const std::string& error) {
+    if (follow_robot(); turn != turn_) return;
+    scrubbing_ = false;
+    if (!moved) {
+      status_label_->setText(QObject::tr("srf-manipulation.moveit.the_preview_did_not_move_2").arg(QString::fromStdString(error)));
+    } else if (!*moved) {
       srf_viz::qt::say(status_label_, "srf-manipulation.moveit.the_preview_did_not_move");
     }
-  } catch (const std::exception& error) {
-    if (status_label_ != nullptr) {
-      status_label_->setText(QObject::tr("srf-manipulation.moveit.the_preview_did_not_move_2").arg(QString::fromStdString(srf_engine::i18n::local_message(error))));
-    }
+    if (std::exchange(scrub_again_, false)) send_scrub(scrub_index_);
+  });
+}
+
+void MoveItPlugin::follow_robot() {
+  if (const std::string robot = host_->model().focus_robot(); robot != robot_) {
+    robot_ = robot, ++turn_;
+    sending_ = preview_again_ = scrubbing_ = scrub_again_ = world_loaded_ = false;
+    forget_planners();
+    planner_->setEnabled(false);  // 읽을 때까지: 앞 로봇의 것을 이 로봇에게 고르지 않게
   }
 }
 
 // ★ 로봇의 플래너 목록과 지금 것 (3 초마다: 다른 화면에서 바꾼 것도 보인다), 3D 지도를 읽는지 (read_esdf_world, 한 번)
 void MoveItPlugin::load_planners() {
-  auto& node = host_->model().node();
-  const std::string robot = host_->model().focus_robot();
-  if (robot != planners_robot_) planners_robot_ = robot, planners_retry_ = 0.0, world_loaded_ = false, planners_stale_ = planners_answer_.valid();
-  if (planners_answer_.valid()) {
-    if (planners_answer_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-    try {
-      const auto choice = planner_choice(planners_answer_.get());
-      if (std::exchange(planners_stale_, false)) return;
-      QStringList types;
-      for (const auto& type : choice.types) types << QString::fromStdString(type);
-      QStringList shown;
-      for (int i = 0; i < planner_->count(); ++i) shown << planner_->itemData(i).toString();
-      if (types != shown) {  // 같은 목록이면 그대로 둔다 (펼쳐 둔 칸이 닫힌다)
-        planner_->clear();
-        for (const auto& type : choice.types) planner_->addItem(QString::fromStdString(planner_name(type)), QString::fromStdString(type));
-      }
-      planner_->setCurrentIndex(planner_->findData(QString::fromStdString(choice.current)));
-      planner_->setEnabled(!choice.types.empty());
-      planner_note_->setText(choice.description.empty() ? QString() : QObject::tr(choice.description.c_str()));
-      if (!world_loaded_) try {
-        namespace rcl = srf_engine::msgs::rcl_interfaces;
-        const auto world = node.call_service<rcl::GetParametersRequest, rcl::GetParametersResponse>(
-            "moveit_planner/get_parameters", rcl::GetParametersRequest{{"read_esdf_world"}});
-        look_->setVisible(!world.values.empty() && world.values.front().bool_value);
-        world_loaded_ = true;
-      } catch (const std::exception&) {  // 플래너 칸은 그대로 두고 3 초 뒤 다시
-      }
-    } catch (const std::exception& error) {  // moveit_planner 가 아직 없다
-      if (std::exchange(planners_stale_, false)) return;
-      planner_->setEnabled(false);
-      planner_note_->setText(QString::fromStdString(srf_viz::i18n::text("srf-manipulation.moveit.cannot_read", srf_engine::i18n::local_message(error).c_str())));
+  if (planners_asking_ || steady_seconds() < planners_retry_) return;
+  planners_asking_ = true, planners_retry_ = steady_seconds() + 3.0;
+  using Answer = std::pair<decltype(planner_choice(std::string())), std::optional<bool>>;
+  srf_viz::qt::run_in_background(dock_, [&node = host_->model().node(), ask_world = !world_loaded_] {
+    Answer answer{planner_choice(node.call_service<srf_engine::msgs::String, srf_engine::msgs::String>("moveit_planner/list_plugins", {}).data), std::nullopt};
+    if (ask_world) try {
+      namespace rcl = srf_engine::msgs::rcl_interfaces;
+      const auto world = node.call_service<rcl::GetParametersRequest, rcl::GetParametersResponse>(
+          "moveit_planner/get_parameters", rcl::GetParametersRequest{{"read_esdf_world"}});
+      answer.second = !world.values.empty() && world.values.front().bool_value;
+    } catch (const std::exception&) {  // 플래너 칸은 그대로 두고 3 초 뒤 다시
     }
-  }
-  if (steady_seconds() < planners_retry_) return;
-  planners_retry_ = steady_seconds() + 3.0;
-  planners_answer_ = std::async(std::launch::async, [&node, to = srf_engine::net::detail::publish_target()] {
-    const srf_engine::net::detail::PublishTargetScope scope(to);  // 이 스레드에도 기준 ★ 를 건다
-    return node.call_service<srf_engine::msgs::String, srf_engine::msgs::String>("moveit_planner/list_plugins", {}).data;
+    return answer;
+  }, [this, turn = planners_turn_](std::optional<Answer> answer, const std::string& error) {
+    if (follow_robot(); turn != planners_turn_) return;
+    planners_asking_ = false;
+    if (!answer) {  // moveit_planner 가 아직 없다
+      planner_->setEnabled(false);
+      planner_note_->setText(QString::fromStdString(srf_viz::i18n::text("srf-manipulation.moveit.cannot_read", error.c_str())));
+      return;
+    }
+    const auto& choice = answer->first;
+    QStringList types;
+    for (const auto& type : choice.types) types << QString::fromStdString(type);
+    QStringList shown;
+    for (int i = 0; i < planner_->count(); ++i) shown << planner_->itemData(i).toString();
+    if (types != shown) {  // 같은 목록이면 그대로 둔다 (펼쳐 둔 칸이 닫힌다)
+      planner_->clear();
+      for (const auto& type : choice.types) planner_->addItem(QString::fromStdString(planner_name(type)), QString::fromStdString(type));
+    }
+    planner_->setCurrentIndex(planner_->findData(QString::fromStdString(choice.current)));
+    planner_->setEnabled(!choice.types.empty());
+    planner_note_->setText(choice.description.empty() ? QString() : QObject::tr(choice.description.c_str()));
+    if (answer->second) look_->setVisible(*answer->second), world_loaded_ = true;
   });
 }
 
 // 고른 것으로 앱의 플래너를 바꾼다 (moveit_planner/set_plugin): 플래너를 안 적은 모든 목표가 이것을 쓴다. 플러그인은 로봇마다 다르니 기준 ★ 에게만
 void MoveItPlugin::set_planner(const std::string& type) {
-  std::string error;
-  try {
-    error = switch_error(host_->model().node().call_service<srf_engine::msgs::String, srf_engine::msgs::String>("moveit_planner/set_plugin", {type}).data);
-  } catch (const std::exception& failure) {
-    error = srf_engine::i18n::local_message(failure);
-  }
-  if (error.empty()) {
-    publish_target(true);
-  } else {
-    move_error_ = QString::fromStdString(srf_viz::i18n::text("srf-manipulation.moveit.not_switched", error.c_str()));
-    status_label_->setText(move_error_);
-  }
-  planners_stale_ = planners_answer_.valid(), planners_retry_ = 0.0;  // 바꾸기 전에 물은 답은 버리고 다시 묻는다
+  follow_robot();
+  forget_planners();
+  planners_asking_ = true;  // 바꾸는 동안은 묻지 않는다: 앞의 것으로 되돌아가 보이지 않게
+  planner_->setEnabled(false);
+  srf_viz::qt::run_in_background(dock_, [&node = host_->model().node(), type] {
+    return switch_error(node.call_service<srf_engine::msgs::String, srf_engine::msgs::String>("moveit_planner/set_plugin", {type}).data);
+  }, [this, turn = planners_turn_](std::optional<std::string> refused, const std::string& failure) {
+    if (follow_robot(); turn != planners_turn_) return;
+    if (const std::string error = refused.value_or(failure); error.empty()) {
+      publish_target(true);
+    } else {
+      move_error_ = QString::fromStdString(srf_viz::i18n::text("srf-manipulation.moveit.not_switched", error.c_str()));
+      status_label_->setText(move_error_);
+    }
+    forget_planners();
+  });
 }
 
 void MoveItPlugin::look_around(bool on) {
-  try {
-    const auto response = host_->model().node().call_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>(
-        "move_group/look_around", srf_engine::msgs::SetBoolRequest{on});
-    status_label_->setText(QObject::tr("srf-manipulation.moveit.look_around_the_arm") + ": " + QString::fromStdString(response.message));
-  } catch (const std::exception& error) {
-    status_label_->setText(QObject::tr("srf-manipulation.moveit.look_around_the_arm") + ": " + QString::fromStdString(srf_engine::i18n::local_message(error)));
-  }
+  srf_viz::qt::run_in_background(dock_, [&node = host_->model().node(), on] {
+    return node.call_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>("move_group/look_around", srf_engine::msgs::SetBoolRequest{on}).message;
+  }, [this](std::optional<std::string> answer, const std::string& error) {
+    status_label_->setText(QObject::tr("srf-manipulation.moveit.look_around_the_arm") + ": " + QString::fromStdString(answer.value_or(error)));
+  });
 }
 
 void MoveItPlugin::update_preview() {
@@ -560,12 +582,19 @@ void MoveItPlugin::execute() {
 }
 
 void MoveItPlugin::stop() {
-  if (handle_) {
-    (void)handle_->cancel();
-  }
+  ++stops_, preview_again_ = false;
   if (status_label_ != nullptr) {
     srf_viz::qt::say(status_label_, "srf-manipulation.moveit.cancelling");
   }
+  if (handle_) cancel(handle_);
+}
+
+void MoveItPlugin::cancel(MoveHandle handle) {
+  srf_viz::qt::run_in_background(dock_, [client = client_, handle] { return handle->cancel(); }, [this](std::optional<bool> answer, const std::string& error) {
+    if (answer) return;  // 끝난 것은 상태로 온다
+    move_error_ = QObject::tr("srf-manipulation.common.moveit_failed").arg(QString::fromStdString(error));
+    status_label_->setText(move_error_);
+  });
 }
 
 void MoveItPlugin::on_target_dragged(double x, double y, double z) {
@@ -612,6 +641,7 @@ void MoveItPlugin::refresh() {
   if (dock_ == nullptr || current_label_ == nullptr) {
     return;
   }
+  follow_robot();
   if (handle_ && handle_->status() != srf_engine::GoalStatus::Accepted) {
     if (const std::string why = move_failure(handle_->result(0.0)); !why.empty()) {
       move_error_ = QObject::tr("srf-manipulation.common.moveit_failed").arg(QString::fromStdString(why));
@@ -619,6 +649,7 @@ void MoveItPlugin::refresh() {
     }
     handle_.reset();
   }
+  if (!sending_ && !handle_ && std::exchange(preview_again_, false)) publish_target(true);
   const auto state_message = host_->model().moveit_state();
   if (!state_message) {
     srf_viz::qt::say(current_label_, "srf-manipulation.moveit.now_waiting_for_the_move");

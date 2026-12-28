@@ -17,6 +17,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <optional>
 #include <string>
 
 #include "srf_manipulation/codecs.hpp"
@@ -25,6 +26,7 @@
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_viz/core/i18n.hpp"
+#include "srf_viz/qt/background.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 #include "srf_viz/qt/viz_window.hpp"
 #include "srf_viz/qt/translator.hpp"
@@ -193,20 +195,26 @@ void ManipulatorPlugin::initialize(VizHost& host) {
     send_move_preset(pose);
   };
   connect(stop, &QPushButton::clicked, this, [this] {
-    cancel_moveit_if_executing();
     moving_ = false;
-    const auto response = srf_manipulation::stop_arm(host_->model().node().context());
-    const QString text = QObject::tr("srf-manipulation.manipulator.stop_arm_answer").arg(QObject::tr(response.message.c_str()));
-    move_error_ = response.success ? QString() : text;  // refresh() 가 덮지 않게 남긴다
-    status_->setStyleSheet(response.success ? "" : "color:#ff7070;");
-    set_status(text);
-    if (response.success) note_until_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);  // refresh() 가 1 초에 열 번 쓴다: 읽을 만큼 둔다
+    run_in_background(this, [&context = host_->model().node().context(), client = move_client_, handle = move_handle_] {
+      const auto response = srf_manipulation::stop_arm(context);
+      if (handle && handle->status() == srf_engine::GoalStatus::Accepted) (void)handle->cancel();
+      return response;
+    }, [this, robot = host_->model().focus_robot()](std::optional<srf_engine::msgs::TriggerResponse> response, const std::string& error) {
+      if (!active_ || robot != host_->model().focus_robot()) return;
+      const bool stopped = response && response->success;
+      const QString text = QObject::tr("srf-manipulation.manipulator.stop_arm_answer").arg(response ? QObject::tr(response->message.c_str()) : QString::fromStdString(error));
+      move_error_ = stopped ? QString() : text;  // refresh() 가 덮지 않게 남긴다
+      status_->setStyleSheet(stopped ? "" : "color:#ff7070;");
+      set_status(text);
+      if (stopped) note_until_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);  // refresh() 가 1 초에 열 번 쓴다: 읽을 만큼 둔다
+    });
   });
   connect(reset_button_, &QPushButton::clicked, this, [this] { reset_arm(); });
 
   dock_->setWidget(panel);
   host.add_dock(dock_, Qt::RightDockWidgetArea);
-  move_client_ = std::make_unique<MoveClient>(host.model().node().context(),
+  move_client_ = std::make_shared<MoveClient>(host.model().node().context(),
                                               srf_manipulation::MOVE_ACTION);
   e_stop_states_ = host.model().node().subscribe<srf_engine::msgs::Bool>(
       "hardware/e_stop",
@@ -298,29 +306,31 @@ void ManipulatorPlugin::send_move_preset(const std::string& preset) {
 
 void ManipulatorPlugin::load_poses() {
   const std::string robot = host_->model().focus_robot();
-  if ((poses_loaded_ && robot == poses_robot_) || std::chrono::steady_clock::now() < poses_retry_) return;
-  poses_retry_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-  poses_loaded_ = false;
-  qDeleteAll(pose_buttons_);  // 앞 로봇의 자세를 남기지 않는다
-  pose_buttons_.clear();
-  namespace rcl = srf_engine::msgs::rcl_interfaces;
-  try {
-    const auto response = host_->model().node().call_service<rcl::GetParametersRequest, rcl::GetParametersResponse>(
-        "moveit_planner/get_parameters", rcl::GetParametersRequest{{"pose_names"}});
-    if (!response.values.empty()) {
-      for (const auto& pose : response.values.front().string_array_value) {
-        const QString name = QString::fromStdString(pose);
-        auto* button = new QPushButton(name.toUpper(), dock_);
-        button->setToolTip(QObject::tr("srf-manipulation.manipulator.pose_moveit").arg(name));
-        connect(button, &QPushButton::clicked, this, [this, pose] { run_pose_(pose); });
-        buttons_->insertWidget(buttons_->count() - 1, button);
-        pose_buttons_.push_back(button);
-      }
-    }
-    poses_robot_ = robot;
-    poses_loaded_ = true;
-  } catch (const std::exception&) {  // moveit_planner 가 아직 없다
+  if (robot != poses_robot_) {
+    poses_robot_ = robot, poses_loaded_ = poses_asking_ = false, poses_retry_ = {};
+    qDeleteAll(pose_buttons_);  // 앞 로봇의 자세를 남기지 않는다
+    pose_buttons_.clear();
   }
+  if (poses_loaded_ || poses_asking_ || std::chrono::steady_clock::now() < poses_retry_) return;
+  poses_asking_ = true, poses_retry_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  namespace rcl = srf_engine::msgs::rcl_interfaces;
+  run_in_background(this, [&node = host_->model().node()] {
+    return node.call_service<rcl::GetParametersRequest, rcl::GetParametersResponse>("moveit_planner/get_parameters", rcl::GetParametersRequest{{"pose_names"}});
+  }, [this, robot](std::optional<rcl::GetParametersResponse> response, const std::string&) {
+    if (!active_ || robot != host_->model().focus_robot() || robot != poses_robot_ || poses_loaded_) return;
+    poses_asking_ = false;
+    if (!response) return;  // moveit_planner 가 아직 없다
+    poses_loaded_ = true;
+    if (response->values.empty()) return;
+    for (const auto& pose : response->values.front().string_array_value) {
+      const QString name = QString::fromStdString(pose);
+      auto* button = new QPushButton(name.toUpper(), dock_);
+      button->setToolTip(QObject::tr("srf-manipulation.manipulator.pose_moveit").arg(name));
+      connect(button, &QPushButton::clicked, this, [this, pose] { run_pose_(pose); });
+      buttons_->insertWidget(buttons_->count() - 1, button);
+      pose_buttons_.push_back(button);
+    }
+  });
 }
 
 void ManipulatorPlugin::send_target() {

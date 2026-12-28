@@ -1,6 +1,5 @@
 #pragma once
 
-#include <future>
 #include <memory>
 #include <string>
 
@@ -35,10 +34,12 @@ class MoveItPlugin final : public srf_viz::qt::VizPlugin {
  private:
   void build_dock();
   void refresh();
+  void follow_robot();  // ★ 이 바뀌면 앞 로봇에게 묻던 것 · 보내던 것을 잊는다
   void publish_target(bool preview = false);
   void send_goal(bool plan_only, const std::string& preset = {});
   void send_scrub(int index);
   void load_planners();
+  void forget_planners() { ++planners_turn_, planners_asking_ = false, planners_retry_ = 0.0; }  // 묻는 중이던 답은 버리고 다시 묻는다
   void set_planner(const std::string& type);
   void look_around(bool on);
   void update_preview();
@@ -76,10 +77,17 @@ class MoveItPlugin final : public srf_viz::qt::VizPlugin {
   using MoveClient = srf_engine::ActionClient<MoveGroupGoal,
                                          MoveGroupFeedback,
                                          MoveGroupResult>;
-  std::unique_ptr<MoveClient> client_;
-  std::shared_ptr<srf_engine::ClientGoalHandle<MoveGroupGoal,
-                                          MoveGroupFeedback,
-                                          MoveGroupResult>> handle_;
+  using MoveHandle = std::shared_ptr<srf_engine::ClientGoalHandle<MoveGroupGoal, MoveGroupFeedback, MoveGroupResult>>;
+  void cancel(MoveHandle handle);
+  std::shared_ptr<MoveClient> client_;  // 보내는 스레드도 쥔다
+  MoveHandle handle_;
+  // 로봇에게 부르는 것은 모두 다른 스레드에서 (run_in_background): 답 없는 로봇이 창을 멎게 하지 않는다. 답은 turn_ 이 그대로일 때만 쓴다
+  std::string robot_;           // 보는 로봇 (★)
+  int turn_ = 0;                // ★ 이 바뀔 때마다
+  int stops_ = 0;               // [취소] 를 누른 횟수: 보내는 사이에 눌렀으면 받아들여진 뒤 취소한다
+  bool sending_ = false;        // goal 을 보냈고 받을지 아직 답이 없다
+  bool preview_again_ = false;  // 그 사이 목표가 바뀌었다: 끝나면 가장 새것으로 한 번
+  bool scrubbing_ = false, scrub_again_ = false;
   int scrub_index_ = 0;
   bool dragging_ = false;
   double last_drag_publish_ = 0.0;
@@ -89,11 +97,10 @@ class MoveItPlugin final : public srf_viz::qt::VizPlugin {
   bool target_initialized_ = false;
   bool has_plan_ = false;
   int points_ = 0;
-  std::future<std::string> planners_answer_;  // 화면이 답을 기다리며 멎지 않게 다른 스레드에서 묻는다
-  bool planners_stale_ = false;  // 그 답은 버린다 (로봇이 바뀌었거나 그 사이에 바꿨다). future 를 비우면 답이 올 때까지 멎는다
+  int planners_turn_ = 0;  // 묻는 사이에 바뀌었으면 (★ · 고른 플래너) 그 답은 버린다
+  bool planners_asking_ = false;
   bool world_loaded_ = false;
   double planners_retry_ = 0.0;
-  std::string planners_robot_;  // 물은 로봇
 };
 
 }  // namespace srf_manipulation::viz

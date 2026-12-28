@@ -61,7 +61,7 @@ class ManipulatorPlugin final : public QObject, public srf_viz::qt::VizPlugin {
   QHBoxLayout* buttons_ = nullptr;
   std::vector<QPushButton*> pose_buttons_;
   std::function<void(const std::string&)> run_pose_;
-  bool poses_loaded_ = false;
+  bool poses_loaded_ = false, poses_asking_ = false;
   std::string poses_robot_;
   std::chrono::steady_clock::time_point poses_retry_{};
   QComboBox* reset_target_ = nullptr;
@@ -73,7 +73,7 @@ class ManipulatorPlugin final : public QObject, public srf_viz::qt::VizPlugin {
   using MoveClient = srf_engine::ActionClient<srf_manipulation::MoveGroupGoal,
                                          srf_manipulation::MoveGroupFeedback,
                                          srf_manipulation::MoveGroupResult>;
-  std::unique_ptr<MoveClient> move_client_;
+  std::shared_ptr<MoveClient> move_client_;  // 부르는 스레드도 쥔다
   std::shared_ptr<srf_engine::ClientGoalHandle<srf_manipulation::MoveGroupGoal,
                                           srf_manipulation::MoveGroupFeedback,
                                           srf_manipulation::MoveGroupResult>> move_handle_;

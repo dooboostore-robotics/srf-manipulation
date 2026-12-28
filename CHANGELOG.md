@@ -47,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Qt: "Stop arm", the named poses, the planners and everything the MoveIt panel asks no longer hold up the window (was: 5 seconds at a time while the ★ App did not answer, and E-STOP waited with it). While the slider of a planned path is dragged one request is on its way, then the newest.
 - With two arm apps connected, the Qt planner box read the planner of any of them, and Stop in the terminal's MoveIt screen reached the wrong one. Both now go to the reference app ★.
 - The Qt `manipulator` panel makes its pose buttons from the robot's `pose_names`, as the web does. `STOW` and `HOME` were fixed, so a robot without a pose of that name refused the button.
 - A goal sent from the web or Qt panels that fails always says why (`move_failure()`): refused, ended without a result, robot gone, or built from another version. The web panels never asked for the result (new gateway RPC `moveit/get_result`), the Qt `moveit` tab overwrote the reason with the last `moveit_status`, and with no `move_group` the Qt buttons let the exception out of their slot. The web shows a request at once, and turns Plan, Execute and the pose buttons off while the arm moves, as Qt does.

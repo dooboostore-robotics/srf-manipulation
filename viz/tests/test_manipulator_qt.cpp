@@ -73,6 +73,24 @@ TEST(qt_stop_arm_tells_the_answer_long_enough_to_read) {
   CHECK(!f.until([&] { return !f.shows("Stop arm: held"); }, 1000));
 }
 
+TEST(qt_stop_arm_does_not_hold_up_the_window) {
+  Fixture f;
+  std::atomic<bool> silent{true};
+  std::atomic<int> events{0};
+  f.node.subscribe<msgs::String>("trajectory_execution_event", [&](const msgs::String& event) { events += event.data == "stop" ? 1 : 0; });
+  f.node.create_service<msgs::TriggerRequest, msgs::TriggerResponse>("arm/stop", [&](const msgs::TriggerRequest&) {
+    while (silent) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return msgs::TriggerResponse{true, "held"};
+  });
+  CHECK(!f.until([] { return false; }, 500));
+  const srf_viz::testing::Waited pressed;
+  f.button("Stop arm")->click();
+  CHECK(pressed.ms() < 100.0);
+  CHECK(f.until([&] { return events == 1; }, 1000));  // 멈추라는 말은 답을 기다리지 않고 나간다
+  silent = false;
+  CHECK(f.until([&] { return f.shows("Stop arm: held"); }));
+}
+
 TEST(qt_torque_cannot_be_switched_off_while_the_e_stop_is_on) {
   Fixture f;
   std::atomic<bool> on{true}, tells{true};

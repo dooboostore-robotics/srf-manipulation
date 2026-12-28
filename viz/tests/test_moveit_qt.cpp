@@ -1,10 +1,16 @@
-// Qt MoveIt 패널 (offscreen, 진짜 연결 건너의 로봇): 플래너 상자는 앱이 지금 쓰는 것을 보이고, 고르면 앱의 것을 바꾼다. 거절되면 까닭을 보이고 되돌아간다
+// Qt MoveIt 패널 (offscreen, 진짜 연결 건너의 로봇): 플래너 상자는 앱이 지금 쓰는 것을 보이고, 고르면 앱의 것을 바꾼다. 거절되면 까닭을 보이고 되돌아간다.
+//   기준 ★ 이 답하지 않아도 창이 멎지 않는다 — 그 사이 다른 로봇의 E-STOP 이 늦게 나간다. 닫을 때도 기다리지 않는다
 #include <QApplication>
 #include <QComboBox>
 #include <QLabel>
+#include <QPushButton>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -16,6 +22,7 @@
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/net/net_peer.hpp"
 #include "srf_engine/node.hpp"
+#include "srf_engine/parameter_rpc.hpp"
 #include "srf_manipulation/codecs.hpp"
 #include "srf_manipulation/msgs.hpp"
 #include "srf_manipulation_qt_plugins.hpp"
@@ -36,17 +43,28 @@ srf_engine::Context::Options options(const char* name) {
 struct Robot {
   explicit Robot(const char* name = "robot1", std::string now = "arm/Cartesian") : planner(std::move(now)), context(options(name)) {
     node.create_service<msgs::String, msgs::String>("moveit_planner/list_plugins", [this](const msgs::String&) {
+      wait();
       std::lock_guard<std::mutex> lock(mutex);
       return msgs::String{R"({"current":")" + planner + R"(","loaded":[],"available":[{"type":"arm/Broken","description":"none"},{"type":"arm/Cartesian","description":"a line"},{"type":"arm/RRTConnect","description":"a tree"}]})"};
     });
     node.create_service<msgs::String, msgs::String>("moveit_planner/set_plugin", [this](const msgs::String& request) {
+      wait();
       if (request.data == "arm/Broken") return msgs::String{R"({"ok":false,"error":"no such device"})"};
       std::lock_guard<std::mutex> lock(mutex);
       planner = request.data;
       return msgs::String{R"({"ok":true})"};
     });
+    namespace rcl = msgs::rcl_interfaces;
+    node.create_service<rcl::GetParametersRequest, rcl::GetParametersResponse>("moveit_planner/get_parameters", [this, name = std::string(name)](const rcl::GetParametersRequest& request) {
+      wait();
+      if (request.names == std::vector<std::string>{"pose_names"}) return rcl::GetParametersResponse{{srf_engine::parameter_value_message(std::vector<std::string>{"home of " + name})}};
+      return rcl::GetParametersResponse{{srf_engine::parameter_value_message(false)}};
+    });
     node.create_timer(0.1, [this] {
       node.publish("odom", msgs::Odometry{});
+      msgs::JointState joints;
+      joints.name = {"joint1"}, joints.position = {0.0};
+      node.publish("joint_states", joints);
       node.publish("moveit_state", msgs::String{"tcp=0.2,0,0.1;pitch=0;grip=10;points=0;index=0;executing=0;has_plan=0;err=0;touch="});
     });
   }
@@ -55,6 +73,12 @@ struct Robot {
     std::lock_guard<std::mutex> lock(mutex);
     return read();
   }
+  ~Robot() { silent = false; }
+  void wait() {
+    for (++asked; silent;) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  std::atomic<bool> silent{false};  // 답하지 않는다
+  std::atomic<int> asked{0};
   std::mutex mutex;
   std::string planner;
   std::vector<manip::MoveGroupGoal> goals;
@@ -64,13 +88,18 @@ struct Robot {
     std::lock_guard<std::mutex> lock(mutex);
     goals.push_back(handle.goal());
     return manip::MoveGroupResult{};
-  }};
+  }, [this](const manip::MoveGroupGoal&) { wait(); return true; }};
 };
+
+double worst = 0.0;  // 창 스레드가 한 번에 가장 오래 기다린 시간 (ms)
+double ms_since(std::chrono::steady_clock::time_point begin) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count(); }
 
 template <class Pred>
 bool until(Pred pred, int ms = 8000) {
   for (const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms); std::chrono::steady_clock::now() < end; std::this_thread::sleep_for(std::chrono::milliseconds(5))) {
+    const srf_viz::testing::Waited turn;
     QApplication::processEvents();
+    worst = std::max(worst, turn.ms());
     if (pred()) return true;
   }
   return false;
@@ -137,6 +166,53 @@ TEST(qt_planner_box_shows_the_planner_of_the_reference_app) {
     CHECK(until([&, planner = planner] { return box->isEnabled() && box->currentData().toString() == planner; }));
     CHECK(!until([&, planner = planner] { return box->isEnabled() && box->currentData().toString() != planner; }, 3500));  // 3 초마다 다시 읽어도 그대로
   }
+}
+
+TEST(qt_arm_panels_a_silent_reference_does_not_hold_up_the_window) {
+  manip::register_codecs();
+  Robot live("live", "arm/Cartesian"), hung("hung", "arm/RRTConnect");
+  hung.silent = true;
+  auto o = options("viz");
+  for (auto* robot : {&live, &hung}) o.network.add_server("127.0.0.1", robot->context.peer_network()->port());
+  srf_engine::Context viz(o);
+  auto window = std::make_unique<srf_viz::qt::VizWindow>(viz);
+  srf_viz::qt::VizPluginRegistry registry;
+  manip::viz::register_qt_plugins(registry, {"moveit", "manipulator"});
+  window->load_plugins(registry, {"moveit", "manipulator"});
+  window->show();
+  CHECK(until([&] { return window->model().robots().size() == 2; }));
+  const auto look_at = [&](const std::string& app) {
+    for (const auto& name : window->model().robots()) if (name.starts_with(app)) window->model().set_focus_robot(name);
+  };
+  auto* box = window->findChild<QComboBox*>("moveitPlanner");
+  const auto pose = [&](const QString& name) {
+    const auto buttons = window->findChildren<QPushButton*>();
+    return std::any_of(buttons.begin(), buttons.end(), [&](const auto* button) { return button->text() == name; });
+  };
+  const auto shows_live = [&] { return box->isEnabled() && box->currentData().toString() == "arm/Cartesian" && pose("HOME OF LIVE"); };
+  look_at("live");
+  CHECK(until(shows_live));
+  CHECK(!until([] { return false; }, 500));
+  worst = 0.0;
+  look_at("hung");
+  CHECK(until([&] { return hung.asked > 0; }));
+  CHECK(until([&] { return !pose("HOME OF LIVE"); }, 1000));  // 다른 로봇의 자세를 남기지 않는다
+  CHECK(!until([&] { return pose("HOME OF HUNG"); }, 4000));
+  look_at("live");  // 앞의 답을 기다리지 않고 새 ★ 에게 묻는다
+  CHECK(until(shows_live, 2000));
+  std::printf("worst %.1f ms\n", worst);
+  CHECK(worst < 100.0);
+
+  look_at("hung");
+  const int asked = hung.asked;
+  CHECK(!until([&] { return hung.asked > asked + 50; }, 500));
+  const auto begin = std::chrono::steady_clock::now();
+  window.reset();  // 답을 기다리는 중에 닫는다
+  std::printf("closed in %.1f ms\n", ms_since(begin));
+  CHECK(ms_since(begin) < 1000.0);
+  hung.silent = false;
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  QApplication::processEvents();  // 늦은 답이 없어진 창을 만지지 않는다
 }
 
 int main(int argc, char** argv) {
