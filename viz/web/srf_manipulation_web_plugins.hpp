@@ -17,7 +17,7 @@ struct ManipulatorWebOptions {
   std::map<std::string, std::string> pose_titles{};  // pose name -> button text (default: the name)
 };
 
-// Web viewer panels for srf-manipulation. Each plugin's configure() adds this repo's artifacts/viz/web (made from viz/web/*.ts) to the
+// Web viewer panels for srf-manipulation. Each plugin's configure() adds this repo's artifacts/viz/web (made from viz/web/front/*.ts) to the
 // gateway's static folders, registers the wire codecs, relays the moveit_* topics and arm_status and attaches the RPCs:
 //   moveit      — in /srf_manipulation.js: the MoveIt tab (drag the TCP target, plan, preview slider) and panel
 //   manipulator — in /srf_manipulation.js: joint sliders, torque, poses, stop arm, Reset, recording
