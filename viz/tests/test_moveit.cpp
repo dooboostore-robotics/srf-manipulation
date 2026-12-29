@@ -153,7 +153,7 @@ SRF_TEST(moveit_screen_plans_executes_cancels_and_asks_before_looking_around) {
   app.install(std::make_unique<manip::viz::MoveitTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 170, 40);  // 상태 칸의 값이 잘리지 않게 넓게
   const std::string idle_state = "tcp=0.2,0,0.1;pitch=0;grip=10;points=0;index=0;executing=0;has_plan=0;err=0;touch=";
-  drive.press("m");  // 메인 메뉴 m → 팔 계획 화면 (상태 칸은 이 화면에서만 그려진다)
+  drive.open_tab("m");  // 팔 계획 화면 (상태 칸은 이 화면에서만 그려진다)
   CHECK(until(drive, [&] { return drive.shows("Arm planning") && drive.shows("Look around the arm"); }));  // 둘러보기는 3D 지도를 읽는 앱에만
   // 앱과 이어지기 전에 보낸 것은 버려지니 보일 때까지 되풀이한다. 목표는 손끝에서 시작
   CHECK(until(drive, [&] { fake.publish_state(idle_state); return drive.shows("0.20 0.00 0.10 m"); }));  // 목표는 손끝에서 시작
@@ -220,7 +220,7 @@ SRF_TEST(moveit_screen_turns_the_tip_of_an_arm_that_turns_any_way) {
   srf_viz::tui::App app(context, {.title = "t"});
   app.install(std::make_unique<manip::viz::MoveitTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 170, 40);
-  drive.press("m");
+  drive.open_tab("m");
   CHECK(until(drive, [&] { return drive.shows("Arm planning"); }));
   drive.press("m");  // 팔이 말하기 전: 보내지 않는다
   CHECK(until(drive, [&] { return drive.shows("waiting for the TCP"); }));
@@ -244,7 +244,7 @@ SRF_TEST(moveit_screen_shows_the_planner_the_app_uses) {
   srf_viz::tui::App app(context, {.title = "t"});
   app.install(std::make_unique<manip::viz::MoveitTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 170, 40);
-  drive.press("m");
+  drive.open_tab("m");
   CHECK(until(drive, [&] { return drive.shows("ByLine") && !drive.shows("RRTConnect"); }));
   drive.press("p").press("down").press("down").press("enter");  // Broken: 거절되면 까닭이 보이고 지금 것이 남는다
   CHECK(until(drive, [&] { return drive.shows("Not switched: no such device"); }));
@@ -269,7 +269,7 @@ SRF_TEST(moveit_screen_stops_the_arm_of_the_reference_app) {
   srf_viz::tui::App app(context, {.title = "t"});
   app.install(std::make_unique<manip::viz::MoveitTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 170, 40);
-  drive.press("m");
+  drive.open_tab("m");
   CHECK(until(drive, [&] { first.publish_state("tcp=0.2,0,0.1"), second.publish_state("tcp=0.2,0,0.1"); return app.robots().names().size() == 2; }));
   for (const auto& [name, fake, other] : {std::tuple{"robot1", &first, &second}, {"robot2", &second, &first}}) {
     for (const auto& known : app.robots().names()) if (known.starts_with(name)) app.robots().set_focus(known);
