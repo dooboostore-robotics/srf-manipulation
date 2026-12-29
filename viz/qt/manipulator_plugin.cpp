@@ -27,7 +27,7 @@
 #include "srf_manipulation/stop_arm.hpp"
 #include "srf_engine/hardware/hardware.hpp"
 #include "srf_engine/msgs.hpp"
-#include "srf_engine/net/origin.hpp"
+#include "srf_engine/net/origin_state.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_viz/core/i18n.hpp"
 #include "srf_viz/qt/background.hpp"

@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "srf_engine/action.hpp"
+#include "srf_engine/action/client_goal_handle.hpp"
 #include "srf_engine/msgs/control_msgs.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_engine/plugin/plugin.hpp"

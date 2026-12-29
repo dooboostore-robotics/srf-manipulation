@@ -3,7 +3,7 @@
 #include <memory>
 #include <string>
 
-#include "srf_engine/action.hpp"
+#include "srf_engine/action/action_client.hpp"
 #include "srf_manipulation/msgs.hpp"
 #include "srf_viz/qt/viz_plugin.hpp"
 

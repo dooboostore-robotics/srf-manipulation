@@ -18,6 +18,7 @@
 #include "srf_engine/net/net_peer.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_engine/qos.hpp"
+#include "srf_engine/util/i18n/language.hpp"
 #include "srf_manipulation/codecs.hpp"
 #include "srf_manipulation/msgs.hpp"
 #include "srf_manipulation_qt_plugins.hpp"

@@ -9,12 +9,11 @@
 
 #include "core/moveit_text.hpp"
 #include "tui/moveit_plugin.hpp"
-#include "srf_engine/action.hpp"
+#include "srf_engine/action/action_server.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_engine/qos.hpp"
-#include "srf_engine/service.hpp"
 #include "srf_manipulation/msgs.hpp"
 #include "srf_viz/tui/app.hpp"
 #include "srf_viz/tui/testing/tui_driver.hpp"

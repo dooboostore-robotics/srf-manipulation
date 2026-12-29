@@ -13,7 +13,6 @@
 #include "srf_engine/node.hpp"
 #include "srf_engine/plugin/plugin.hpp"
 #include "srf_engine/plugin/plugin_registry.hpp"
-#include "srf_engine/util/i18n.hpp"
 
 // MoveIt의 PlannerManager 플러그인 흉내.
 //   move_group은 MotionPlanRequest(여기서는 PlanningRequest)를 플러그인에 넘기고 궤적을 받는다.

@@ -1,6 +1,6 @@
 #pragma once
 // MoveIt move_action 출구 (Adapter): 목표를 정한 앱에게 보내고 끝날 때까지 기다린다. 막히는 호출이라 작업 스레드 (Bus::run) 에서만 부른다.
-#include "srf_engine/action.hpp"
+#include "srf_engine/action/action_client.hpp"
 #include "srf_manipulation/msgs.hpp"
 
 namespace srf_manipulation::viz {
