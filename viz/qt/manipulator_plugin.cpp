@@ -195,7 +195,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
   host.add_dock(dock_, Qt::RightDockWidgetArea);
   move_client_ = std::make_shared<MoveClient>(host.model().node().context(),
                                               srf_manipulation::MOVE_ACTION);
-  e_stop_states_ = host.model().node().subscribe<srf_engine::msgs::String>(
+  e_stop_states_ = host.model().node().context().topics().subscribe<srf_engine::msgs::String>(  // 노드 이름 없이: 토픽 목록에서 끌 수 없다
       "hardware/e_stop_level",
       [this, model = &host.model()](const srf_engine::msgs::String& level) {  // 0.5 초마다 온다. 빈 글 = 풀림
         if (!model->from_focus()) return;
