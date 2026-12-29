@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `SelfCollision` (`srf_manipulation/self_collision.hpp`): does the robot touch itself, another arm of it included, without a map. `along` looks at a way before it is sent, `Watch` at one pose after another while the robot moves. It knows only the collision shapes of the URDF, not people, tables or a held object. New: `RobotBody::gap`, the distance between two links in cells of 4 mm.
 - Arms of any number of joints (was exactly 4): `ArmChain`, the kinematics and planner plugins, `move_group`, `moveit_planner`, `moveit_executor` and `arm_servo` take the joints of `joint_names` with the limits of the URDF. `ArmChain::ik` for the pose of the tip; `arm_servo/target` with `qx` … `qw`. `TrajOptPlanner` too, its GPU kernel is built for the number of joints. `look_around`, `moveit_target` and the viewer panels are still for 4 joints and say so. `moveit_executor` refuses a trajectory that does not start with its `joint_names`.
 - Parameter `gripper_joint` of `move_group` and `moveit_planner` (default `gripper_left_joint`); empty = no gripper in the trajectory.
 - `manipulator` panels (web · Qt): while the robot's E-STOP is on (`hardware/e_stop_level`) the sliders do nothing, and the torque buttons that the robot would refuse are greyed out: all of them at `0` (no torque), those that would switch it off at `1` (the torque stays). A refusal is shown with its reason.

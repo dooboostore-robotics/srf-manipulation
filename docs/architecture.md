@@ -24,7 +24,8 @@ flowchart TB
 
 - `MoveGroupNode` plans and executes nothing itself. A planning failure and a controller failure therefore never look alike.
 - `ArmServoNode` is a second, independent way to the arm: no planning, **no collision check**. The mux decides which of the two the arm follows.
-- `ArmChain` (URDF chain, FK, IK, timing) is a plain struct that all of them use. `PlanningScene` and `RobotBody` are used by the planner node only.
+- `ArmChain` (URDF chain, FK, IK, timing) is a plain struct that all of them use. `PlanningScene` is used by the planner node only.
+- `SelfCollision` (`self_collision.hpp`) is for an app, no node uses it: it tells from the URDF whether the robot would touch itself, another arm of it included, along a way (`along`) or pose by pose while it moves (`Watch`). No map: people, tables and held objects are not known. It shares `RobotBody` with the planner node.
 
 ## Threads
 

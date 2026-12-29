@@ -60,6 +60,7 @@ add_library(srf_manipulation STATIC
   src/planners/trajopt_opencl.cpp  # compiled only when srf_engine has OpenCL (SRF_ENGINE_HAS_OPENCL)
   src/planners/trajopt_planner.cpp
   src/planning_scene.cpp
+  src/self_collision.cpp
   src/controllers/simple_controller_manager.cpp
 )
 add_library(srf_manipulation::srf_manipulation ALIAS srf_manipulation)
@@ -85,7 +86,7 @@ if(SRF_MANIPULATION_BUILD_TESTS)
   endif()
   get_target_property(SRF_ENGINE_SOURCE_DIR srf_engine SOURCE_DIR)  # the engine's test framework (srf-engine/tests)
   enable_testing()
-  add_executable(srf_manipulation_tests tests/test_joint_counts.cpp tests/test_manipulation.cpp tests/test_moveit_codecs.cpp tests/test_planning_scene.cpp tests/test_trajopt.cpp ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
+  add_executable(srf_manipulation_tests tests/test_joint_counts.cpp tests/test_manipulation.cpp tests/test_moveit_codecs.cpp tests/test_planning_scene.cpp tests/test_self_collision.cpp tests/test_trajopt.cpp ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
   target_include_directories(srf_manipulation_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests src/planners)
   target_link_libraries(srf_manipulation_tests PRIVATE srf_manipulation::srf_manipulation srf_control::srf_control)
   target_compile_options(srf_manipulation_tests PRIVATE -Wall -Wextra -Wpedantic)

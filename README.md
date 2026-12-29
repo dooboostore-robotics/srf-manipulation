@@ -297,10 +297,10 @@ This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`. Example
 ## Layout
 
 ```
-include/srf_manipulation/   msgs.hpp · codecs.hpp · arm_chain.hpp · nodes/ (move_group · moveit_planner · moveit_executor · arm_servo)
+include/srf_manipulation/   msgs.hpp · codecs.hpp · arm_chain.hpp · self_collision.hpp · nodes/ (move_group · moveit_planner · moveit_executor · arm_servo)
                             kinematics/ · planners/ · controllers/
 src/                        implementation, mirroring include/srf_manipulation/
-tests/                      srf_manipulation_tests: test_manipulation · test_moveit_codecs · test_planning_scene · test_trajopt
+tests/                      srf_manipulation_tests: test_manipulation · test_moveit_codecs · test_planning_scene · test_self_collision · test_trajopt
 viz/                        viewer plugins: core/ (screen-free model and text rules) tui/ qt/ web/ (TypeScript + SWC, built into artifacts/viz/web/srf_manipulation.js) · tests/ — see "Viewer plugins"
 docs/                       architecture · messages
 docs/moveit/                overview · move_group · kinematics · planners · controllers

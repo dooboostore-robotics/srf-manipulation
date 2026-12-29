@@ -74,6 +74,8 @@ class RobotBody {
   using Pairs = std::vector<std::pair<std::size_t, std::size_t>>;
   // 닿은 링크 쌍. padded: 틈 (SelfPadding) 안까지 든 것도 (명령과 실제 관절이 조금 다르다), allowed: 보지 않을 쌍, first_only: 하나만 찾으면 된다
   [[nodiscard]] Pairs self_contacts(const std::vector<Matrix>& placed, bool padded, const Pairs& allowed = {}, bool first_only = false) const;
+  // 두 링크 사이의 틈 (m, 4 mm 칸): 겹치면 0, 그 쌍의 SelfPadding 밖이면 그보다 크다
+  [[nodiscard]] double gap(const std::vector<Matrix>& placed, const std::pair<std::size_t, std::size_t>& pair) const;
   // SRDF 의 end_effector 의 parent_link 와 그 group 의 링크인가 (물건을 집을 때 닿는 것)
   [[nodiscard]] bool is_hand(std::size_t i) const { return links_[i].hand; }
   [[nodiscard]] bool has_hand() const;

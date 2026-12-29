@@ -24,7 +24,8 @@ flowchart TB
 
 - `MoveGroupNode` 는 스스로 계획하지도 실행하지도 않는다. 그래서 계획이 실패한 것과 controller 가 실패한 것이 섞이지 않는다.
 - `ArmServoNode` 는 팔로 가는 두 번째 길이다. 계획이 없고 **충돌 검사도 없다**. 팔이 둘 가운데 어느 쪽을 따를지는 mux 가 정한다.
-- `ArmChain` (URDF chain, FK, IK, 시간 배분) 은 모두가 쓰는 단순한 struct 이다. `PlanningScene` 과 `RobotBody` 는 planner 노드만 쓴다.
+- `ArmChain` (URDF chain, FK, IK, 시간 배분) 은 모두가 쓰는 단순한 struct 이다. `PlanningScene` 은 planner 노드만 쓴다.
+- `SelfCollision` (`self_collision.hpp`) 은 앱이 쓰는 것이고, 쓰는 노드는 없다: 로봇이 제 몸에 (로봇의 다른 팔도 제 몸이다) 닿는지를 URDF 로 본다. 갈 길을 미리 보거나 (`along`), 움직이는 동안 자세마다 본다 (`Watch`). 지도가 없다: 사람 · 책상 · 쥔 물체는 모른다. `RobotBody` 를 planner 노드와 같이 쓴다.
 
 ## 스레드
 

@@ -369,6 +369,16 @@ RobotBody::Pairs RobotBody::self_contacts(const std::vector<Matrix>& placed, boo
   return out;
 }
 
+double RobotBody::gap(const std::vector<Matrix>& placed, const std::pair<std::size_t, std::size_t>& pair) const {
+  const auto at = std::find(pairs_.begin(), pairs_.end(), pair);
+  if (at == pairs_.end()) throw std::invalid_argument("RobotBody::gap: this pair is not looked at");
+  const std::size_t widest = paddings_[static_cast<std::size_t>(at - pairs_.begin())];
+  const auto &a = links_[pair.first], &b = links_[pair.second];
+  std::size_t n = 0;
+  while (n <= widest && !touches(a, placed[pair.first], b, placed[pair.second], n) && !touches(b, placed[pair.second], a, placed[pair.first], n)) ++n;
+  return static_cast<double>(n) * kInside;
+}
+
 void RobotBody::add_to(CollisionModel& model, const std::vector<Matrix>& placed, const std::array<double, 3>& corner, const Pairs& skip) const {
   constexpr double kSphere = 0.015, kMargin = 0.03, kSelfMargin = 0.008;  // 점을 묶는 칸 · 밀어내기 시작하는 거리 (cuRobo 논문 2310.17274 의 η = 3 cm) · 제 몸끼리의 그것 (m)
   constexpr int kRoom = 4;  // 제 몸 거리장의 둘레 (칸)
