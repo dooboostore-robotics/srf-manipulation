@@ -67,6 +67,10 @@ struct ArmChain {
   // seed에서 가까운 해를 찾는다. fast=true면 seed에서만 시작한다.
   [[nodiscard]] bool ik(const srf_engine::msgs::Transform& target, const Joints& seed, Joints& solution, std::string& error,
                         bool fast = false) const;
+
+  // 닿지 않는 자세라도 seed 에서 가장 가까이 간 데까지 (MoveIt 의 return_approximate_solution). 손을 이어서 끌 때 쓴다.
+  // turn_weight: 방향 1 rad 를 몇 m 로 세는가. 크면 방향을 먼저 맞추고 위치가 물러난다. seed 는 관절 수와 같아야 한다
+  [[nodiscard]] Joints nearest(const srf_engine::msgs::Transform& target, const Joints& seed, double turn_weight) const;
 };
 
 struct TrajectoryPoint {

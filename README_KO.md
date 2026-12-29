@@ -89,7 +89,7 @@ flowchart LR
 | Planner 플러그인 | — | `MoveItPlannerPlugin`; 내장: `srf_moveit/CartesianPlanner`(직선, 실패 시 joint 공간으로 대체), `srf_moveit/JointSpacePlanner`, `srf_moveit/RRTConnectPlanner`(3D 지도의 물체를 돌아간다), `srf_moveit/TrajOptPlanner`(같은 일을 매끈하게 최적화한 길로; 새로 넣음) | [planners.md](docs/moveit/planners_KO.md) |
 | Controller-manager 플러그인 | — | `MoveItControllerManagerPlugin`; 내장: `srf_moveit/SimpleControllerManager`(FollowJointTrajectory) | [controllers.md](docs/moveit/controllers_KO.md) |
 | `srf_manipulation::ArmServoNode` | `arm_servo` | MoveIt Servo 방식: 바뀌는 툴 끝 또는 joint 목표를 속도·가속도 제한 안에서 100 Hz로 따라감; 입력이 끊기면 publish를 멈춤 | [`arm_servo_node.hpp`](include/srf_manipulation/nodes/arm_servo_node.hpp) |
-| `srf_manipulation::ArmChain` | (struct) | URDF에서 뽑아낸 팔의 link와 joint: FK, IK, joint 공간 및 Cartesian trajectory 시간 배분 | [`arm_chain.hpp`](include/srf_manipulation/arm_chain.hpp) |
+| `srf_manipulation::ArmChain` | (struct) | URDF에서 뽑아낸 팔의 link와 joint: FK, IK, `nearest()` (닿지 않는 자세라도 가장 가까운 데까지, 손으로 끌 때), joint 공간 및 Cartesian trajectory 시간 배분 | [`arm_chain.hpp`](include/srf_manipulation/arm_chain.hpp) |
 
 ## 액션, 토픽, 서비스
 

@@ -987,7 +987,7 @@ struct PoseTry {
 };
 
 // 감쇠 최소 제곱: 한계에 걸린 관절은 빼고 나머지로 간다
-PoseTry pose_from(const ArmChain& chain, const srf_engine::msgs::Transform& target, Joints q) {
+PoseTry pose_from(const ArmChain& chain, const srf_engine::msgs::Transform& target, Joints q, double turn_weight = kTurnWeight) {
   const std::size_t n = q.size();
   for (std::size_t i = 0; i < n; ++i) q[i] = clamp_joint(q[i], chain.lower[i], chain.upper[i]);
   PoseTry best;
@@ -1019,7 +1019,7 @@ PoseTry pose_from(const ArmChain& chain, const srf_engine::msgs::Transform& targ
       forward = vector(srf_engine::math::rotate(tip.rotation, {1.0, 0.0, 0.0}));
       turn = turn_between(forward, vector(srf_engine::math::rotate(target.rotation, {1.0, 0.0, 0.0})));
     }
-    const double distance = std::sqrt(dot(away, away)), angle = std::sqrt(dot(turn, turn)), error = std::hypot(distance, angle * kTurnWeight);
+    const double distance = std::sqrt(dot(away, away)), angle = std::sqrt(dot(turn, turn)), error = std::hypot(distance, angle * turn_weight);
     if (error < best.error) best = {q, distance < kPoseNear && angle < kTurnNear, error, distance, angle};
     if (error < kPoseExact) return best;
     if (error < last * 0.99) last = error, last_step = step;
@@ -1033,9 +1033,9 @@ PoseTry pose_from(const ArmChain& chain, const srf_engine::msgs::Transform& targ
         const double along = dot(spin, forward);
         for (std::size_t r = 0; r < 3; ++r) spin[r] -= along * forward[r];
       }
-      for (std::size_t r = 0; r < 3; ++r) columns[k][r] = move[r], columns[k][r + 3] = spin[r] * kTurnWeight;
+      for (std::size_t r = 0; r < 3; ++r) columns[k][r] = move[r], columns[k][r + 3] = spin[r] * turn_weight;
     }
-    const Six wanted{away[0], away[1], away[2], turn[0] * kTurnWeight, turn[1] * kTurnWeight, turn[2] * kTurnWeight};
+    const Six wanted{away[0], away[1], away[2], turn[0] * turn_weight, turn[1] * turn_weight, turn[2] * turn_weight};
     std::vector<bool> held(n);
     std::vector<double> move(n);
     for (bool again = true; again;) {
@@ -1101,6 +1101,25 @@ bool ArmChain::ik(const srf_engine::msgs::Transform& target, const Joints& seed,
   solution = std::move(best.q);
   error.clear();
   return true;
+}
+
+Joints ArmChain::nearest(const srf_engine::msgs::Transform& target, const Joints& seed, double turn_weight) const {
+  PoseTry best = pose_from(*this, target, seed, turn_weight);
+  const auto tip = fk(seed);
+  const double away = std::hypot(target.translation.x - tip.translation.x, target.translation.y - tip.translation.y, target.translation.z - tip.translation.z);
+  if (best.reached || away < 0.02 || best.away < 0.9 * away) return best.q;
+  // 한 걸음도 못 다가갔다: 곧게 편 팔은 어느 쪽으로 굽힐지 모른다 (ik() 와 같다). 조금 굽힌 데서 다시, 단 멀리 돌아가는 답은 안 쓴다
+  for (std::size_t i = 0; i < seed.size(); ++i) {
+    for (const double bend : {0.3, -0.3}) {
+      Joints bent = seed;
+      bent[i] += bend;
+      auto next = pose_from(*this, target, std::move(bent), turn_weight);
+      double most = 0.0;
+      for (std::size_t k = 0; k < seed.size(); ++k) most = std::max(most, std::abs(next.q[k] - seed[k]));
+      if (most < 1.2 && next.error < best.error - 0.01) best = std::move(next);
+    }
+  }
+  return best.q;
 }
 
 std::optional<Trajectory> plan_trajectory(const ArmChain& chain, const Joints& start, const Joints& goal, const PlanOptions& options,

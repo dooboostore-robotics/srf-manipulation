@@ -89,7 +89,7 @@ Parts, threads, cancel and failure: [architecture](docs/architecture.md). Every 
 | Planner plugins | — | `MoveItPlannerPlugin`; built in: `srf_moveit/CartesianPlanner` (straight line, joint-space fallback), `srf_moveit/JointSpacePlanner`, `srf_moveit/RRTConnectPlanner` (goes round obstacles in the 3D map), `srf_moveit/TrajOptPlanner` (the same with a smooth, optimised path; new) | [planners.md](docs/moveit/planners.md) |
 | Controller-manager plugins | — | `MoveItControllerManagerPlugin`; built in: `srf_moveit/SimpleControllerManager` (FollowJointTrajectory) | [controllers.md](docs/moveit/controllers.md) |
 | `srf_manipulation::ArmServoNode` | `arm_servo` | MoveIt Servo–style: follows a changing tip or joint target at 100 Hz within speed and acceleration limits; stops publishing when input stops | [`arm_servo_node.hpp`](include/srf_manipulation/nodes/arm_servo_node.hpp) |
-| `srf_manipulation::ArmChain` | (struct) | Arm links and joints extracted from a URDF: FK, IK, joint-space and Cartesian trajectory timing | [`arm_chain.hpp`](include/srf_manipulation/arm_chain.hpp) |
+| `srf_manipulation::ArmChain` | (struct) | Arm links and joints extracted from a URDF: FK, IK, `nearest()` (the closest pose to one that may be out of reach, for steering by hand), joint-space and Cartesian trajectory timing | [`arm_chain.hpp`](include/srf_manipulation/arm_chain.hpp) |
 
 ## Actions, topics and services
 

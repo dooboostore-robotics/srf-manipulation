@@ -24,7 +24,9 @@ class SelfCollision {
   // 겹친 쌍은 얼마나 깊은지 모른다: 서로 2 cm 움직이거나 0.2 rad 돌기 전에 떨어져야 한다. 아니면 미는 것이다
   class Watch {
    public:
-    Watch(const SelfCollision& body, const Pose& start);
+    static constexpr double kCell = 0.004;  // m: RobotBody 의 칸. 틈은 이만큼씩 잰다
+    // nearer: 이미 틈 안에 있는 쌍이 이만큼은 더 다가가도 된다. 0: 멀어지기만 한다
+    Watch(const SelfCollision& body, const Pose& start, double nearer = kCell);
     [[nodiscard]] std::string step(const Pose& pose);  // 빈 글, 또는 까닭 (영어)
 
    private:
@@ -36,6 +38,7 @@ class SelfCollision {
     static Between between(const std::vector<RobotBody::Matrix>& placed, const std::pair<std::size_t, std::size_t>& pair);
 
     const SelfCollision& body_;
+    double nearer_;
     std::map<std::pair<std::size_t, std::size_t>, Near> near_;
   };
 

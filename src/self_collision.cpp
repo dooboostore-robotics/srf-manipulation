@@ -9,7 +9,6 @@
 namespace srf_manipulation {
 
 namespace {
-constexpr double kCell = 0.004;  // RobotBody 의 칸
 constexpr double kStep = 0.02;
 constexpr double kApart = 0.02;  // m: 겹친 쌍이 떨어질 때까지 서로 움직여도 되는 만큼. 메시는 진짜보다 몇 mm 두껍다
 constexpr double kTurned = 0.2;  // rad: 서로 돌아도 되는 만큼. 두 원점을 잇는 축으로 돌면 원점은 안 움직인다
@@ -26,11 +25,11 @@ SelfCollision::SelfCollision(const std::string& urdf, const std::string& srdf, c
   if (std::none_of(robot.links.begin(), robot.links.end(), [](const auto& link) { return !link.collisions.empty(); })) throw std::runtime_error("self collision: the URDF has no collision shapes");
 }
 
-SelfCollision::Watch::Watch(const SelfCollision& body, const Pose& start) : body_(body) {
+SelfCollision::Watch::Watch(const SelfCollision& body, const Pose& start, double nearer) : body_(body), nearer_(nearer) {
   const auto placed = body_.body_->place({}, body_.body_->values(start));
   for (const auto& pair : body_.body_->self_contacts(placed, true)) {
     const double gap = body_.body_->gap(placed, pair);
-    near_[pair] = {gap - kCell, gap > 0.0 ? std::nullopt : std::optional(between(placed, pair))};
+    near_[pair] = {gap - nearer_, gap > 0.0 ? std::nullopt : std::optional(between(placed, pair))};
   }
 }
 
@@ -62,7 +61,7 @@ std::string SelfCollision::Watch::step(const Pose& pose) {
       const double turned = std::acos(std::clamp((std::inner_product(at.begin() + 6, at.end(), touched->begin() + 6, 0.0) - 1.0) / 2.0, -1.0, 1.0));
       if (std::max(went(0), went(3)) > kApart || turned > kTurned) return body.link_name(pair.first) + " and " + body.link_name(pair.second) + " touch and do not come apart on this way";
     }
-    near[pair] = {std::max(known->second.least, gap - kCell), touched};
+    near[pair] = {std::max(known->second.least, gap - nearer_), touched};
   }
   near_ = std::move(near);
   return {};

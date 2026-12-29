@@ -107,6 +107,21 @@ SRF_TEST(joint_counts_ik_reaches_the_pose) {
   }
 }
 
+SRF_TEST(joint_counts_nearest_goes_as_far_as_it_can) {
+  const auto chain = chain_of(7);
+  const Joints seed{0.2, 0.4, 0.1, 0.6, -0.2, 0.5, 0.0}, there{0.3, 0.5, 0.0, 0.7, -0.1, 0.4, 0.2};
+  const auto reachable = chain.fk(there), got = chain.fk(chain.nearest(reachable, seed, 0.3));
+  CHECK(distance(got.translation, reachable.translation) < 1e-3 && angle(got.rotation, reachable.rotation) < 3e-3);
+  const srf_engine::msgs::Transform far{{3.0, 0.0, 0.1}, {0.0, 0.0, 0.0, 1.0}};
+  const auto stretched = chain.nearest(far, seed, 0.3);
+  CHECK(distance(chain.fk(stretched).translation, far.translation) < distance(chain.fk(seed).translation, far.translation) - 0.05);
+  for (std::size_t k = 0; k < 7; ++k) CHECK(stretched[k] >= chain.lower[k] && stretched[k] <= chain.upper[k]);
+  // 방향을 무겁게 치면 닿지 않는 자리 때문에 방향이 틀어지지 않는다
+  const auto begin = chain.fk(seed);
+  const srf_engine::msgs::Transform turned{begin.translation, math::multiply(math::from_axis_angle({0.0, 0.0, 1.0}, 0.8), begin.rotation)};
+  CHECK(angle(chain.fk(chain.nearest(turned, seed, 3.0)).rotation, turned.rotation) < 0.02);
+}
+
 SRF_TEST(joint_counts_trajectories) {
   for (const std::size_t n : {5, 6, 7}) {
     const auto chain = chain_of(n);
