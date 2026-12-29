@@ -5,7 +5,6 @@ import { element, numberDialog, setLevel } from 'srf-viz/util';
 import { poseButtons, type Options } from './move_group.ts';
 
 const FIELDS = { x: ['X', 0.0001], y: ['Y', 0.0001], z: ['Z', 0.0001], roll: [t('srf-manipulation.moveit.roll'), 0.01], pitch: [t('srf-manipulation.moveit.pitch'), 0.01], yaw: [t('srf-manipulation.moveit.yaw'), 0.01], tolerance: [t('srf-manipulation.moveit.pitch_3'), 1], grip: [t('srf-manipulation.moveit.grip'), 0.1], speed: [t('srf-manipulation.moveit.speed'), 0.1] } as const;
-const MODES = { xy: 'XY', z: 'Z', pitch: t('srf-manipulation.moveit.pitch'), grip: t('srf-manipulation.moveit.grip') } as const;
 export type Field = keyof typeof FIELDS;
 export type Pressed = 'current' | 'plan' | 'execute' | 'cancel' | 'look' | 'look-stop';
 
@@ -18,8 +17,6 @@ export interface MoveIt extends HTMLElement {
   workspace: boolean;
   /** the tip turns any way, so roll and yaw are chosen too: an arm that does not have 4 joints. The reachable space is only known of one with 4 */
   free: boolean;
-  /** what a drag of the target changes */
-  mode: keyof typeof MODES;
   /** '' = the default of the robot */
   controller: string;
   /** set before the element is on the page */
@@ -64,7 +61,6 @@ export default (w: Window) => {
     cartesian = true;
     workspace = true;
     private turns = false;
-    mode: keyof typeof MODES = 'xy';
     controller = '';
     titles: Options = {};
     robot = '';
@@ -108,8 +104,6 @@ export default (w: Window) => {
           ${check('workspace', t('srf-manipulation.moveit.reachable_space'))}
         </div>
         <div class="field"><label>${t('srf-manipulation.moveit.grip')}</label><input type="range" min="0" max="27" step="0.1" data-grip><div class="moveit-grip-visual"><span class="jaw"></span><span class="jaw"></span></div><div class="moveit-grip-value"></div></div>
-        <div class="btn-row">${Object.entries(MODES).map(([mode, label]) => `<button type="button" data-mode="${mode}">${label}</button>`).join('')}</div>
-        <div class="muted">${t('srf-manipulation.moveit.choose_what_a_drag_of')}</div>
         <div class="btn-row" data-poses></div>
         <div class="btn-row" data-look>${button('look', t('srf-manipulation.moveit.look_around_the_arm'))}${button('look-stop', t('srf-manipulation.common.stop'), 'danger')}<span class="muted">${t('srf-manipulation.moveit.the_arm_passes_places_it')}</span></div>
         <div class="btn-row">${button('current', t('srf-manipulation.moveit.current_pose'))}${button('plan', t('srf-manipulation.moveit.plan_motion'))}${button('execute', t('srf-manipulation.moveit.execute'), 'primary')}${button('cancel', t('srf-manipulation.moveit.cancel'), 'danger')}</div>
@@ -137,7 +131,6 @@ export default (w: Window) => {
       this.drawTypes();
       this.drawPlanner();
       this.drawControllers();
-      this.drawMode();
       this.drawPoses();
       this.drawPath();
     }
@@ -250,8 +243,6 @@ export default (w: Window) => {
       slider.disabled = off;
     }
 
-    private drawMode() { for (const button of this.querySelectorAll<HTMLElement>('[data-mode]')) button.className = button.dataset.mode === this.mode ? 'primary' : ''; }
-
     private pressed(event: Event, name: string) { return (event.target as HTMLElement).closest<HTMLElement>(`[data-${name}]`)!.dataset[name]!; }
 
     @eventClickDelegateLight('[data-press]')
@@ -259,12 +250,6 @@ export default (w: Window) => {
 
     @eventClickDelegateLight('[data-pose]')
     onPose(event: Event) { this.pose(this.pressed(event, 'pose')); }
-
-    @eventClickDelegateLight('[data-mode]')
-    onMode(event: Event) {
-      this.mode = this.pressed(event, 'mode') as keyof typeof MODES;
-      this.drawMode();
-    }
 
     @eventClickDelegateLight('[data-field]')
     async onField(event: Event) {

@@ -163,9 +163,46 @@ try {
     await evaluate("feed('moveit_state', { data: 'tcp=0.12,0,0.2;pitch=0;grip=5' }); 0");
     assert.deepEqual(await evaluate(shows), [false, false, true]);
 
+    // the handle at the tip: held without moving it changes nothing; an arrow only the place, a ring only the turn, a finger only the grip
+    await evaluate(`[...document.querySelectorAll('.view-tab')].find((tab) => tab.textContent.includes('MoveIt')).click();
+      globalThis.pointer = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { pointerId: 1, button: 0, clientX: x, clientY: y, bubbles: true }));
+      globalThis.numbers = () => ['x', 'y', 'z', 'roll', 'pitch', 'yaw', 'grip'].map((field) => Number(document.querySelector('srf-moveit').values[field])); 0`);
+    for (const rpy of ['10,20,-60', '0,90,0', '-120,-35,170', '']) {
+      const state = `feed('moveit_state', { data: 'tcp=0.2,0.1,0.15;pitch=20;${rpy && `rpy=${rpy};`}frame=arm_base;grip=5' });`;
+      await evaluate(`${state} press('srf-moveit [data-press=current]'); ${state} 0`);
+      await sleep(200);
+      const moved = await evaluate(`(() => {
+        globalThis.canvas = [...document.querySelectorAll('canvas')].find((canvas) => canvas.style.touchAction === 'none' && canvas.clientWidth > 200);
+        canvas.setPointerCapture = () => {};
+        const box = canvas.getBoundingClientRect(), kinds = {};
+        let to = 1;
+        const far = (a, b) => a.map((value, i) => Math.abs(i > 2 && i < 6 ? (value - b[i] + 540) % 360 - 180 : value - b[i]) > (i < 3 ? 0.0002 : 0.03));
+        for (let y = box.top + 5; y < box.bottom; y += 14) for (let x = box.left + 5; x < box.right; x += 14) {
+          pointer('pointermove', x, y);
+          if (canvas.style.cursor !== 'grab') continue;
+          pointer('pointerdown', x, y);
+          const before = numbers();
+          pointer('pointermove', x, y);
+          if (far(before, numbers()).some(Boolean)) kinds.still = [before, numbers()];
+          pointer('pointermove', x + 6 * to, y + 4 * to);
+          const changed = far(before, numbers()), kind = [changed.slice(0, 3), changed.slice(3, 6), changed.slice(6)].map((some) => Number(some.some(Boolean))).join('');
+          kinds[kind] = (kinds[kind] ?? 0) + 1;
+          globalThis.last = [x, y];
+          pointer('pointerup', x, y);
+          to = -to;
+        }
+        return kinds;
+      })()`);
+      assert.deepEqual(Object.keys(moved).filter((kind) => !['000', '100', '010', '001'].includes(kind)), [], JSON.stringify(moved));
+      assert.ok(moved['100'] && moved['010'] && moved['001'], JSON.stringify(moved));
+      // given up while it was dragged: Execute has the place of the arm again
+      await evaluate(`pointer('pointerdown', ...last), pointer('pointermove', last[0] + 40, last[1] + 30), pointer('pointercancel', ...last); ${state} 0`);
+      assert.deepEqual(await evaluate('numbers().slice(0, 3)'), [0.2, 0.1, 0.15]);
+    }
+
     // off the page and on it again: the same as before
     const shown = "[...document.querySelectorAll('srf-manipulator input, srf-manipulator button, srf-moveit input, srf-moveit button, srf-moveit select')].map((node) => [node.value, node.checked, node.className, node.disabled, node.textContent])";
-    await evaluate("joints(5, 6, 7, 8); press('srf-moveit [data-mode=pitch]'); const speed = document.querySelector('[data-speed]'); speed.value = 60; speed.dispatchEvent(new Event('input', { bubbles: true })); 0");
+    await evaluate("joints(5, 6, 7, 8); const speed = document.querySelector('[data-speed]'); speed.value = 60; speed.dispatchEvent(new Event('input', { bubbles: true })); 0");
     const before = await evaluate(shown);
     await evaluate("for (const panel of document.querySelectorAll('srf-manipulator, srf-moveit')) { const body = panel.parentNode; panel.remove(); body.append(panel); } 0");
     await sleep(500);

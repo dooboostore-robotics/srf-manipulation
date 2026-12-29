@@ -1,13 +1,14 @@
 // The MoveIt tab: the arm, the target and the plan on a canvas, and the drag of the target. The same plan is an overlay of the 3D view
 import { t, tr } from 'srf-viz/i18n';
-import { drawParts, type Part } from 'srf-viz/mesh3d';
+import { drawParts, type Part as Shape } from 'srf-viz/mesh3d';
+import { place, type Matrix } from 'srf-viz/pose';
+import { Scene3d, type Projected } from 'srf-viz/scene3d';
+import { TipHandle, type Part } from 'srf-viz/tip_handle';
 import type { ArmHost } from './move_group.ts';
 import type { MoveIt } from './MoveIt.ts';
 
 type Point = { x: number; y: number; z: number };
-type Projected = { x: number; y: number; depth: number };
 type Orientation = Point & { w: number };
-type Matrix = readonly (readonly number[])[];
 type Primitive = ReturnType<SrfViz.Host['urdfPrimitives']>[number];
 type Links = Parameters<SrfViz.Host['urdfVisuals']>[0];
 export type ViewHost = {
@@ -24,24 +25,22 @@ export type ViewHost = {
 /** What the target follows now. follow: the tip of the arm · dragging · hold: dragged, until the App has the new target (holdKey = the one before) · at: when it was edited last (performance.now) · turned: roll, pitch, yaw of the tip now (degrees) · tcp: the tip now · touch: boxes the hand may touch */
 export interface Edit { follow: boolean; dragging: boolean; hold: boolean; holdKey: string; at: number; turned: readonly number[]; tcp: Point | null; touch: number[][] }
 
+const GRIP_MM = 27;  // as the slider of the panel
 const FAR = 2;  // m: how far a target of an arm of another size may be dragged
 const all = <T>(list: (T | null)[]): list is T[] => list.every(Boolean);
 
 /** preview: the target was moved by hand. Gives the yaw of the arm toward a place */
 export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: () => void) {
   const view = host.addView({ id: 'moveit', title: 'MoveIt' });
-  const canvas = document.createElement('canvas');
-  canvas.className = 'moveit-canvas';
+  const scene = new Scene3d({ yaw: -0.6, pitch: 0.45, distance: 1.05, tx: 0.15, ty: 0.0, tz: 0.18 }), { canvas, context, camera } = scene;
   view.panel.append(canvas);
-  const context = canvas.getContext('2d')!;
-
-  const camera = { yaw: -0.6, pitch: 0.45, distance: 1.05, tx: 0.15, ty: 0.0, tz: 0.18 };
+  const handle = new TipHandle(scene, { size: 0.11, turns: [1], ahead: 0, across: 1 });
   // joint1 회전축의 base_link 좌표. workspace 평면과 target yaw를 IK와 같은 기준으로 맞춘다.
   const armYaw = (x: number, y: number) => {
     const origin = host.urdfArmOrigin();  // URDF 는 화면이 열린 뒤에 온다: 쓸 때마다 읽는다
     return Math.atan2(y - origin.y, x - origin.x);
   };
-  let targetScreenPoint: Projected | null = null;
+  let shown: Matrix | null = null;  // where the handle is
   let workspacePoints: number[][] = [];
   let workspaceKey = '';
 
@@ -52,27 +51,13 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
     return [p.x, p.y, p.z, q.x, q.y, q.z, q.w].map((value) => Number(value).toFixed(5)).join(',');
   };
 
-  function project(point: Point, width: number, height: number): Projected | null {
-    const dx = (Number(point.x) || 0) - camera.tx;
-    const dy = (Number(point.y) || 0) - camera.ty;
-    const dz = (Number(point.z) || 0) - camera.tz;
-    const cy = Math.cos(camera.yaw);
-    const sy = Math.sin(camera.yaw);
-    const rx = cy * dx + sy * dy;
-    const ry = -sy * dx + cy * dy;
-    const cp = Math.cos(camera.pitch);
-    const sp = Math.sin(camera.pitch);
-    const depth = ry * sp - dz * cp + camera.distance;
-    if (depth <= 0.05) return null;
-    const scale = Math.min(width, height) * 0.95 / depth;  // 3D 화면 · mesh3d.js 와 같은 투영
-    return { x: width * 0.5 + rx * scale, y: height * 0.56 - (ry * cp + dz * sp) * scale, depth };
-  }
+  const project = (point: Point) => scene.project([point.x, point.y, point.z].map((value) => Number(value) || 0));
 
-  function drawBox(box: { corners: number[][] }, width: number, height: number) {
+  function drawBox(box: { corners: number[][] }) {
     const edges = [[0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6], [3, 7],
                    [4, 5], [4, 6], [5, 7], [6, 7]];
     const points = box.corners.map((corner) => project(
-        { x: corner[0], y: corner[1], z: corner[2] }, width, height));
+        { x: corner[0], y: corner[1], z: corner[2] }));
     if (!all(points)) return;
     context.strokeStyle = '#b8c2d2';
     context.lineWidth = 1.5;
@@ -91,7 +76,7 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
   }
 
   // 이 목표에서 손이 닿아도 되는 물체 (moveit_state 의 touch, base_link 기준): 반투명 상자
-  function drawTouchBox([x, y, z, qx, qy, qz, qw, ...size]: number[], width: number, height: number) {
+  function drawTouchBox([x, y, z, qx, qy, qz, qw, ...size]: number[]) {
     const corners: (Projected | null)[] = [];
     for (const sx of [-0.5, 0.5]) for (const sy of [-0.5, 0.5]) for (const sz of [-0.5, 0.5]) {
       const v = [sx * size[0], sy * size[1], sz * size[2]];
@@ -100,7 +85,7 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
         x: x + v[0] + qw * c[0] + qy * c[2] - qz * c[1],
         y: y + v[1] + qw * c[1] + qz * c[0] - qx * c[2],
         z: z + v[2] + qw * c[2] + qx * c[1] - qy * c[0],
-      }, width, height));
+      }));
     }
     if (!all(corners)) return;
     context.fillStyle = 'rgba(255, 179, 107, 0.14)';
@@ -156,9 +141,9 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
     ];
   }
 
-  function drawPrimitive(primitive: Primitive, width: number, height: number) {
+  function drawPrimitive(primitive: Primitive) {
     if (primitive.type === 'box') {
-      drawBox(primitive, width, height);
+      drawBox(primitive);
       return;
     }
     if (primitive.type === 'cylinder') {
@@ -172,8 +157,8 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
         top.push(applyMatrix(primitive.transform, [x, y, primitive.length / 2]));
         bottom.push(applyMatrix(primitive.transform, [x, y, -primitive.length / 2]));
       }
-      const projectedTop = top.map((point) => project({ x: point[0], y: point[1], z: point[2] }, width, height));
-      const projectedBottom = bottom.map((point) => project({ x: point[0], y: point[1], z: point[2] }, width, height));
+      const projectedTop = top.map((point) => project({ x: point[0], y: point[1], z: point[2] }));
+      const projectedBottom = bottom.map((point) => project({ x: point[0], y: point[1], z: point[2] }));
       if (!all(projectedTop) || !all(projectedBottom)) return;
       context.strokeStyle = '#b8c2d2';
       context.lineWidth = 1.2;
@@ -191,12 +176,12 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
       return;
     }
     if (primitive.type === 'sphere') {
-      const center = project({ x: primitive.center[0], y: primitive.center[1], z: primitive.center[2] }, width, height);
+      const center = project({ x: primitive.center[0], y: primitive.center[1], z: primitive.center[2] });
       const edge = project({
         x: primitive.center[0] + primitive.radius,
         y: primitive.center[1],
         z: primitive.center[2],
-      }, width, height);
+      });
       if (!center || !edge) return;
       context.strokeStyle = '#b8c2d2';
       context.beginPath();
@@ -206,15 +191,15 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
   }
 
   // URDF STL mesh: 3D 뷰와 같은 정점/삼각형을 이 뷰의 카메라로 투영해 깊이 정렬 후 채운다.
-  function drawMeshes(items: Part[], width: number, height: number, options: { color?: number[]; alpha?: number } = {}) {
-    if (drawParts(context, items, { camera, width, height }, options)) return;
+  function drawMeshes(items: Shape[], options: { color?: number[]; alpha?: number } = {}) {
+    if (drawParts(context, items, { camera, width: canvas.clientWidth, height: canvas.clientHeight }, options)) return;
     // WebGL 이 없다: 성긴 메시를 canvas 로
     const alpha = options.alpha ?? 1.0;  // 3D 뷰는 불투명
     const light = [0.35, -0.45, 0.82];
     const faces: { depth: number; shade: number; color: readonly number[]; points: Projected[] }[] = [];
     for (const item of items) for (const triangle of item.triangles) {
       const base = triangle.map((vertex) => applyMatrix(item.transform, vertex));
-      const projected = base.map((point) => project({ x: point[0], y: point[1], z: point[2] }, width, height));
+      const projected = base.map((point) => project({ x: point[0], y: point[1], z: point[2] }));
       if (!all(projected)) continue;
       const area = (projected[1].x - projected[0].x) * (projected[2].y - projected[0].y) -
                    (projected[2].x - projected[0].x) * (projected[1].y - projected[0].y);
@@ -244,31 +229,11 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
 
   function draw() {
     try {
-    const ratio = window.devicePixelRatio || 1;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    if (width > 0 && height > 0) {
-      if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio)) {
-        canvas.width = Math.floor(width * ratio);
-        canvas.height = Math.floor(height * ratio);
-      }
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      context.clearRect(0, 0, width, height);
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    if (scene.begin(0.1)) {
       context.fillStyle = '#5f7188';
       context.font = '12px system-ui';
-      context.fillText(tr('srf-manipulation.moveit.drag_the_tcp_shift_z'),
-                       12, height - 12);
-
-      context.strokeStyle = '#141c27';
-      context.lineWidth = 1;
-      for (let i = -1; i <= 4; ++i) {
-        const a = project({ x: i * 0.1, y: -0.3, z: 0 }, width, height);
-        const b = project({ x: i * 0.1, y: 0.3, z: 0 }, width, height);
-        const c = project({ x: -0.1, y: i * 0.1, z: 0 }, width, height);
-        const d = project({ x: 0.4, y: i * 0.1, z: 0 }, width, height);
-        if (a && b) { context.beginPath(); context.moveTo(a.x, a.y); context.lineTo(b.x, b.y); context.stroke(); }
-        if (c && d) { context.beginPath(); context.moveTo(c.x, c.y); context.lineTo(d.x, d.y); context.stroke(); }
-      }
+      context.fillText(tr('srf-manipulation.moveit.how_to_drag'), 12, height - 12);
 
       // 플래너가 피하는 것: 3D 지도 · 카메라 점 (3D 화면에서 켜 둔 것만)
       host.draw.layers3d(context, ['map_surface', 'map_surface_loaded', 'camera_points'], { camera, width, height }, 'base_link');
@@ -281,7 +246,7 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
         context.beginPath();
         let started = false;
         for (const stamped of path.poses) {
-          const point = project(stamped.pose.position, width, height);
+          const point = project(stamped.pose.position);
           if (!point) {
             started = false;
             continue;
@@ -290,7 +255,7 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
           else { context.moveTo(point.x, point.y); started = true; }
         }
         context.stroke();
-        const end = project(path.poses[path.poses.length - 1].pose.position, width, height);
+        const end = project(path.poses[path.poses.length - 1].pose.position);
         if (end) {
           context.fillStyle = '#5fd3a0';
           context.beginPath(); context.arc(end.x, end.y, 3.5, 0, Math.PI * 2); context.fill();
@@ -300,7 +265,7 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
       // 미리보기/스크럽 자세의 링크 체인 (계획 시점의 moveit_arm).
       const previewArm = host.latest('moveit_arm');
       if (previewArm && previewArm.poses.length > 1) {
-        const points = previewArm.poses.map((stamped) => project(stamped.pose.position, width, height))
+        const points = previewArm.poses.map((stamped) => project(stamped.pose.position))
             .filter((point) => point !== null);
         if (points.length > 1) {
           context.strokeStyle = '#6aa9ff';
@@ -314,7 +279,7 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
         }
       }
 
-      for (const box of edit.touch) drawTouchBox(box, width, height);
+      for (const box of edit.touch) drawTouchBox(box);
 
       // 현재 target pitch에서 4DOF wrist가 실제로 닿는 공간. FK 샘플 → 2cm 셀 영역.
       if (!panel.workspace || panel.free) workspaceKey = '';
@@ -344,7 +309,7 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
               [x + cell / 2, y - cell / 2, z + cell / 2],
               [x - cell / 2, y + cell / 2, z + cell / 2],
               [x + cell / 2, y + cell / 2, z + cell / 2],
-            ].map((corner) => project({ x: corner[0], y: corner[1], z: corner[2] }, width, height));
+            ].map((corner) => project({ x: corner[0], y: corner[1], z: corner[2] }));
             if (!all(corners)) continue;
             context.beginPath();
             for (const [a, b] of edges) {
@@ -358,10 +323,10 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
 
       if (host.settings.urdf_visual) {
         const visuals = host.urdfVisuals();
-        drawMeshes(visuals, width, height);
+        drawMeshes(visuals);
         const arm = host.armPoints();
         const points = visuals.some((item) => host.isArmLink(item.name)) ? []  // URDF 가 아직 없으면 팔은 선으로
-          : arm.map((point) => project(point, width, height)).filter((point) => point !== null);
+          : arm.map((point) => project(point)).filter((point) => point !== null);
         if (points.length > 1) {
           context.strokeStyle = '#d7dde8';
           context.lineWidth = 2;
@@ -375,22 +340,22 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
           }
         }
         // 계획 · 미리보기 자세의 팔 (유령): 지금 자세와 다른 링크만 같은 메시로 비쳐 보인다
-        if (previewArm) drawMeshes(host.urdfVisuals(host.urdfPosedLinks(previewArm)), width, height, { color: [106, 169, 255], alpha: 0.35 });
+        if (previewArm) drawMeshes(host.urdfVisuals(host.urdfPosedLinks(previewArm)), { color: [106, 169, 255], alpha: 0.35 });
       }
 
       if (host.settings.urdf_collision) {
         for (const primitive of host.urdfPrimitives()) {
-          drawPrimitive(primitive, width, height);
+          drawPrimitive(primitive);
         }
-        drawMeshes(host.urdfMeshItems(null, false), width, height, { color: [255, 107, 107], alpha: 0.30 });
+        drawMeshes(host.urdfMeshItems(null, false), { color: [255, 107, 107], alpha: 0.30 });
       }
 
       if (host.settings.axes) {
-        const origin = project({ x: 0, y: 0, z: 0 }, width, height);
+        const origin = project({ x: 0, y: 0, z: 0 });
         const axes: [Projected | null, string][] = [
-          [project({ x: 0.08, y: 0, z: 0 }, width, height), '#ff6b6b'],
-          [project({ x: 0, y: 0.08, z: 0 }, width, height), '#54d18c'],
-          [project({ x: 0, y: 0, z: 0.08 }, width, height), '#6aa9ff'],
+          [project({ x: 0.08, y: 0, z: 0 }), '#ff6b6b'],
+          [project({ x: 0, y: 0.08, z: 0 }), '#54d18c'],
+          [project({ x: 0, y: 0, z: 0.08 }), '#6aa9ff'],
         ];
         if (origin) {
           context.lineWidth = 1.5;
@@ -404,15 +369,15 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
       if (host.settings.joint_axes) {
         // 관절의 실제 회전축(URDF axis)을 그린다. 전역 XYZ가 아니다.
         for (const joint of host.urdfJointAxes()) {
-          const origin = project(joint.point, width, height);
+          const origin = project(joint.point);
           if (!origin) continue;
           const length = 0.045;
           const a = project({ x: joint.point.x + joint.axis.x * length,
                               y: joint.point.y + joint.axis.y * length,
-                              z: joint.point.z + joint.axis.z * length }, width, height);
+                              z: joint.point.z + joint.axis.z * length });
           const b = project({ x: joint.point.x - joint.axis.x * length,
                               y: joint.point.y - joint.axis.y * length,
-                              z: joint.point.z - joint.axis.z * length }, width, height);
+                              z: joint.point.z - joint.axis.z * length });
           if (a && b) {
             context.strokeStyle = '#ff7bd5';
             context.lineWidth = 2;
@@ -427,7 +392,7 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
       }
 
       const target = host.latest('moveit_target_pose');
-      targetScreenPoint = null;
+      shown = null;
       // 드래그 중에는 네트워크 왕복을 기다리지 않고 입력값으로 즉시 그린다.
       // 드래그가 끝난 뒤에도 서버가 새 target을 발행할 때까지 로컬 값을 유지한다.
       // (preview가 늦거나 IK 실패일 때 옛 위치로 순간적으로 튀는 것을 막는다.)
@@ -439,6 +404,13 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
       const linkFrames = host.urdfLinkFrames();
       const tip = linkFrames.find((frame) => frame.name === 'end_effector_link')?.point;
       const currentTcp = tip ? { x: tip[0], y: tip[1], z: tip[2] } : edit.tcp;
+      if (currentTcp) {
+        const tcp = project(currentTcp);
+        if (tcp) {
+          context.fillStyle = '#ffb36b';
+          context.beginPath(); context.arc(tcp.x, tcp.y, 6, 0, Math.PI * 2); context.fill();
+        }
+      }
       let pose: Point | null = target ? target.pose.position : null;
       let orientation: Orientation | null = target ? target.pose.orientation : null;
       if (edit.follow && currentTcp) {
@@ -454,109 +426,11 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
         pose = { x: Number(panel.values.x), y: Number(panel.values.y), z: Number(panel.values.z) };
       }
       if (pose && Number.isFinite(pose.x) && Number.isFinite(pose.y) && Number.isFinite(pose.z)) {
-        const point = project(pose, width, height);
-        if (point) {
-          targetScreenPoint = point;
-          // Qt Viz처럼 목표 자세 평면에 놓인 동그란 판(링) + 3축으로 그린다.
-          // 드래그/입력 중에는 로컬 pitch로 즉시 회전한다 (응답 대기 없음).
-          const r = edit.follow ? localRotation(pose.x, pose.y, edit.turned)
-                    : local ? localRotation(pose.x, pose.y, [panel.values.roll, panel.values.pitch, panel.values.yaw].map((value) => Number(value) || 0))
-                            : quatToMatrix(orientation);
-          const at = pose, toWorld = (local: number[]) => ({
-            x: at.x + r[0][0] * local[0] + r[0][1] * local[1] + r[0][2] * local[2],
-            y: at.y + r[1][0] * local[0] + r[1][1] * local[1] + r[1][2] * local[2],
-            z: at.z + r[2][0] * local[0] + r[2][1] * local[1] + r[2][2] * local[2],
-          });
-          const ring: (Projected | null)[] = [];
-          for (let i = 0; i <= 32; ++i) {
-            const angle = (i / 32) * Math.PI * 2;
-            ring.push(project(toWorld([0.042 * Math.cos(angle), 0.042 * Math.sin(angle), 0]),
-                              width, height));
-          }
-          if (all(ring)) {
-            context.beginPath();
-            context.moveTo(ring[0].x, ring[0].y);
-            for (const item of ring.slice(1)) context.lineTo(item.x, item.y);
-            context.closePath();
-            context.fillStyle = 'rgba(255, 220, 90, 0.16)';
-            context.fill();
-            context.strokeStyle = 'rgba(255, 220, 90, 0.85)';
-            context.lineWidth = 1.8;
-            context.stroke();
-          }
-          // 자세가 카메라를 향해 링이 edge-on이 되면 원이 선으로 보인다.
-          // 화면 기준 원을 항상 같이 그려서 목표 위치/드래그 핸들을 보이게 한다.
-          context.beginPath();
-          context.arc(point.x, point.y, 15, 0, Math.PI * 2);
-          context.fillStyle = 'rgba(255, 220, 90, 0.12)';
-          context.fill();
-          context.strokeStyle = 'rgba(255, 220, 90, 0.9)';
-          context.lineWidth = 1.8;
-          context.stroke();
-          const axes: [Point, string][] = [
-            [toWorld([0.055, 0, 0]), '#ff6b6b'],
-            [toWorld([0, 0.055, 0]), '#54d18c'],
-            [toWorld([0, 0, 0.055]), '#6aa9ff'],
-          ];
-          context.lineWidth = 1.6;
-          for (const [end, color] of axes) {
-            const projected = project(end, width, height);
-            if (!projected) continue;
-            context.strokeStyle = color;
-            context.beginPath(); context.moveTo(point.x, point.y); context.lineTo(projected.x, projected.y);
-            context.stroke();
-          }
-          context.strokeStyle = '#ffdc5a';
-          context.lineWidth = 1.6;
-          context.beginPath(); context.moveTo(point.x - 6, point.y); context.lineTo(point.x + 6, point.y);
-          context.moveTo(point.x, point.y - 6); context.lineTo(point.x, point.y + 6); context.stroke();
-
-          // 목표 그리퍼 크기: TCP 링 안의 작은 원이 grip(0~27mm)에 비례해 차오른다.
-          // 0mm=작은 점, 27mm=바깥 링을 거의 꽉 채움. 방향/자세와 무관하게 크기만 보여준다.
-          const gripMm = Math.max(0, Number(panel.values.grip) || 0);
-          const gripRatio = Math.min(1, gripMm / 27);
-          const innerRadius = 0.004 + (0.042 - 0.004) * gripRatio;
-          const inner: (Projected | null)[] = [];
-          for (let i = 0; i <= 32; ++i) {
-            const angle = (i / 32) * Math.PI * 2;
-            inner.push(project(toWorld([innerRadius * Math.cos(angle), innerRadius * Math.sin(angle), 0]),
-                               width, height));
-          }
-          if (all(inner)) {
-            context.beginPath();
-            context.moveTo(inner[0].x, inner[0].y);
-            for (const item of inner.slice(1)) context.lineTo(item.x, item.y);
-            context.closePath();
-            context.fillStyle = 'rgba(255, 179, 107, 0.32)';
-            context.fill();
-            context.strokeStyle = '#ffb36b';
-            context.lineWidth = 1.5;
-            context.stroke();
-          }
-          const labelRight = point.x + 14 + 76 < width;
-          const labelX = labelRight ? point.x + 14 : point.x - 90;
-          context.font = '10px system-ui';
-          context.lineWidth = 3;
-          context.strokeStyle = 'rgba(0, 0, 0, 0.72)';
-          context.strokeText(tr('srf-manipulation.moveit.grip_mm', gripMm.toFixed(1)), labelX, point.y + 18);
-          context.fillStyle = '#ffb36b';
-          context.fillText(tr('srf-manipulation.moveit.grip_mm', gripMm.toFixed(1)), labelX, point.y + 18);
-
-          context.font = '11px system-ui';
-          context.lineWidth = 3;
-          context.strokeStyle = 'rgba(0, 0, 0, 0.72)';
-          context.strokeText(tr('srf-manipulation.moveit.tcp_target'), labelX, point.y - 10);
-          context.fillStyle = '#ffe178';
-          context.fillText(tr('srf-manipulation.moveit.tcp_target'), labelX, point.y - 10);
-        }
-      }
-
-      if (currentTcp) {
-        const tcp = project(currentTcp, width, height);
-        if (tcp) {
-          context.fillStyle = '#ffb36b';
-          context.beginPath(); context.arc(tcp.x, tcp.y, 6, 0, Math.PI * 2); context.fill();
-        }
+        // 끄는 중에는 서버의 답을 기다리지 않고 입력값으로 그린다
+        const r = edit.follow ? localRotation(pose.x, pose.y, edit.turned) : local ? localRotation(pose.x, pose.y, turned()) : quatToMatrix(orientation);
+        shown = poseOf(pose, r);
+        handle.hand.turns = panel.free ? [0, 1, 2] : [1];  // an arm of 4 joints only chooses its pitch
+        handle.draw(shown, grip(), drag?.part ?? over, tr('srf-manipulation.moveit.tcp_target'));
       }
     }
     } catch (error) {
@@ -618,98 +492,89 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
   let workspaceBase: number[][] = [];
   let workspaceBaseKey = '';
 
-  // MoveIt 뷰에서 TCP target을 직접 드래그한다.
-  // Ctrl+가로=Pitch, Ctrl+세로=Grip, Shift=Z, Alt=Grip.
-  let dragView = false;
-  let dragMode = 'xy';  // 손가락으로는 패널의 XY · Z · Pitch · Grip 단추가 고른다 (panel.mode)
-  let dragAxis: 'pitch' | 'grip' | null = null;      // Ctrl 드래그에서 첫 이동 방향으로 축을 고정
-  let dragLast = { x: 0, y: 0 };
-  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-  canvas.style.touchAction = 'none';
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+  // The handle is dragged with the values of the panel; they are sent when it is let go
+  let drag: { pointer: number; part: Part | null; shift: boolean; x: number; y: number } | null = null;
+  let over: Part | null = null;
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value)), degrees = (angle: number) => (angle * 180 / Math.PI).toFixed(2);
+  const turned = () => [panel.values.roll, panel.values.pitch, panel.values.yaw].map((value) => Number(value) || 0);
+  const poseOf = ({ x, y, z }: Point, r: Matrix): Matrix => [[...r[0], x], [...r[1], y], [...r[2], z], [0, 0, 0, 1]];
+  function grip() {
+    const open = Math.max(0, Number(panel.values.grip) || 0);
+    return { open: open / 1000, least: 0, most: GRIP_MM / 1000, label: tr('srf-manipulation.moveit.grip_mm', open.toFixed(1)) };
+  }
+  function moveTo(pose: Matrix) {
+    const [x, y, z] = place(pose), { free } = panel;
+    panel.set('x', clamp(x, free ? -FAR : -0.40, free ? FAR : 0.55).toFixed(4));
+    panel.set('y', clamp(y, free ? -FAR : -0.45, free ? FAR : 0.45).toFixed(4));
+    panel.set('z', clamp(z, free ? -FAR : 0.02, free ? FAR : 0.7).toFixed(4));
+  }
+  function turnTo(r: Matrix) {
+    if (!panel.free) {  // it has no roll and its yaw is where it points: only the pitch counts, also past straight down
+      const yaw = armYaw(Number(panel.values.x), Number(panel.values.y));
+      return panel.set('pitch', degrees(clamp(Math.atan2(-r[2][0], r[0][0] * Math.cos(yaw) + r[1][0] * Math.sin(yaw)), -Math.PI / 2, Math.PI / 2)));
+    }
+    const level = Math.hypot(r[0][0], r[1][0]), straight = level < 1e-4;  // straight up or down roll and yaw are the same turn
+    panel.set('pitch', degrees(Math.atan2(-r[2][0], level)));
+    panel.set('roll', degrees(straight ? Math.atan2(-r[1][2], r[1][1]) : Math.atan2(r[2][1], r[2][2])));
+    panel.set('yaw', degrees(straight ? 0 : Math.atan2(r[1][0], r[0][0])));
+  }
   canvas.addEventListener('pointerdown', (event) => {
-    const rect = canvas.getBoundingClientRect();
-    const localX = event.clientX - rect.left;
-    const localY = event.clientY - rect.top;
-    const hit = targetScreenPoint !== null &&
-      Math.hypot(localX - targetScreenPoint.x, localY - targetScreenPoint.y) <= 34;
-    if (hit) edit.follow = false;  // 필드는 state 핸들러가 현재 TCP로 계속 맞춰 놓았다. 여기서는 추적만 끈다
-    dragView = true;
-    dragMode = event.button === 2 || !hit ? 'orbit'
-      : event.altKey ? 'grip'
-      : event.shiftKey ? 'z'
-      : event.ctrlKey || event.metaKey ? 'pitch_grip' : panel.mode;
-    dragAxis = null;
-    dragLast = { x: event.clientX, y: event.clientY };
-    edit.dragging = dragMode !== 'orbit';
+    if (drag) return;
+    const [x, y] = scene.inside(event), part = event.button === 0 && shown ? handle.pick(shown, grip(), x, y, event.pointerType === 'touch') : null;
+    if (part) {  // what is seen is what is dragged, also when another page gave the target
+      if (!edit.follow && !edit.hold) {
+        moveTo(shown!);
+        if (!Number(panel.values.tolerance)) turnTo(shown!);  // else the App shows the pitch it chose, not the one that was asked for
+      }
+      edit.follow = false;
+    }
+    drag = { pointer: event.pointerId, part, shift: event.button === 2 || event.shiftKey, x, y };
+    edit.dragging = !!part;
     canvas.setPointerCapture(event.pointerId);
     event.preventDefault();
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (!dragView) return;
-    const dx = event.clientX - dragLast.x;
-    const dy = event.clientY - dragLast.y;
-    dragLast = { x: event.clientX, y: event.clientY };
-    const step = 0.0015;
-    if (dragMode === 'orbit') {
-      camera.yaw -= dx * 0.008;
-      camera.pitch = clamp(camera.pitch - dy * 0.008, 0.12, 1.25);
-    } else if (dragMode === 'grip') {
-      panel.set('grip', clamp(Number(panel.values.grip) - dy * 0.1, 0, 27).toFixed(1));
-      preview();
-    } else if (dragMode === 'z') {
-      panel.set('z', clamp(Number(panel.values.z) - dy * step, panel.free ? -FAR : 0.02, panel.free ? FAR : 0.7).toFixed(4));
-    } else if (dragMode === 'pitch') {
-      panel.set('pitch', clamp(Number(panel.values.pitch) + dx * 0.25, -90, 90).toFixed(2));
-    } else if (dragMode === 'pitch_grip') {
-      // Ctrl 드래그: 처음 움직인 축으로 고정한다. 가로=Pitch, 세로=Grip.
-      if (dragAxis === null && (Math.abs(dx) > 1 || Math.abs(dy) > 1)) {
-        dragAxis = Math.abs(dx) >= Math.abs(dy) ? 'pitch' : 'grip';
-      }
-      if (dragAxis === 'pitch') {
-        panel.set('pitch', clamp(Number(panel.values.pitch) + dx * 0.25, -90, 90).toFixed(2));
-      } else if (dragAxis === 'grip') {
-        panel.set('grip', clamp(Number(panel.values.grip) - dy * 0.1, 0, 27).toFixed(1));
-      }
-      preview();
-    } else {
-      // 화면에서 끈 방향 그대로 TCP가 따라오도록 현재 카메라 yaw/pitch 기준으로
-      // 월드 XY를 계산한다. 카메라를 돌린 뒤에도 '보고 있는 화면' 기준으로 움직인다.
-      const cy = Math.cos(camera.yaw);
-      const sy = Math.sin(camera.yaw);
-      const cp = Math.cos(camera.pitch);
-      const right = dx * step;
-      const down = (dy / Math.max(0.2, cp)) * step;
-      const moveX = cy * right + sy * down;
-      const moveY = sy * right - cy * down;
-      panel.set('x', clamp(Number(panel.values.x) + moveX, panel.free ? -FAR : -0.40, panel.free ? FAR : 0.55).toFixed(4));
-      panel.set('y', clamp(Number(panel.values.y) + moveY, panel.free ? -FAR : -0.45, panel.free ? FAR : 0.45).toFixed(4));
+    const [x, y] = scene.inside(event);
+    if (!drag) {
+      over = shown && handle.pick(shown, grip(), x, y, false);
+      canvas.style.cursor = over ? 'grab' : 'default';
+      return;
     }
-    // 드래그 중에는 네트워크로 보내지 않는다. 마커는 로컬 입력값으로 즉시 움직이고
-    // (draw()가 edit.dragging일 때 입력값을 그린다), 손을 뗄 때 한 번만 보낸다.
-    // orbit 중에는 local edit로 취급하면 안 된다. 그러면 회전 중 TCP target이
-    // 입력 필드 값으로 250ms 동안 튀었다가 제자리로 돌아온다.
-    if (dragMode !== 'orbit') {
+    if (drag.pointer !== event.pointerId) return;  // a second finger
+    const { part } = drag;
+    if (!part) scene.look(x - drag.x, y - drag.y, drag.shift);
+    else if (shown) {
+      if (part.kind === 'finger') panel.set('grip', (handle.open(shown, grip(), part.side, x - drag.x, y - drag.y) * 1000).toFixed(1));
+      else {
+        const pose = handle.drag(shown, part, drag, x, y);
+        if (part.kind === 'around') turnTo(pose);
+        else moveTo(pose);
+        const at = { x: Number(panel.values.x), y: Number(panel.values.y), z: Number(panel.values.z) };
+        shown = poseOf(at, localRotation(at.x, at.y, turned()));  // the next move may come before it is drawn
+      }
       edit.at = performance.now();
     }
-    event.preventDefault();
+    [drag.x, drag.y] = [x, y];
   });
   canvas.addEventListener('pointerup', (event) => {
+    if (drag?.pointer !== event.pointerId) return;
     edit.dragging = false;  // 끄는 동안은 preview 가 보내지 않는다: 먼저 내린다
-    if (dragView && dragMode !== 'orbit') {
+    if (drag.part) {
       edit.at = performance.now();
       edit.hold = true;
       edit.holdKey = targetKey(host.latest('moveit_target_pose'));
       preview();
     }
-    dragView = false;
-    event.preventDefault();
+    drag = null;
   });
-  canvas.addEventListener('pointercancel', () => { dragView = false; edit.dragging = false; });
-  canvas.addEventListener('wheel', (event) => {
-    event.preventDefault();
-    camera.distance = clamp(camera.distance * (event.deltaY < 0 ? 0.9 : 1.1), 0.35, 4.0);
-  }, { passive: false });
+  /** given up: the handle goes back to the arm, and what was dragged is not left in the panel for Execute */
+  const giveUp = () => {
+    if (drag?.part) edit.follow = true, edit.hold = false, edit.at = 0;
+    drag = over = shown = null;
+    edit.dragging = false;
+  };
+  canvas.addEventListener('pointercancel', (event) => { if (drag?.pointer === event.pointerId) giveUp(); });
+  window.addEventListener('app-reference', giveUp);  // it was the target of the other arm
 
   return armYaw;
 }

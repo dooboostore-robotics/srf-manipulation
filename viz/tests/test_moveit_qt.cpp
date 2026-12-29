@@ -4,10 +4,13 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QSlider>
+#include <QTabWidget>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -30,6 +33,7 @@
 #include "srf_manipulation/codecs.hpp"
 #include "srf_manipulation/msgs.hpp"
 #include "srf_manipulation_qt_plugins.hpp"
+#include "srf_viz/qt/scene_view.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 #include "srf_viz/qt/viz_window.hpp"
 #include "support/check.hpp"
@@ -192,6 +196,85 @@ TEST(qt_moveit_panel_turns_the_tip_of_an_arm_that_turns_any_way) {
   CHECK(yaw->value() == -60.0);
   yaw->setValue(45.0);
   CHECK(last(45));
+}
+
+// 손끝의 손잡이: 공 · 화살표는 자리만, 고리는 도는 것만, 손가락은 벌림만 바꾼다
+TEST(qt_moveit_handle_moves_turns_and_opens) {
+  manip::register_codecs();
+  Robot robot;
+  robot.locked([&] { return robot.state = "tcp=0.2,0.3,0.1;pitch=20;rpy=10,20,-60;frame=base_link;grip=10;points=0;index=0;executing=0;has_plan=0;err=0;touch="; });
+  msgs::PoseStamped target;
+  target.header.frame_id = "base_link", target.pose.position = {0.2, 0.3, 0.1}, target.pose.orientation = srf_engine::math::from_rpy(10 * M_PI / 180, 20 * M_PI / 180, -60 * M_PI / 180);
+  msgs::TransformStamped base;
+  base.header.frame_id = "odom", base.child_frame_id = "base_link";
+  robot.node.create_timer(0.1, [&] {
+    robot.node.publish("moveit_target_pose", target);
+    base.header.stamp = robot.node.now();
+    robot.node.publish("tf", msgs::TFMessage{{base}});
+  });
+  auto o = options("viz");
+  o.network.add_server("127.0.0.1", robot.context.peer_network()->port());
+  srf_engine::Context viz(o);
+  srf_viz::qt::VizWindow window(viz);
+  window.model().set_fixed_frame("odom");
+  srf_viz::qt::VizPluginRegistry registry;
+  manip::viz::register_qt_plugins(registry, {"moveit"});
+  window.load_plugins(registry, {"moveit"});
+  window.resize(1400, 900);
+  window.show();
+  auto* view = window.findChild<srf_viz::qt::SceneView*>("moveitView");
+  const auto spins = window.findChildren<QDoubleSpinBox*>();
+  std::array<QDoubleSpinBox*, 7> boxes{spins.at(0), spins.at(1), spins.at(2), window.findChild<QDoubleSpinBox*>("moveitRoll"), window.findChild<QDoubleSpinBox*>("moveitPitch"), window.findChild<QDoubleSpinBox*>("moveitYaw"), window.findChild<QDoubleSpinBox*>("moveitGrip")};
+  const auto mouse = [&](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+    QMouseEvent event(type, at, view->mapToGlobal(at), button, buttons, Qt::NoModifier);
+    QApplication::sendEvent(view, &event);
+  };
+  view->set_follow(false);
+  for (auto* parent = view->parentWidget(); parent != nullptr; parent = parent->parentWidget()) if (auto* tabs = qobject_cast<QTabWidget*>(parent)) tabs->setCurrentWidget(view);
+  CHECK(until([&] { return !window.model().focus_robot().empty(); }));  // when the ★ is found the target is filled anew
+  until([] { return false; }, 300);
+  CHECK(until([&] { return boxes[5]->value() == -60.0; }));
+  const auto under = [&](QPointF at) {
+    mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton);
+    return view->cursor().shape() == Qt::OpenHandCursor;
+  };
+  const auto any = [&] {
+    for (int y = 4; y < view->height(); y += 12) for (int x = 4; x < view->width(); x += 12) if (under(QPointF(x, y))) return true;
+    return false;
+  };
+  CHECK(until(any));
+  const auto values = [&] {
+    std::array<double, 7> now{};
+    for (std::size_t i = 0; i < 7; ++i) now[i] = boxes[i]->value();
+    return now;
+  };
+  for (const bool free : {true, false}) {
+    if (!free) {  // an arm of 4 joints: only its pitch turns, and only by the ring
+      robot.locked([&] { return robot.state = "tcp=0.2,0.3,0.1;pitch=20;frame=base_link;grip=10;points=0;index=0;executing=0;has_plan=0;err=0;touch="; });
+      CHECK(until([&] { return !boxes[5]->isVisibleTo(&window); }));
+    }
+    std::array<int, 3> moved{};
+    int to = 1;
+    for (int y = 4; y < view->height(); y += 12) for (int x = 4; x < view->width(); x += 12) {
+      if (!under(QPointF(x, y))) continue;
+      const auto before = values();
+      mouse(QEvent::MouseButtonPress, QPointF(x, y), Qt::LeftButton, Qt::LeftButton);
+      CHECK(values() == before);  // what is seen is what Execute sends, also after a drop that the App did not answer
+      mouse(QEvent::MouseMove, QPointF(x + 9 * to, y + 6 * to), Qt::NoButton, Qt::LeftButton);
+      const auto after = values();
+      std::array<bool, 3> changed{};
+      for (std::size_t i = 0; i < 7; ++i) changed[i / 3] = changed[i / 3] || after[i] != before[i];
+      CHECK(changed[0] + changed[1] + changed[2] <= 1);
+      CHECK(free || (after[3] == before[3] && after[5] == before[5]));
+      for (std::size_t i = 0; i < 3; ++i) moved[i] += changed[i];
+      mouse(QEvent::MouseButtonRelease, QPointF(x + 9 * to, y + 6 * to), Qt::LeftButton, Qt::NoButton);
+      to = -to;
+      until([] { return false; }, 150);
+      CHECK(values() == after);
+    }
+    CHECK(moved[0] > 0 && moved[1] > 0 && moved[2] > 0);
+  }
+  if (const char* path = std::getenv("SRF_HANDLE_SHOT")) window.grab().save(path);
 }
 
 TEST(qt_planner_box_shows_the_planner_of_the_reference_app) {

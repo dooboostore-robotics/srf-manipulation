@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `moveit` (web · Qt): the target is dragged by the handle of srf-viz (ball, arrows, rings, two fingers for the grip; needs the srf-viz with `tip_handle`). The buttons XY · Z · Pitch · Grip of the web and the drags with Shift, Ctrl and Alt are gone. In the web Shift or the right button on an empty place shifts the view.
 - Joint values are `srf_manipulation::Joints` (`std::vector<double>`, converts to and from `std::array`) in `ArmChain`, `TrajectoryPoint`, `PlanningRequest`, `PlanGoal` and `PlanResult`, instead of `std::array<double, 4>`: pass a `Joints` where IK writes its answer, and size a `TrajectoryPoint::position` yourself in your own planner plugin.
 - A `joint_goal` with a wrong count or a value that is not a number is refused; it was read as a pose goal, or let through.
 - The web panels are written in TypeScript with SWC (`viz/web/front/*.ts`) and built into one file, `artifacts/viz/web/srf_manipulation.js`, served as `/srf_manipulation.js` (was `/plugins/manipulator.js`, `moveit.js`, `move_group.js`). They look as before, and need a srf-viz with `srf_viz_web_library`.
