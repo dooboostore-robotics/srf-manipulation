@@ -17,9 +17,11 @@ namespace srf_manipulation::viz {
 
 inline constexpr double kPi = 3.14159265358979323846;
 
-// moveit_state 한 줄: "tcp=x,y,z;pitch=deg;grip=mm;points=N;duration=s;index=i;executing=0/1;has_plan=0/1;err=0/1;touch=…"
+// moveit_state 한 줄: "tcp=x,y,z;pitch=deg;[rpy=r,p,y;]frame=base_link;grip=mm;points=N;duration=s;index=i;executing=0/1;has_plan=0/1;err=0/1;touch=…"
 struct MoveitState {
-  std::optional<std::array<double, 3>> tcp;  // 손끝 (base_link, m). 아직 모르면 nullopt
+  std::optional<std::array<double, 3>> tcp;  // 손끝 (frame, m). 아직 모르면 nullopt
+  std::optional<std::array<double, 3>> rpy;  // 손끝이 돌아간 각 (deg): 관절이 4 개가 아닌 팔만 — 4 개면 좌우 방향은 자리가 정한다
+  std::string frame = "base_link";            // 목표를 재는 틀
   double pitch = 0.0;                         // deg
   double grip_mm = 0.0;
   int points = 0;
@@ -44,7 +46,7 @@ inline std::map<std::string, std::string> fields(const std::string& text) {
   return out;
 }
 
-// "a,b,c" → 숫자 셋 (모자라거나 숫자가 아니면 nullopt — 예: "tcp=-")
+// "a,b,c" → 숫자 셋 (모자라거나 숫자가 아니면 nullopt — 예: "tcp=-" · 관절을 모를 때의 "tcp=nan,nan,nan")
 inline std::optional<std::array<double, 3>> triple(const std::string& text) {
   std::array<double, 3> out{};
   std::size_t begin = 0;
@@ -55,7 +57,7 @@ inline std::optional<std::array<double, 3>> triple(const std::string& text) {
     char* stop = nullptr;
     const std::string part = text.substr(begin, end - begin);
     out[i] = std::strtod(part.c_str(), &stop);
-    if (part.empty() || stop == part.c_str()) return std::nullopt;
+    if (part.empty() || stop == part.c_str() || !std::isfinite(out[i])) return std::nullopt;
     begin = end + 1;
   }
   return out;
@@ -70,7 +72,9 @@ inline MoveitState parse_state(const std::string& text) {
   };
   MoveitState state;
   if (const auto it = f.find("tcp"); it != f.end()) state.tcp = detail::triple(it->second);
-  state.pitch = number("pitch");
+  if (const auto it = f.find("rpy"); it != f.end()) state.rpy = detail::triple(it->second);
+  if (const auto it = f.find("frame"); it != f.end()) state.frame = it->second;
+  state.pitch = state.rpy ? (*state.rpy)[1] : number("pitch");
   state.grip_mm = number("grip");
   state.points = static_cast<int>(number("points"));
   state.index = static_cast<int>(number("index"));

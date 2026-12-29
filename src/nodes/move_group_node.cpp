@@ -31,20 +31,6 @@ void apply_limits(srf_manipulation::ArmChain& chain, const std::vector<double>& 
   if (upper.size() == chain.joint_names.size()) chain.upper.assign(upper.begin(), upper.end());
 }
 
-bool parse_double(const std::string& text, double& value) {
-  try {
-    std::size_t used = 0;
-    const double parsed = std::stod(srf_engine::strings::trim(text), &used);
-    if (!std::isfinite(parsed)) {
-      return false;
-    }
-    value = parsed;
-    return true;
-  } catch (...) {
-    return false;
-  }
-}
-
 srf_engine::msgs::PoseStamped make_pose(const std::string& frame, const srf_engine::msgs::Transform& transform, double stamp) {
   srf_engine::msgs::PoseStamped pose;
   pose.header.stamp = stamp;
@@ -100,9 +86,11 @@ MoveGroupNode::MoveGroupNode(srf_engine::Context& context, std::string name,
       // 그리퍼 관절 범위 [하한, 상한] (m). 하한보다 작은 grip 요청은 "지금 그대로" (기본 -1)
       gripper_limits_(declare_parameter<std::vector<double>>("gripper_limits", std::vector<double>{0.0, 0.03})),
       min_tcp_z_(declare_parameter<double>("min_tcp_z", 0.02)),
-      look_joint1_(declare_parameter<std::vector<double>>("look_around.joint1", {})),
-      look_joint4_(declare_parameter<std::vector<double>>("look_around.joint4", {})),
-      look_shape_(declare_parameter<std::vector<double>>("look_around.joint2_joint3", {})),
+      look_pan_joint_(declare_parameter<std::string>("look_around.pan_joint", "")),
+      look_tilt_joint_(declare_parameter<std::string>("look_around.tilt_joint", "")),
+      look_pan_(declare_parameter<std::vector<double>>("look_around.pan", {})),
+      look_tilt_(declare_parameter<std::vector<double>>("look_around.tilt", {})),
+      look_pose_(declare_parameter<std::vector<double>>("look_around.pose", {})),
       look_settle_time_(declare_parameter<double>("look_around.settle_time", 0.5, [](double value) { return value >= 0.0; })) {
   for (const char* topic : {"moveit_status", "moveit_state", "moveit_arm", "moveit_path", "moveit_target_pose"}) switch_topic(topic);
   register_codecs();  // so remote peers can send these goals / calls
@@ -265,43 +253,6 @@ void MoveGroupNode::on_arm_status(const srf_engine::msgs::String& message) {
   arm_errors_ = errors;
 }
 
-bool MoveGroupNode::parse_target(const std::string& text, Target& target, std::string& error) const {
-  std::vector<std::string> fields;
-  std::stringstream stream(text);
-  std::string token;
-  while (std::getline(stream, token, ',')) {
-    fields.push_back(srf_engine::strings::trim(token));
-  }
-  if (fields.size() < 5) {
-    error = "moveit_target 형식: x,y,z,pitch_deg,grip_mm[,cartesian]";
-    return false;
-  }
-  double x = 0.0;
-  double y = 0.0;
-  double z = 0.0;
-  double pitch_deg = 0.0;
-  double grip_mm = 0.0;
-  if (!parse_double(fields[0], x) || !parse_double(fields[1], y) || !parse_double(fields[2], z) ||
-      !parse_double(fields[3], pitch_deg) || !parse_double(fields[4], grip_mm)) {
-    error = "moveit_target 숫자를 읽을 수 없다";
-    return false;
-  }
-  target.x = x;
-  target.y = y;
-  target.z = z;
-  target.pitch = pitch_deg * kPi / 180.0;
-  target.grip = grip_of(grip_mm / 1000.0);
-  target.cartesian = true;
-  if (fields.size() >= 6) {
-    target.cartesian = fields[5] != "0" && fields[5] != "false";
-  }
-  target.preview = false;
-  if (fields.size() >= 7) {
-    target.preview = fields[6] != "0" && fields[6] != "false";
-  }
-  return true;
-}
-
 bool MoveGroupNode::current_joints(Joints& joints) const {
   if (!current_) {
     return false;
@@ -348,7 +299,6 @@ void MoveGroupNode::sync_request_locked(const srf_manipulation::MoveGroupGoal& r
   if (joint_names_.value().size() != 4) target.orientation = request.target_pose.pose.orientation;
   target.grip = grip_of(request.grip);
   target.cartesian = request.cartesian;
-  target.preview = false;
   target_ = target;
 }
 
@@ -410,61 +360,6 @@ srf_manipulation::PlanResult MoveGroupNode::plan_request(const srf_manipulation:
     result.error_msg = std::string("planner 호출 실패: ") + exception.what();
     return result;
   }
-}
-
-bool MoveGroupNode::plan_current(bool preview, std::string& error) {
-  srf_manipulation::MoveGroupGoal request;
-  bool preview_flag = preview;
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!preset_.empty()) {
-      request.preset = preset_;
-    } else if (target_) {
-      request.cartesian = target_->cartesian;
-      request.grip = target_->grip;
-      const srf_engine::msgs::Vector3 point{target_->x, target_->y, target_->z};
-      const srf_engine::msgs::Vector3 proximal =
-          srf_engine::math::apply(srf_engine::math::inverse(chain_.base_to_proximal), point);
-      const double yaw =
-          std::atan2(proximal.y, proximal.x - chain_.proximal_joint_origin.translation.x);
-      request.target_pose.header = srf_engine::msgs::Header{now(), base_link_.value()};
-      request.target_pose.pose.position = {target_->x, target_->y, target_->z};
-      request.target_pose.pose.orientation = target_->orientation.value_or(srf_engine::math::from_rpy(0.0, target_->pitch, yaw));
-    } else if (joint_goal_) {
-      request.joint_goal.assign(joint_goal_->begin(), joint_goal_->end());
-      request.cartesian = false;
-      preview_flag = false;
-    } else {
-      publish_status_locked("Plan 실패: moveit_target/moveit_preset이 없다");
-      publish_state_locked();
-      error = "moveit_target/moveit_preset이 없다";
-      return false;
-    }
-    if (!target_ && preset_.empty() && !joint_goal_) {
-      publish_status_locked("Plan 실패: 목표가 없다");
-      publish_state_locked();
-      error = "목표가 없다";
-      return false;
-    }
-  }
-  const auto plan = plan_request(request, preview_flag);
-  if (plan.error_code != srf_manipulation::PlanResult::NONE) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    trajectory_.reset();
-    plan_message_.reset();
-    goal_.reset();
-    preview_path_.clear();
-    preview_index_ = 0;
-    error = plan.error_msg;
-    publish_path_locked("moveit_path", {});  // 실패한 목표에 옛 궤적이 남지 않게
-    publish_status_locked("Plan 실패: " + error);
-    publish_target_pose_locked();
-    publish_state_locked();
-    return false;
-  }
-  std::lock_guard<std::mutex> lock(mutex_);
-  apply_plan_locked(plan);
-  return true;
 }
 
 void MoveGroupNode::apply_plan_locked(const srf_manipulation::PlanResult& plan) {
@@ -557,10 +452,14 @@ void MoveGroupNode::publish_state_locked() {
     const srf_engine::msgs::Vector3 tcp = chain_.tcp(*current_);
     stream << "tcp=" << tcp.x << "," << tcp.y << "," << tcp.z;
     stream << ";pitch=" << chain_.pitch_down(*current_) * 180.0 / kPi;
+    if (chain_.joint_names.size() != 4) {  // the yaw of an arm of 4 joints follows from the place of its tip
+      const auto turned = srf_engine::math::to_rpy(chain_.fk(*current_).rotation);
+      stream << ";rpy=" << turned.roll * 180.0 / kPi << "," << turned.pitch * 180.0 / kPi << "," << turned.yaw * 180.0 / kPi;
+    }
   } else {
     stream << "tcp=nan,nan,nan;pitch=nan";
   }
-  stream << ";grip=" << gripper_ * 1000.0;
+  stream << ";frame=" << base_link_.value() << ";grip=" << gripper_ * 1000.0;
   const std::size_t points = trajectory_ ? trajectory_->points.size() : 0;
   const double duration = trajectory_ ? trajectory_->duration : 0.0;
   stream << ";points=" << points << ";duration=" << duration << ";index=" << preview_index_;
@@ -635,88 +534,6 @@ void MoveGroupNode::publish_preview_locked(int index, bool include_planned_path)
   publish_target_pose_locked();
 }
 
-void MoveGroupNode::on_target(const srf_engine::msgs::String& message) {
-  Target target;
-  std::string error;
-  // moveit_target 에는 숙인 각만 있다: 관절이 넷이 아닌 팔은 방향까지 있어야 한다
-  if (joint_names_.value().size() != 4) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    publish_status_locked("moveit_target is for an arm of 4 joints: send move_action with target_pose");
-    return;
-  }
-  if (!parse_target(message.data, target, error)) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    publish_status_locked("Target 오류: " + error);
-    return;
-  }
-  if (target.z < min_tcp_z_.value()) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    publish_status_locked("Target 거부: 바닥/작업영역보다 낮다 (z=" +
-                          std::to_string(target.z) + ")");
-    return;
-  }
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (executing_ || busy_.load()) {
-      publish_status_locked("Target 거부: Execute 중이다");
-      return;
-    }
-    target_ = target;
-    joint_goal_.reset();
-    preset_.clear();
-    goal_.reset();
-    trajectory_.reset();
-    plan_message_.reset();
-    preview_path_.clear();
-    preview_index_ = 0;
-  }
-  (void)plan_current(target.preview, error);
-}
-
-void MoveGroupNode::on_preset(const srf_engine::msgs::String& message) {
-  if (srf_engine::strings::trim(message.data).empty()) {  // 이름이 있는지는 planner 가 본다 (pose_names — "자세 없음: …")
-    std::lock_guard<std::mutex> lock(mutex_);
-    publish_status_locked("Preset 오류: 자세 이름이 없다");
-    return;
-  }
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (executing_ || busy_.load()) {
-      publish_status_locked("Preset 거부: Execute 중이다");
-      return;
-    }
-    std::string mode = srf_engine::strings::trim(message.data);
-    for (char& character : mode) {
-      character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
-    }
-    preset_ = std::move(mode);
-    target_.reset();
-    joint_goal_.reset();
-    goal_.reset();
-    trajectory_.reset();
-    plan_message_.reset();
-    preview_path_.clear();
-    preview_index_ = 0;
-  }
-  std::string error;
-  (void)plan_current(false, error);
-}
-
-void MoveGroupNode::on_plan(const srf_engine::msgs::Empty&) {
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (executing_ || busy_.load()) {
-      publish_status_locked("Plan 거부: Execute 중이다");
-      return;
-    }
-    if (target_) {
-      target_->preview = false;
-    }
-  }
-  std::string error;
-  (void)plan_current(false, error);
-}
-
 bool MoveGroupNode::send_execute(const srf_engine::msgs::control::JointTrajectory& trajectory,
                              const std::string& controller, bool action_owned,
                              std::string& error) {
@@ -777,60 +594,31 @@ void MoveGroupNode::finish_execution_locked(const srf_manipulation::ExecuteResul
   publish_state_locked();
 }
 
-void MoveGroupNode::on_execute(const srf_engine::msgs::Empty&) {
-  if (busy_.exchange(true)) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    publish_status_locked("Execute: 이미 실행 중");
-    return;
-  }
-  std::optional<srf_engine::msgs::control::JointTrajectory> message;
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (executing_) {
-      busy_.store(false);
-      publish_status_locked("Execute: 이미 실행 중");
-      return;
-    }
-    if (!plan_message_) {
-      busy_.store(false);
-      publish_status_locked("Execute 실패: 계획이 없다");
-      return;
-    }
-    if (!current_) {
-      busy_.store(false);
-      publish_status_locked("Execute 실패: joint_states가 없다");
-      return;
-    }
-    if (has_arm_error_locked()) {
-      busy_.store(false);
-      publish_status_locked("Execute 실패: ARM ERR — 먼저 Reset (AR)");
-      return;
-    }
-    message = *plan_message_;
-  }
-  cancel_requested_.store(false);
-  std::string error;
-  if (!send_execute(*message, "", false, error)) {
-    busy_.store(false);
-    std::lock_guard<std::mutex> lock(mutex_);
-    publish_status_locked("Execute 실패: " + error);
-  }
-}
-
 srf_engine::msgs::SetBoolResponse MoveGroupNode::on_look_around(const srf_engine::msgs::SetBoolRequest& request) {
   if (!request.data) {
     stop_looking_.store(true);
     return {true, looking_.load() ? "둘러보기를 멈춘다" : "둘러보는 중이 아니다"};
   }
-  const auto &pan = look_joint1_.value(), &tilt = look_joint4_.value(), &shape = look_shape_.value();
-  if (joint_names_.value().size() != 4) return {false, "look_around is for an arm of 4 joints"};
-  if (pan.empty() || tilt.empty() || shape.size() != 2) return {false, "설정에 look_around.joint1 · joint4 · joint2_joint3 가 없다"};
+  const auto pan = look_pan_.value(), tilt = look_tilt_.value(), pose = look_pose_.value();
+  const auto& names = joint_names_.value();
+  if (names.empty() || pan.empty() || tilt.empty() || pose.size() != names.size())
+    return {false, "set look_around.pan, look_around.tilt and look_around.pose (one value for each of the " + std::to_string(names.size()) + " joints)"};
+  const auto index = [&names](const std::string& name, std::size_t otherwise) {
+    return name.empty() ? otherwise : static_cast<std::size_t>(std::find(names.begin(), names.end(), name) - names.begin());
+  };
+  const std::size_t pans = index(look_pan_joint_.value(), 0), tilts = index(look_tilt_joint_.value(), names.size() - 1);
+  if (pans >= names.size() || tilts >= names.size() || pans == tilts) return {false, "look_around.pan_joint and look_around.tilt_joint are two different joints of joint_names"};
   std::lock_guard<std::mutex> lock(look_mutex_);
   if (looking_.exchange(true)) return {false, "이미 둘러보는 중이다"};
   if (look_thread_.joinable()) look_thread_.join();
   std::vector<Joints> views;
   for (std::size_t t = 0; t < tilt.size(); ++t)  // 층마다 왔다 갔다
-    for (std::size_t p = 0; p < pan.size(); ++p) views.push_back({pan[t % 2 == 0 ? p : pan.size() - 1 - p], shape[0], shape[1], tilt[t]});
+    for (std::size_t p = 0; p < pan.size(); ++p) {
+      Joints view(pose.begin(), pose.end());
+      view[pans] = pan[t % 2 == 0 ? p : pan.size() - 1 - p];
+      view[tilts] = tilt[t];
+      views.push_back(std::move(view));
+    }
   stop_looking_.store(false);
   look_thread_ = std::thread([this, views = std::move(views)]() mutable { look_around(std::move(views)); });
   return {true, "둘러보기 시작: " + std::to_string(pan.size() * tilt.size()) + " 자세"};
@@ -951,7 +739,6 @@ void MoveGroupNode::heartbeat() {
     if (joint_names_.value().size() != 4) target.orientation = chain_.fk(*current_).rotation;
     target.grip = keep_grip();
     target.cartesian = true;
-    target.preview = false;
     target_ = target;
   }
   if ((trajectory_ && !trajectory_->points.empty()) || goal_ || !preview_path_.empty()) {

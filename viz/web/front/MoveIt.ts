@@ -4,7 +4,7 @@ import { say, t } from 'srf-viz/i18n';
 import { element, numberDialog, setLevel } from 'srf-viz/util';
 import { poseButtons, type Options } from './move_group.ts';
 
-const FIELDS = { x: ['X', 0.0001], y: ['Y', 0.0001], z: ['Z', 0.0001], pitch: [t('srf-manipulation.moveit.pitch'), 0.01], tolerance: [t('srf-manipulation.moveit.pitch_3'), 1], grip: [t('srf-manipulation.moveit.grip'), 0.1], speed: [t('srf-manipulation.moveit.speed'), 0.1] } as const;
+const FIELDS = { x: ['X', 0.0001], y: ['Y', 0.0001], z: ['Z', 0.0001], roll: [t('srf-manipulation.moveit.roll'), 0.01], pitch: [t('srf-manipulation.moveit.pitch'), 0.01], yaw: [t('srf-manipulation.moveit.yaw'), 0.01], tolerance: [t('srf-manipulation.moveit.pitch_3'), 1], grip: [t('srf-manipulation.moveit.grip'), 0.1], speed: [t('srf-manipulation.moveit.speed'), 0.1] } as const;
 const MODES = { xy: 'XY', z: 'Z', pitch: t('srf-manipulation.moveit.pitch'), grip: t('srf-manipulation.moveit.grip') } as const;
 export type Field = keyof typeof FIELDS;
 export type Pressed = 'current' | 'plan' | 'execute' | 'cancel' | 'look' | 'look-stop';
@@ -16,6 +16,8 @@ export interface MoveIt extends HTMLElement {
   cartesian: boolean;
   /** draw the reachable space */
   workspace: boolean;
+  /** the tip turns any way, so roll and yaw are chosen too: an arm that does not have 4 joints. The reachable space is only known of one with 4 */
+  free: boolean;
   /** what a drag of the target changes */
   mode: keyof typeof MODES;
   /** '' = the default of the robot */
@@ -58,9 +60,10 @@ export default (w: Window) => {
 
   @elementDefine(tagName, { window: w })
   class MoveItImpl extends w.HTMLElement implements MoveIt {
-    values: Record<Field, string> = { x: '0.334', y: '0', z: '0.318', pitch: '0', tolerance: '0', grip: '0', speed: '1' };
+    values: Record<Field, string> = { x: '0.334', y: '0', z: '0.318', roll: '0', pitch: '0', yaw: '0', tolerance: '0', grip: '0', speed: '1' };
     cartesian = true;
     workspace = true;
+    private turns = false;
     mode: keyof typeof MODES = 'xy';
     controller = '';
     titles: Options = {};
@@ -130,12 +133,25 @@ export default (w: Window) => {
       say(this.find('[data-press=look]'), t('srf-manipulation.moveit.looks_around_with_the_wrist'), 'title');
       this.find<HTMLInputElement>('[data-check=cartesian]').checked = this.cartesian;
       this.find<HTMLInputElement>('[data-check=workspace]').checked = this.workspace;
+      this.drawFree();
       this.drawTypes();
       this.drawPlanner();
       this.drawControllers();
       this.drawMode();
       this.drawPoses();
       this.drawPath();
+    }
+
+    get free() { return this.turns; }
+    set free(on: boolean) {
+      if (on === this.turns) return;
+      this.turns = on;
+      if (this.firstElementChild) this.drawFree();
+    }
+
+    private drawFree() {
+      for (const field of ['roll', 'yaw']) this.find(`[data-field=${field}]`).parentElement!.style.display = this.turns ? '' : 'none';
+      this.find('[data-check=workspace]').parentElement!.style.display = this.turns ? 'none' : '';
     }
 
     get visible() { return Boolean(this.querySelector<HTMLElement>('.moveit-grid')?.offsetParent); }

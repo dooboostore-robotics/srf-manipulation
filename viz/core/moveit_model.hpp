@@ -26,10 +26,11 @@ namespace srf_manipulation::viz {
 
 class MoveitActions;
 
-// 고르는 값 (화면 칸). 목표는 손끝 (base_link, m) 과 pitch (deg). 그리퍼 · 허용 · 속도는 화면 단위
+// 고르는 값 (화면 칸). 목표는 손끝 (MoveitState::frame, m) 과 pitch (deg). 그리퍼 · 허용 · 속도는 화면 단위
 struct MoveitSetup {
   double x = 0.2, y = 0.0, z = 0.2;
   double pitch = 0.0;      // deg
+  double roll = 0.0, yaw = 0.0;  // deg, 관절이 4 개가 아닌 팔에서만 쓴다 (MoveitState::rpy)
   double grip = -1.0;      // mm, 음수 = 지금 그리퍼 그대로
   double tolerance = 0.0;  // pitch 허용 (deg)
   double speed = 1.0;      // ×
@@ -60,7 +61,7 @@ class MoveitModel {
   [[nodiscard]] MoveitSetup& setup() { return setup_; }
   // 목표 칸을 손으로 고쳤는지 — 고쳤으면 손끝을 더 따라가지 않는다
   void mark_edited() { edited_ = true; }
-  // 아직 안 고쳤으면 목표를 손끝에 맞춘다 (화면 tick). 현재 자세 단추는 use_current_pose
+  // 아직 안 고쳤으면 목표를 손끝에 맞춘다 (화면 tick). 보는 앱이 바뀌면 고친 것도 버린다: 앞 팔의 목표를 이 팔에게 보내지 않는다. 현재 자세 단추는 use_current_pose
   void follow_current();
   void use_current_pose();
   [[nodiscard]] const Catalog& catalog() const { return catalog_; }
@@ -96,6 +97,7 @@ class MoveitModel {
   std::shared_ptr<MoveitActions> actions_;  // 작업 스레드 일이 붙잡는다
   MoveitSetup setup_;
   bool edited_ = false;
+  std::string setup_app_;  // 목표 칸이 누구의 팔 것인지
   Catalog catalog_;
   bool loaded_ = false;  // 자세 이름 · 3D 지도
   int turn_ = 0;         // 늦게 온 옛 플래너 답은 버린다

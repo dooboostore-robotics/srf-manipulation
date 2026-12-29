@@ -1,6 +1,7 @@
 #include "tui/moveit_page.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <optional>
 #include <sstream>
@@ -33,6 +34,9 @@ std::string fixed(double value, int digits) {
   return text;
 }
 
+// 비틀기 · 숙임 · 좌우
+std::string turned(const std::array<double, 3>& rpy) { return fixed(rpy[0], 0) + "° " + fixed(rpy[1], 0) + "° " + fixed(rpy[2], 0) + "°"; }
+
 std::string number_text(double value) {
   std::ostringstream out;
   out << value;
@@ -61,9 +65,12 @@ class MoveitPage::Status final : public tui::Component {
     tui::Lines out;
     out.push_back({.text = status.empty() ? std::string(srf_viz::tr("srf-manipulation.moveit.waiting_for_moveit_state_is")) : status,
                    .tone = status.empty() ? core::Tone::Dim : status_tone(status)});
-    const std::string tip = state.tcp ? fixed((*state.tcp)[0], 2) + " " + fixed((*state.tcp)[1], 2) + " " + fixed((*state.tcp)[2], 2) + " m · " + fixed(state.pitch, 0) + "°" : "-";
+    const std::string tip = state.tcp ? fixed((*state.tcp)[0], 2) + " " + fixed((*state.tcp)[1], 2) + " " + fixed((*state.tcp)[2], 2) + " m" + (state.rpy ? "" : " · " + fixed(state.pitch, 0) + "°") : "-";
     out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.tool_tip"), .value = tip});
-    out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.target"), .value = fixed(setup.x, 2) + " " + fixed(setup.y, 2) + " " + fixed(setup.z, 2) + " m · " + fixed(setup.pitch, 0) + "°"});
+    const std::string turns = std::string(srf_viz::tr("srf-manipulation.moveit.roll")) + " · " + srf_viz::tr("srf-manipulation.moveit.pitch") + " · " + srf_viz::tr("srf-manipulation.moveit.yaw");
+    if (state.rpy) out.push_back({.text = turns, .value = turned(*state.rpy)});
+    out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.target"), .value = fixed(setup.x, 2) + " " + fixed(setup.y, 2) + " " + fixed(setup.z, 2) + " m" + (state.rpy ? "" : " · " + fixed(setup.pitch, 0) + "°")});
+    if (state.rpy) out.push_back({.text = turns, .value = turned({setup.roll, setup.pitch, setup.yaw})});
     const std::string& planner = model_.catalog().planner.current;
     out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.planner"), .value = planner.empty() ? "-" : planner_name(planner)});
     out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.grip"), .value = setup.grip < 0.0 ? std::string(srf_viz::tr("srf-manipulation.moveit.keep")) : fixed(setup.grip, 0) + " mm"});
@@ -124,11 +131,15 @@ void MoveitPage::edit_setup() {
       field("y", srf_viz::tr("srf-manipulation.moveit.y_m"), setup.y, -2.0, 2.0),
       field("z", srf_viz::tr("srf-manipulation.moveit.z_m"), setup.z, -1.0, 2.0),
       field("pitch", srf_viz::tr("srf-manipulation.moveit.pitch_deg"), setup.pitch, -90.0, 90.0),
+      field("roll", srf_viz::tr("srf-manipulation.moveit.roll_deg"), setup.roll, -180.0, 180.0),
+      field("yaw", srf_viz::tr("srf-manipulation.moveit.yaw_deg"), setup.yaw, -180.0, 180.0),
       field("grip", srf_viz::tr("srf-manipulation.moveit.grip_mm_label"), setup.grip, -1.0, 30.0, srf_viz::tr("srf-manipulation.moveit.grip_hint")),
       field("tolerance", srf_viz::tr("srf-manipulation.moveit.pitch_tolerance"), setup.tolerance, 0.0, 90.0, srf_viz::tr("srf-manipulation.moveit.may_tilt_this_much_from")),
       field("speed", srf_viz::tr("srf-manipulation.moveit.speed"), setup.speed, 0.1, 4.0),
   };
-  app_.ui().form(spec, [this](std::optional<core::FormValues> values) {
+  const bool free = model_.state().rpy.has_value();
+  if (!free) std::erase_if(spec.fields, [](const core::FormField& one) { return one.key == "roll" || one.key == "yaw"; });
+  app_.ui().form(spec, [this, free](std::optional<core::FormValues> values) {
     if (!values) return;
     const auto number = [&values](const char* key) { return std::stod(values->at(key)); };
     MoveitSetup& next = model_.setup();
@@ -136,6 +147,7 @@ void MoveitPage::edit_setup() {
     next.y = number("y");
     next.z = number("z");
     next.pitch = number("pitch");
+    if (free) next.roll = number("roll"), next.yaw = number("yaw");
     next.grip = number("grip");
     next.tolerance = number("tolerance");
     next.speed = number("speed");

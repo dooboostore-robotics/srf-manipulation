@@ -54,16 +54,11 @@ class MoveGroupNode final : public srf_engine::Node {
     std::optional<srf_engine::msgs::Quaternion> orientation;  // 관절이 4개가 아닌 팔
     double grip = 0.0;
     bool cartesian = true;
-    bool preview = false;
   };
 
   void on_robot_description(const srf_engine::msgs::String& message);
   void on_joint_states(const srf_engine::msgs::JointState& message);
   void on_arm_status(const srf_engine::msgs::String& message);
-  void on_target(const srf_engine::msgs::String& message);
-  void on_preset(const srf_engine::msgs::String& message);
-  void on_plan(const srf_engine::msgs::Empty& message);
-  void on_execute(const srf_engine::msgs::Empty& message);
   bool on_scrub(const srf_engine::msgs::String& message);
   void tick();
   void heartbeat();
@@ -71,7 +66,6 @@ class MoveGroupNode final : public srf_engine::Node {
   void on_limits();
   [[nodiscard]] bool rebuild_chain(std::string& error);
   [[nodiscard]] bool current_joints(Joints& joints) const;
-  [[nodiscard]] bool parse_target(const std::string& text, Target& target, std::string& error) const;
   [[nodiscard]] bool has_arm_error_locked() const;
   [[nodiscard]] std::vector<int> arm_errors_locked() const;
 
@@ -83,8 +77,7 @@ class MoveGroupNode final : public srf_engine::Node {
   // planning action 호출. mutex를 잡지 않는다.
   [[nodiscard]] srf_manipulation::PlanResult plan_request(const srf_manipulation::MoveGroupGoal& request,
                                                       bool preview, bool through_unseen = false);
-  // 현재 target_/joint_goal_ 기준으로 계획하고 preview/상태를 갱신한다.
-  [[nodiscard]] bool plan_current(bool preview, std::string& error);
+  // 계획을 미리보기와 상태에 넣는다.
   void apply_plan_locked(const srf_manipulation::PlanResult& plan);
 
   // 실행 action 호출. 성공하면 execute_handle_/executing_를 세팅한다.
@@ -121,8 +114,9 @@ class MoveGroupNode final : public srf_engine::Node {
     return range.size() == 2 ? std::clamp(grip, range[0], range[1]) : std::clamp(grip, 0.0, 0.03);
   }
   srf_engine::Parameter<double> min_tcp_z_;
-  // 둘러보는 자세 = joint1 의 값마다 × joint4 의 값마다, joint2 · joint3 은 그대로 (rad). 비면 둘러보기가 없다
-  srf_engine::Parameter<std::vector<double>> look_joint1_, look_joint4_, look_shape_;
+  // 둘러보는 자세 = look_pose_ 에서 pan 관절을 pan 의 값마다 × tilt 관절을 tilt 의 값마다 (rad). 관절 이름이 비면 첫 관절과 마지막 관절. 값이 비면 둘러보기가 없다
+  srf_engine::Parameter<std::string> look_pan_joint_, look_tilt_joint_;
+  srf_engine::Parameter<std::vector<double>> look_pan_, look_tilt_, look_pose_;
   srf_engine::Parameter<double> look_settle_time_;
   std::atomic<bool> looking_{false}, stop_looking_{false};
   std::mutex look_mutex_;  // look_thread_

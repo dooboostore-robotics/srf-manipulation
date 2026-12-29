@@ -58,7 +58,7 @@ ROS 2 스타일 C++ 로보틱스 프레임워크인 [srf](https://github.com/doo
 | 5 | 위치와 손끝의 +x 가 보는 쪽. 그 축으로 도는 각은 팔이 정한다 | 같다 |
 | 4 | 위치와 아래로 숙인 각(pitch). 좌우 방향은 위치가 정한다 | OpenMANIPULATOR-X 모양이면 식으로, 아니면 수치로 |
 
-팔이 둘이면 그룹도 둘이다: 팔마다 노드를 한 벌씩, 이름을 따로 준다. 아직 4 관절만 되는 것: `look_around`, 토픽 `moveit_target`, 뷰어의 `moveit` 패널(대신 `move_action` 을 보낸다). 5 · 6 · 7 관절은 시험용으로 지어낸 팔로 확인했고, 진짜 팔에서는 아직이다.
+팔이 둘이면 그룹도 둘이다: 팔마다 노드를 한 벌씩, 이름을 따로 준다. 뷰어(웹 · Qt · 터미널)의 `moveit` 패널은 관절이 4 개가 아닌 팔이면 roll 과 yaw 도 고르게 한다. 닿는 공간 그림과 `manipulator` 패널은 4 관절만 된다. 5 · 6 · 7 관절은 시험용으로 지어낸 팔로 확인했고, 진짜 팔에서는 아직이다.
 
 모든 것이 `srf_manipulation/` 아래 `srf_manipulation` 네임스페이스에 있다 (CMake 타깃 `srf_manipulation::srf_manipulation`) — 경로가 곧 라이브러리이고 곧 네임스페이스다. 클래스, 메시지, 액션 이름은 일부러 MoveIt의 것을 그대로 쓴다. 메시지는 `srf_manipulation/msgs.hpp`에 있고, `srf_manipulation::register_codecs()`(`srf_manipulation/codecs.hpp`)는 `move_action`, `arm/reset`, `query_planner_interface`의 wire codec을 srf-engine의 peer network에 등록한다(`tests/test_moveit_codecs.cpp`가 바이트를 고정해 둔다. goal에는 버전이 없으니, 바뀌면 보내고 받는 앱을 모두 다시 빌드해야 한다). `MoveGroupNode`과 뷰어 플러그인은 스스로 호출한다. `move_action` goal이나 `arm/reset` 호출을 다른 프로세스로 보내기만 하는 프로세스(예: 웹 gateway)에서는 직접 호출한다. 실행은 srf-control의 [controller manager](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md)(JointTrajectoryController, JointStateBroadcaster)를 거친다.
 

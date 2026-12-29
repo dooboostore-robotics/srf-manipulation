@@ -60,7 +60,8 @@ export function moveit(host: MoveItHost, entry: { options?: Options } = {}) {
   panel.cartesian = !kept.getAll('moveit').includes('-cartesian');
   panel.workspace = !kept.getAll('moveit').includes('-workspace');
   // the first target is where the tip is now, not an old one that the App still has
-  const edit: Edit = { follow: true, dragging: false, hold: false, holdKey: '', at: 0, pitch: 0, touch: [] };
+  const edit: Edit = { follow: true, dragging: false, hold: false, holdKey: '', at: 0, turned: [0, 0, 0], tcp: null, touch: [] };
+  let frame = '';  // where the target is measured: the base of the arm
   let initialized = false;
   let previewTimer = 0;
   let goal = { id: '', app: '' };  // the last one that was taken, for Cancel
@@ -70,6 +71,7 @@ export function moveit(host: MoveItHost, entry: { options?: Options } = {}) {
   const armYaw = moveitView(host, panel, edit, () => preview());
   host.addPanel('MoveIt').append(panel);
 
+  const turn = (turned: readonly number[]) => (['roll', 'pitch', 'yaw'] as const).forEach((axis, i) => panel.set(axis, String(turned[i])));
   async function sendGoal(planOnly: boolean, preset = '') {
     const app = host.reference(), here = () => app === host.reference(), before = ended(), { values } = panel;
     if (!preset && !initialized) return panel.tell(t('srf-manipulation.moveit.now_waiting_for_the_tcp'), 'warn');  // the values are not of this arm yet
@@ -80,7 +82,8 @@ export function moveit(host: MoveItHost, entry: { options?: Options } = {}) {
       y: Number(values.y),
       z: Number(values.z),
       pitch: Number(values.pitch),
-      yaw: armYaw(Number(values.x), Number(values.y)),
+      ...(panel.free ? { roll: Number(values.roll), yaw: Number(values.yaw) } : { yaw: armYaw(Number(values.x), Number(values.y)) * 180 / Math.PI }),
+      ...(frame && { frame }),
       pitch_tolerance: Number(values.tolerance),
       grip: Number(values.grip),
       speed: Number(values.speed) || 1.0,
@@ -167,7 +170,7 @@ export function moveit(host: MoveItHost, entry: { options?: Options } = {}) {
     edit.follow = true;
     const now = parseFields(host.latest('moveit_state')?.data), tcp = (now.get('tcp') || '0,0,0').split(',').map(Number);
     (['x', 'y', 'z'] as const).forEach((axis, i) => panel.set(axis, String(tcp[i] || 0)));
-    panel.set('pitch', String(Number(now.get('pitch')) || 0));
+    turn(edit.turned);
     panel.set('grip', String(Number(now.get('grip')) || 0));
     preview();
   };
@@ -208,14 +211,19 @@ export function moveit(host: MoveItHost, entry: { options?: Options } = {}) {
     const points = Number(now.get('points') || 0), executing = now.get('executing') === '1', hasPlan = now.get('has_plan') === '1';
     panel.busy(executing);  // refused while one is carried out (as in Qt)
     edit.touch = (now.get('touch') || '').split('|').map((box) => box.split(',').map(Number)).filter((box) => box.length === 10 && box.every(Number.isFinite));
-    if (Number.isFinite(Number(pitch))) edit.pitch = Number(pitch);
+    const rpy = (now.get('rpy') || '').split(',').map(Number);
+    panel.free = rpy.length === 3 && rpy.every(Number.isFinite);
+    frame = now.get('frame') || '';
+    if (panel.free) edit.turned = rpy;
+    else if (Number.isFinite(Number(pitch))) edit.turned = [0, Number(pitch), 0];
     panel.arm(t((tr) => tr('srf-manipulation.moveit.tcp_pitch_grip_mm_points', tcp, pitch, grip, points)
       + (executing ? ` · ${tr('srf-manipulation.moveit.executing_2')}` : hasPlan ? ` · ${tr('srf-manipulation.moveit.plan_ready')}` : '')), executing ? 'warn' : hasPlan ? 'ok' : '');
     panel.trajectory(points, Number(now.get('index') || 0), executing || !hasPlan || points <= 1);
     const at = tcp.split(',').map(Number);
+    edit.tcp = at.length === 3 && at.every(Number.isFinite) ? { x: at[0], y: at[1], z: at[2] } : null;
     if (!(edit.follow || !initialized) || at.length < 3 || !at.every(Number.isFinite)) return;
     (['x', 'y', 'z'] as const).forEach((axis, i) => panel.set(axis, String(at[i])));
-    if (Number.isFinite(Number(pitch))) panel.set('pitch', pitch);
+    turn(edit.turned);
     if (Number.isFinite(Number(grip))) panel.set('grip', grip);
     initialized = true;
   });

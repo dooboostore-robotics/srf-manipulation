@@ -21,9 +21,10 @@ export type ViewHost = {
   draw: { layers3d(context: CanvasRenderingContext2D, keys: string[], view: { camera: object; width: number; height: number }, frame: string): void };
 } & ArmHost;
 
-/** What the target follows now. follow: the tip of the arm · dragging · hold: dragged, until the App has the new target (holdKey = the one before) · at: when it was edited last (performance.now) · pitch: of the arm now · touch: boxes the hand may touch */
-export interface Edit { follow: boolean; dragging: boolean; hold: boolean; holdKey: string; at: number; pitch: number; touch: number[][] }
+/** What the target follows now. follow: the tip of the arm · dragging · hold: dragged, until the App has the new target (holdKey = the one before) · at: when it was edited last (performance.now) · turned: roll, pitch, yaw of the tip now (degrees) · tcp: the tip now · touch: boxes the hand may touch */
+export interface Edit { follow: boolean; dragging: boolean; hold: boolean; holdKey: string; at: number; turned: readonly number[]; tcp: Point | null; touch: number[][] }
 
+const FAR = 2;  // m: how far a target of an arm of another size may be dragged
 const all = <T>(list: (T | null)[]): list is T[] => list.every(Boolean);
 
 /** preview: the target was moved by hand. Gives the yaw of the arm toward a place */
@@ -124,18 +125,19 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
 
   // 로컬 입력값(위치/pitch)으로 목표 자세 행렬을 만든다.
   // 드래그 중에는 서버 응답을 기다리지 않고 이 값으로 원반을 즉시 회전시킨다.
-  function localRotation(x: number, y: number, pitchDegrees: number) {
+  function localRotation(x: number, y: number, [rollDegrees, pitchDegrees, yawDegrees]: readonly number[]) {
     const pitch = pitchDegrees * Math.PI / 180.0;
-    const yaw = armYaw(x, y);
+    const yaw = panel.free ? yawDegrees * Math.PI / 180.0 : armYaw(x, y);
+    const cr = Math.cos(panel.free ? rollDegrees * Math.PI / 180.0 : 0), sr = Math.sin(panel.free ? rollDegrees * Math.PI / 180.0 : 0);
     const cy = Math.cos(yaw);
     const sy = Math.sin(yaw);
     const cp = Math.cos(pitch);
     const sp = Math.sin(pitch);
-    // Rz(yaw) * Ry(+pitch): pitch_down(+가 아래) 규약과 맞춘다.
+    // Rz(yaw) * Ry(+pitch) * Rx(roll): pitch_down(+가 아래) 규약과 맞춘다.
     return [
-      [cy * cp, -sy, cy * sp],
-      [sy * cp, cy, sy * sp],
-      [-sp, 0, cp],
+      [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+      [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+      [-sp, cp * sr, cp * cr],
     ];
   }
   function quatToMatrix(quaternion: Orientation | null) {
@@ -315,7 +317,7 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
       for (const box of edit.touch) drawTouchBox(box, width, height);
 
       // 현재 target pitch에서 4DOF wrist가 실제로 닿는 공간. FK 샘플 → 2cm 셀 영역.
-      if (!panel.workspace) workspaceKey = '';
+      if (!panel.workspace || panel.free) workspaceKey = '';
       else {
         updateWorkspace();
         if (workspacePoints.length > 0) {
@@ -436,7 +438,7 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
       // moveit_arm/preview와 같은 링크 기준이라 카메라 회전 중에도 마커가 붙어 있다.
       const linkFrames = host.urdfLinkFrames();
       const tip = linkFrames.find((frame) => frame.name === 'end_effector_link')?.point;
-      const currentTcp = tip ? { x: tip[0], y: tip[1], z: tip[2] } : null;
+      const currentTcp = tip ? { x: tip[0], y: tip[1], z: tip[2] } : edit.tcp;
       let pose: Point | null = target ? target.pose.position : null;
       let orientation: Orientation | null = target ? target.pose.orientation : null;
       if (edit.follow && currentTcp) {
@@ -457,8 +459,8 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
           targetScreenPoint = point;
           // Qt Viz처럼 목표 자세 평면에 놓인 동그란 판(링) + 3축으로 그린다.
           // 드래그/입력 중에는 로컬 pitch로 즉시 회전한다 (응답 대기 없음).
-          const r = edit.follow ? localRotation(pose.x, pose.y, edit.pitch)
-                    : local ? localRotation(pose.x, pose.y, Number(panel.values.pitch) || 0)
+          const r = edit.follow ? localRotation(pose.x, pose.y, edit.turned)
+                    : local ? localRotation(pose.x, pose.y, [panel.values.roll, panel.values.pitch, panel.values.yaw].map((value) => Number(value) || 0))
                             : quatToMatrix(orientation);
           const at = pose, toWorld = (local: number[]) => ({
             x: at.x + r[0][0] * local[0] + r[0][1] * local[1] + r[0][2] * local[2],
@@ -656,7 +658,7 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
       panel.set('grip', clamp(Number(panel.values.grip) - dy * 0.1, 0, 27).toFixed(1));
       preview();
     } else if (dragMode === 'z') {
-      panel.set('z', clamp(Number(panel.values.z) - dy * step, 0.02, 0.7).toFixed(4));
+      panel.set('z', clamp(Number(panel.values.z) - dy * step, panel.free ? -FAR : 0.02, panel.free ? FAR : 0.7).toFixed(4));
     } else if (dragMode === 'pitch') {
       panel.set('pitch', clamp(Number(panel.values.pitch) + dx * 0.25, -90, 90).toFixed(2));
     } else if (dragMode === 'pitch_grip') {
@@ -680,8 +682,8 @@ export function moveitView(host: ViewHost, panel: MoveIt, edit: Edit, preview: (
       const down = (dy / Math.max(0.2, cp)) * step;
       const moveX = cy * right + sy * down;
       const moveY = sy * right - cy * down;
-      panel.set('x', clamp(Number(panel.values.x) + moveX, -0.40, 0.55).toFixed(4));
-      panel.set('y', clamp(Number(panel.values.y) + moveY, -0.45, 0.45).toFixed(4));
+      panel.set('x', clamp(Number(panel.values.x) + moveX, panel.free ? -FAR : -0.40, panel.free ? FAR : 0.55).toFixed(4));
+      panel.set('y', clamp(Number(panel.values.y) + moveY, panel.free ? -FAR : -0.45, panel.free ? FAR : 0.45).toFixed(4));
     }
     // 드래그 중에는 네트워크로 보내지 않는다. 마커는 로컬 입력값으로 즉시 움직이고
     // (draw()가 edit.dragging일 때 입력값을 그린다), 손을 뗄 때 한 번만 보낸다.

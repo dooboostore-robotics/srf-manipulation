@@ -91,7 +91,7 @@ stateDiagram-v2
 | 입력 | `joint_states` | `sensor_msgs/JointState` | `QOS_DEFAULT` | 지금 관절 |
 | 입력 | `arm_status` | `std_msgs/String` | `QOS_DEFAULT` | `err=…;` 부분만 읽는다 (`x` 나 빈칸 = 모름) |
 | 출력 | `moveit_status` | `std_msgs/String` | `QOS_DEFAULT` | 사람이 읽는 상태 글 ("Plan OK: 61 pts, 3.00 s, Cartesian [srf_moveit/CartesianPlanner]", "Execute: 40%") |
-| 출력 | `moveit_state` | `std_msgs/String` | `QOS_DEFAULT` | `tcp=x,y,z;pitch=deg;grip=mm;points=N;duration=s;index=i;executing=0/1;has_plan=0/1;err=0/1;touch=x,y,z,qx,qy,qz,qw,dx,dy,dz\|…` — `touch`: 지금 또는 마지막 goal 의 `allowed_touch_objects` 상자들, goal 이 왔을 때의 `base_link` 에서, 변의 전체 길이 (m); goal 에 없으면 빔 |
+| 출력 | `moveit_state` | `std_msgs/String` | `QOS_DEFAULT` | `tcp=x,y,z;pitch=deg;[rpy=roll,pitch,yaw;]frame=base_link;grip=mm;points=N;duration=s;index=i;executing=0/1;has_plan=0/1;err=0/1;touch=x,y,z,qx,qy,qz,qw,dx,dy,dz\|…` — `touch`: 지금 또는 마지막 goal 의 `allowed_touch_objects` 상자들, goal 이 왔을 때의 `base_link` 에서, 변의 전체 길이 (m); goal 에 없으면 빔. `rpy` (도): 손끝이 돌아간 각, 관절이 4 개가 아닌 팔만 낸다. `frame`: 파라미터 `base_link` 의 이름 |
 | 출력 | `moveit_arm` | `nav_msgs/Path` | `QOS_DEFAULT` | 미리보기 자세의 link 변환 (`base_link` 에서) |
 | 출력 | `moveit_path` | `nav_msgs/Path` | `QOS_DEFAULT` | 계획한 TCP 길 (바뀔 때만) |
 | 출력 | `moveit_target_pose` | `geometry_msgs/PoseStamped` | `QOS_DEFAULT` | 목표 툴 끝 pose |
@@ -137,7 +137,8 @@ srf-nav 의 서버들과 같은 서비스다 ([srf-engine 플러그인](https://
 | `lower_limits` / `upper_limits` | double[] | `[-π, -2.2, -2.0, -2.0]` / `[π, 2.2, 2.0, 2.2]` | 관절 한계, URDF 를 덮어쓴다; 바꿀 수 있음 |
 | `gripper_limits` | double[] | `[0.0, 0.03]` | gripper 범위 [m] |
 | `min_tcp_z` | double | `0.02` | 여기 값은 `move_action` 이 안 쓴다; planner 의 값을 따른다 |
-| `look_around.joint1` / `look_around.joint4` / `look_around.joint2_joint3` | double[] / double[] / double[2] | `[]` | `look_around` 의 자세들: `joint4` 마다 모든 `joint1`, 나머지 둘은 고정 [rad]. 비면 서비스가 거절한다 |
+| `look_around.pan` / `look_around.tilt` / `look_around.pose` | double[] | `[]` | `look_around` 의 자세들: `tilt` 마다 모든 `pan`, 나머지 관절은 `pose` 대로 (관절마다 값 하나) [rad]. 비면 서비스가 거절한다 |
+| `look_around.pan_joint` / `look_around.tilt_joint` | string | `""` | `pan` 과 `tilt` 가 돌리는 관절; 비면 `joint_names` 의 첫째와 마지막 |
 | `look_around.settle_time` | double ≥ 0 | `0.5` | 자세마다 멈춰 있는 시간 [s] |
 | `enable_moveit_status`, `enable_moveit_state`, `enable_moveit_arm`, `enable_moveit_path`, `enable_moveit_target_pose` | bool | `true` | 그 토픽을 내나; 도는 중에 바꿀 수 있음 |
 

@@ -87,7 +87,7 @@ The result's `trajectory` holds the planned `JointTrajectory`. All message field
 | In | `joint_states` | `sensor_msgs/JointState` | `QOS_DEFAULT` | Current joints |
 | In | `arm_status` | `std_msgs/String` | `QOS_DEFAULT` | Only the `err=…;` part is read (`x` or blank = unknown) |
 | Out | `moveit_status` | `std_msgs/String` | `QOS_DEFAULT` | Human-readable status text ("Plan OK: 61 pts, 3.00 s, Cartesian [srf_moveit/CartesianPlanner]", "Execute: 40%") |
-| Out | `moveit_state` | `std_msgs/String` | `QOS_DEFAULT` | `tcp=x,y,z;pitch=deg;grip=mm;points=N;duration=s;index=i;executing=0/1;has_plan=0/1;err=0/1;touch=x,y,z,qx,qy,qz,qw,dx,dy,dz\|…` — `touch`: the `allowed_touch_objects` boxes of the current or last goal, in `base_link` when the goal came, full lengths in metres; empty when the goal has none |
+| Out | `moveit_state` | `std_msgs/String` | `QOS_DEFAULT` | `tcp=x,y,z;pitch=deg;[rpy=roll,pitch,yaw;]frame=base_link;grip=mm;points=N;duration=s;index=i;executing=0/1;has_plan=0/1;err=0/1;touch=x,y,z,qx,qy,qz,qw,dx,dy,dz\|…` — `touch`: the `allowed_touch_objects` boxes of the current or last goal, in `base_link` when the goal came, full lengths in metres; empty when the goal has none. `rpy` (degrees): how the tip is turned, only from an arm that does not have 4 joints. `frame`: the name in the parameter `base_link` |
 | Out | `moveit_arm` | `nav_msgs/Path` | `QOS_DEFAULT` | Link transforms of the preview pose (in `base_link`) |
 | Out | `moveit_path` | `nav_msgs/Path` | `QOS_DEFAULT` | Planned TCP path (only when it changes) |
 | Out | `moveit_target_pose` | `geometry_msgs/PoseStamped` | `QOS_DEFAULT` | Target tool tip pose |
@@ -133,7 +133,8 @@ Same services as srf-nav's servers ([srf-engine plugins](https://github.com/doob
 | `lower_limits` / `upper_limits` | double[] | `[-π, -2.2, -2.0, -2.0]` / `[π, 2.2, 2.0, 2.2]` | Joint limits, override the URDF; changeable |
 | `gripper_limits` | double[] | `[0.0, 0.03]` | Gripper range [m] |
 | `min_tcp_z` | double | `0.02` | Not used by `move_action` here; the planner's own value applies |
-| `look_around.joint1` / `look_around.joint4` / `look_around.joint2_joint3` | double[] / double[] / double[2] | `[]` | Poses of `look_around`: every `joint1` for every `joint4`, the two others fixed [rad]. Empty = the service refuses |
+| `look_around.pan` / `look_around.tilt` / `look_around.pose` | double[] | `[]` | Poses of `look_around`: every `pan` for every `tilt`, the other joints as in `pose` (one value for each joint) [rad]. Empty = the service refuses |
+| `look_around.pan_joint` / `look_around.tilt_joint` | string | `""` | The joints that `pan` and `tilt` turn; empty = the first and the last of `joint_names` |
 | `look_around.settle_time` | double ≥ 0 | `0.5` | Pause at each pose [s] |
 | `enable_moveit_status`, `enable_moveit_state`, `enable_moveit_arm`, `enable_moveit_path`, `enable_moveit_target_pose` | bool | `true` | Publish that topic; changeable at run time |
 

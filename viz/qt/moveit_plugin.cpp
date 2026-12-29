@@ -171,10 +171,14 @@ void MoveItPlugin::build_dock() {
     spin->setKeyboardTracking(false);
     return spin;
   };
-  x_ = make_spin(-0.8, 0.8, 0.005, 3, " m");
-  y_ = make_spin(-0.8, 0.8, 0.005, 3, " m");
-  z_ = make_spin(-0.2, 1.0, 0.005, 3, " m");
+  x_ = make_spin(-2.0, 2.0, 0.005, 3, " m");
+  y_ = make_spin(-2.0, 2.0, 0.005, 3, " m");
+  z_ = make_spin(-1.0, 2.0, 0.005, 3, " m");
   pitch_ = make_spin(-90.0, 90.0, 1.0, 1, QString::fromUtf8("°"));
+  roll_ = make_spin(-180.0, 180.0, 1.0, 1, QString::fromUtf8("°"));
+  yaw_ = make_spin(-180.0, 180.0, 1.0, 1, QString::fromUtf8("°"));
+  roll_->setObjectName("moveitRoll");
+  yaw_->setObjectName("moveitYaw");
   pitch_tolerance_ = make_spin(0.0, 90.0, 1.0, 1, QString::fromUtf8("°"));
   srf_viz::qt::say(pitch_tolerance_, "srf-manipulation.moveit.may_tilt_this_much_from", "toolTip");
   gripper_ = make_spin(0.0, 27.0, 0.5, 1, " mm");
@@ -205,6 +209,15 @@ void MoveItPlugin::build_dock() {
   grid->addWidget(srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.pitch_2"), 5, 0);
   grid->addWidget(pitch_tolerance_, 5, 1);
   layout->addLayout(grid);
+  turn_box_ = new QWidget(panel);
+  auto* turn_row = new QHBoxLayout(turn_box_);
+  turn_row->setContentsMargins(0, 0, 0, 0);
+  turn_row->addWidget(srf_viz::qt::say(new QLabel(turn_box_), "srf-manipulation.moveit.roll"));
+  turn_row->addWidget(roll_, 1);
+  turn_row->addWidget(srf_viz::qt::say(new QLabel(turn_box_), "srf-manipulation.moveit.yaw"));
+  turn_row->addWidget(yaw_, 1);
+  turn_box_->setVisible(false);
+  layout->addWidget(turn_box_);
   auto* hint = srf_viz::qt::say(new QLabel(panel), "srf-manipulation.moveit.moveit_tab_drag_x_y");
   hint->setWordWrap(true);
   hint->setStyleSheet("color:#7f899b;");
@@ -257,7 +270,7 @@ void MoveItPlugin::build_dock() {
     }
     publish_target(true);
   };
-  for (auto* spin : {x_, y_, z_, pitch_, pitch_tolerance_, gripper_}) {
+  for (auto* spin : {x_, y_, z_, roll_, pitch_, yaw_, pitch_tolerance_, gripper_}) {
     QObject::connect(spin, qOverload<double>(&QDoubleSpinBox::valueChanged), dock_,
             [target_changed](double) { target_changed(); });
   }
@@ -323,11 +336,9 @@ void MoveItPlugin::send_goal(bool plan_only, const std::string& preset) {
   goal.preset = preset;
   goal.goal_orientation_tolerance = pitch_tolerance_->value() * 3.14159265358979323846 / 180.0;
   if (preset.empty()) {
-    const double pitch = pitch_->value() * 3.14159265358979323846 / 180.0;
-    const double yaw = std::atan2(y_->value(), x_->value() + 0.08);
-    goal.target_pose.header = srf_engine::msgs::Header{host_->model().node().now(), "base_link"};
+    goal.target_pose.header = srf_engine::msgs::Header{host_->model().node().now(), frame_};
     goal.target_pose.pose.position = {x_->value(), y_->value(), z_->value()};
-    goal.target_pose.pose.orientation = srf_engine::math::from_rpy(0.0, pitch, yaw);
+    goal.target_pose.pose.orientation = target_orientation();
   }
   sending_ = true, preview_again_ = false;
   if (status_label_ != nullptr) {
@@ -503,15 +514,36 @@ void MoveItPlugin::update_preview() {
     }
   }
   if (dragging_ && x_ != nullptr) {
-    const double pitch = pitch_->value() * 3.141592653589793 / 180.0;
-    const double yaw = std::atan2(y_->value(), x_->value() + 0.08);
-    preview.target = srf_engine::msgs::Transform{{x_->value(), y_->value(), z_->value()},
-                                     srf_engine::math::from_rpy(0.0, pitch, yaw)};
+    preview.target = srf_engine::msgs::Transform{{x_->value(), y_->value(), z_->value()}, target_orientation()};
   }
   host_->scene().set_arm_preview(preview);
   if (view_ != nullptr) {
     view_->set_arm_preview(std::move(preview));
   }
+}
+
+void MoveItPlugin::show_arm(const MoveitState& state) {
+  frame_ = state.frame;
+  if (free_ == state.rpy.has_value()) return;
+  free_ = state.rpy.has_value();
+  turn_box_->setVisible(free_);
+}
+
+void MoveItPlugin::set_target(const MoveitState& state) {
+  updating_ = true;
+  x_->setValue((*state.tcp)[0]);
+  y_->setValue((*state.tcp)[1]);
+  z_->setValue((*state.tcp)[2]);
+  pitch_->setValue(state.pitch);
+  if (state.rpy) roll_->setValue((*state.rpy)[0]), yaw_->setValue((*state.rpy)[2]);
+  if (std::isfinite(state.grip_mm)) gripper_->setValue(state.grip_mm);
+  updating_ = false;
+}
+
+// 관절이 4 개인 팔의 좌우 방향은 자리가 정한다
+srf_engine::msgs::Quaternion MoveItPlugin::target_orientation() const {
+  const double yaw = free_ ? yaw_->value() * kPi / 180.0 : std::atan2(y_->value(), x_->value() + 0.08);
+  return srf_engine::math::from_rpy(free_ ? roll_->value() * kPi / 180.0 : 0.0, pitch_->value() * kPi / 180.0, yaw);
 }
 
 void MoveItPlugin::set_target_from_current() {
@@ -525,42 +557,12 @@ void MoveItPlugin::set_target_from_current() {
   if (executing_) {
     return;
   }
-  const auto fields = parse_state_fields(state->data);
-  const auto tcp = fields.find("tcp");
-  if (tcp == fields.end()) {
+  const MoveitState now = parse_state(state->data);
+  if (!now.tcp || !std::isfinite((*now.tcp)[0])) {
     return;
   }
-  double x = 0.0;
-  double y = 0.0;
-  double z = 0.0;
-  double pitch = 0.0;
-  double grip = 0.0;
-  {
-    std::stringstream stream(tcp->second);
-    std::string item;
-    if (!std::getline(stream, item, ',') || !parse_field_double({{"v", item}}, "v", x)) {
-      return;
-    }
-    if (!std::getline(stream, item, ',') || !parse_field_double({{"v", item}}, "v", y)) {
-      return;
-    }
-    if (!std::getline(stream, item, ',') || !parse_field_double({{"v", item}}, "v", z)) {
-      return;
-    }
-  }
-  if (!parse_field_double(fields, "pitch", pitch)) {
-    return;
-  }
-  (void)parse_field_double(fields, "grip", grip);
-  updating_ = true;
-  x_->setValue(x);
-  y_->setValue(y);
-  z_->setValue(z);
-  pitch_->setValue(pitch);
-  if (std::isfinite(grip)) {
-    gripper_->setValue(grip);
-  }
-  updating_ = false;
+  show_arm(now);
+  set_target(now);
   target_initialized_ = true;
   if (host_ != nullptr) {
     host_->show_tab(view_);
@@ -664,40 +666,18 @@ void MoveItPlugin::refresh() {
   }
   load_planners();
   const auto fields = parse_state_fields(state_message->data);
-  double x = 0.0;
-  double y = 0.0;
-  double z = 0.0;
-  double pitch = 0.0;
-  double grip = 0.0;
-  bool have_tcp = false;
-  const auto tcp = fields.find("tcp");
-  if (tcp != fields.end()) {
-    std::stringstream stream(tcp->second);
-    std::string item;
-    if (std::getline(stream, item, ',') && parse_field_double({{"v", item}}, "v", x) &&
-        std::getline(stream, item, ',') && parse_field_double({{"v", item}}, "v", y) &&
-        std::getline(stream, item, ',') && parse_field_double({{"v", item}}, "v", z)) {
-      have_tcp = true;
-    }
-  }
-  if (have_tcp && parse_field_double(fields, "pitch", pitch)) {
-    (void)parse_field_double(fields, "grip", grip);
+  const MoveitState now = parse_state(state_message->data);
+  show_arm(now);
+  if (now.tcp && std::isfinite((*now.tcp)[0])) {
     current_label_->setText(QObject::tr("srf-manipulation.moveit.now_tcp_x_y_z")
-                                       .arg(x, 0, 'f', 3)
-                                       .arg(y, 0, 'f', 3)
-                                       .arg(z, 0, 'f', 3)
-                                       .arg(pitch, 0, 'f', 1)
-                                       .arg(grip, 0, 'f', 1));
+                                       .arg((*now.tcp)[0], 0, 'f', 3)
+                                       .arg((*now.tcp)[1], 0, 'f', 3)
+                                       .arg((*now.tcp)[2], 0, 'f', 3)
+                                       .arg(now.pitch, 0, 'f', 1)
+                                       .arg(now.grip_mm, 0, 'f', 1) +
+                            (now.rpy ? QString("  %1 %2°  %3 %4°").arg(QObject::tr("srf-manipulation.moveit.roll")).arg((*now.rpy)[0], 0, 'f', 1).arg(QObject::tr("srf-manipulation.moveit.yaw")).arg((*now.rpy)[2], 0, 'f', 1) : QString()));
     if (!target_initialized_ && !executing_) {
-      updating_ = true;
-      x_->setValue(x);
-      y_->setValue(y);
-      z_->setValue(z);
-      pitch_->setValue(pitch);
-      if (std::isfinite(grip)) {
-        gripper_->setValue(grip);
-      }
-      updating_ = false;
+      set_target(now);
       target_initialized_ = true;
       publish_target(true);
     }
@@ -738,7 +718,7 @@ void MoveItPlugin::refresh() {
     current_button_->setEnabled(!executing_);
     execute_button_->setEnabled(!executing_ && has_plan_);
     cancel_button_->setEnabled(executing_);
-    for (auto* spin : {x_, y_, z_, pitch_, gripper_}) {
+    for (auto* spin : {x_, y_, z_, roll_, pitch_, yaw_, gripper_}) {
       spin->setEnabled(!executing_);
     }
     cartesian_->setEnabled(!executing_);

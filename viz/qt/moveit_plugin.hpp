@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 
+#include "core/moveit_text.hpp"
 #include "srf_engine/action/action_client.hpp"
 #include "srf_manipulation/msgs.hpp"
 #include "srf_viz/qt/viz_plugin.hpp"
@@ -50,6 +51,9 @@ class MoveItPlugin final : public srf_viz::qt::VizPlugin {
   void on_target_dragged(double x, double y, double z);
   void on_pitch_dragged(double degrees);
   void on_drag_finished();
+  void show_arm(const MoveitState& state);  // 이 팔의 틀과 칸
+  void set_target(const MoveitState& state);
+  [[nodiscard]] srf_engine::msgs::Quaternion target_orientation() const;
 
   srf_viz::qt::VizHost* host_ = nullptr;
   srf_viz::qt::SceneView* view_ = nullptr;
@@ -58,6 +62,9 @@ class MoveItPlugin final : public srf_viz::qt::VizPlugin {
   QDoubleSpinBox* y_ = nullptr;
   QDoubleSpinBox* z_ = nullptr;
   QDoubleSpinBox* pitch_ = nullptr;
+  QWidget* turn_box_ = nullptr;  // 비틀기 · 좌우: 관절이 4 개가 아닌 팔만 (MoveitState::rpy)
+  QDoubleSpinBox* roll_ = nullptr;
+  QDoubleSpinBox* yaw_ = nullptr;
   QDoubleSpinBox* pitch_tolerance_ = nullptr;
   QDoubleSpinBox* gripper_ = nullptr;
   QCheckBox* cartesian_ = nullptr;
@@ -92,6 +99,8 @@ class MoveItPlugin final : public srf_viz::qt::VizPlugin {
   bool dragging_ = false;
   double last_drag_publish_ = 0.0;
   QString move_error_;  // 안 된 까닭: 다음 goal 을 보낼 때까지 moveit_status 대신 보인다
+  bool free_ = false;                // 손끝이 어느 쪽으로든 돈다
+  std::string frame_ = "base_link";  // 목표를 재는 틀
   bool executing_ = false;
   bool updating_ = false;
   bool target_initialized_ = false;

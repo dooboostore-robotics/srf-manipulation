@@ -460,8 +460,8 @@ SRF_TEST(look_around_ends_at_the_stop_event) {
     if (!instant && wait_until([&] { return handle.is_cancel_requested(); }, 3.0)) ++cancelled, result.error_code = srf_manipulation::ExecuteResult::CANCELLED;
     return result;
   });
-  srf_manipulation::MoveGroupNode move(context, "move_group", {{"look_around.joint1", std::vector<double>{0.5, -0.5}}, {"look_around.joint4", std::vector<double>{1.0}},
-                                                               {"look_around.joint2_joint3", std::vector<double>{0.0, 0.0}}, {"look_around.settle_time", 5.0}});
+  srf_manipulation::MoveGroupNode move(context, "move_group", {{"look_around.pan", std::vector<double>{0.5, -0.5}}, {"look_around.tilt", std::vector<double>{1.0}},
+                                                               {"look_around.pose", std::vector<double>(4, 0.0)}, {"look_around.settle_time", 5.0}});
   std::atomic<int> stopped{0};
   sim.subscribe<srf_engine::msgs::String>("moveit_status", [&](const srf_engine::msgs::String& message) {
     if (message.data.find("둘러보기 멈춤") != std::string::npos) ++stopped;

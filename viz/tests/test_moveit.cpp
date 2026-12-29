@@ -11,6 +11,7 @@
 #include "tui/moveit_plugin.hpp"
 #include "srf_engine/action/action_server.hpp"
 #include "srf_engine/context.hpp"
+#include "srf_engine/math.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_engine/qos.hpp"
@@ -32,6 +33,11 @@ SRF_TEST(moveit_state_is_read_like_the_web_panel) {
   CHECK(state.executing && state.has_plan && !state.error);
   CHECK_EQ(3, state.points);
   CHECK(!manip::viz::parse_state("tcp=-;executing=0").tcp.has_value());  // 손끝을 아직 모른다
+  CHECK(!manip::viz::parse_state("tcp=nan,nan,nan;pitch=nan").tcp.has_value());
+  CHECK(!state.rpy && state.frame == "base_link");
+  const auto free = manip::viz::parse_state("tcp=0.2,-0.1,0.15;pitch=90;rpy=10,-20,30;frame=arm_base;grip=10");  // 관절이 4 개가 아닌 팔
+  CHECK(free.rpy && (*free.rpy)[0] == 10.0 && (*free.rpy)[2] == 30.0);
+  CHECK(free.pitch == -20.0 && free.frame == "arm_base");
 }
 
 SRF_TEST(moveit_status_tone_and_side_radius) {
@@ -207,6 +213,31 @@ SRF_TEST(moveit_screen_plans_executes_cancels_and_asks_before_looking_around) {
   CHECK_EQ(1, fake.stops.load());
 }
 
+// 관절이 7 개인 팔: 비틀기 · 좌우도 고르고, 목표는 그 팔의 틀로 간다
+SRF_TEST(moveit_screen_turns_the_tip_of_an_arm_that_turns_any_way) {
+  srf_engine::Context context;
+  FakeMoveGroup fake(context);
+  srf_viz::tui::App app(context, {.title = "t"});
+  app.install(std::make_unique<manip::viz::MoveitTuiPlugin>());
+  srf_viz::tui::TuiDriver drive(app, 170, 40);
+  drive.press("m");
+  CHECK(until(drive, [&] { return drive.shows("Arm planning"); }));
+  drive.press("m");  // 팔이 말하기 전: 보내지 않는다
+  CHECK(until(drive, [&] { return drive.shows("waiting for the TCP"); }));
+  CHECK(fake.goals().empty());
+  CHECK(until(drive, [&] { fake.publish_state("tcp=0.2,0.3,0.1;pitch=20;rpy=10,20,-60;frame=arm_base;grip=10;points=0;index=0;executing=0;has_plan=0;err=0;touch="); return drive.shows("10° 20° -60°"); }));
+  drive.press("e");
+  CHECK(until(drive, [&] { return drive.shows("Roll (°)") && drive.shows("Yaw (°)"); }));
+  drive.press("esc").press("m");
+  CHECK(until(drive, [&] { return fake.goals().size() == 1; }));
+  if (fake.goals().empty()) return;
+  const auto goal = fake.goals().back();
+  CHECK_EQ(std::string("arm_base"), goal.target_pose.header.frame_id);
+  const auto want = srf_engine::math::from_rpy(10 * manip::viz::kPi / 180, 20 * manip::viz::kPi / 180, -60 * manip::viz::kPi / 180);
+  const auto& got = goal.target_pose.pose.orientation;
+  CHECK(std::abs(got.x * want.x + got.y * want.y + got.z * want.z + got.w * want.w) > 1.0 - 1e-6);
+}
+
 SRF_TEST(moveit_screen_shows_the_planner_the_app_uses) {
   srf_engine::Context context;
   FakeMoveGroup fake(context);
@@ -222,7 +253,7 @@ SRF_TEST(moveit_screen_shows_the_planner_the_app_uses) {
   CHECK(until(drive, [&] { return drive.shows("RRTConnect"); }));
 }
 
-// 팔 달린 App 이 둘: 정지는 기준 ★ 에게만 간다
+// 팔 달린 App 이 둘: 정지는 기준 ★ 에게만 가고, 앞 팔에 적은 목표는 다음 팔에게 가지 않는다
 SRF_TEST(moveit_screen_stops_the_arm_of_the_reference_app) {
   const auto options = [](const char* name) {
     srf_engine::Context::Options o;
@@ -249,4 +280,21 @@ SRF_TEST(moveit_screen_stops_the_arm_of_the_reference_app) {
     CHECK_EQ(other_stops, other->stops.load());
     CHECK_EQ(other_events, other->events.load());
   }
+
+  const auto look_at = [&](const std::string& name) { for (const auto& known : app.robots().names()) if (known.starts_with(name)) app.robots().set_focus(known); };
+  look_at("robot1");
+  drive.press("c").press("e");  // robot1 의 목표를 고친다
+  CHECK(until(drive, [&] { return drive.shows("Target and settings"); }));
+  for (int i = 0; i < 3; ++i) drive.press("backspace");
+  drive.type("0.3").press("enter");
+  CHECK(until(drive, [&] { return drive.shows("0.30 0.00 0.10 m"); }));
+  look_at("robot2");
+  drive.press("g");  // 바꾸자마자: robot2 의 지금 자리거나, 아직 모르면 아무것도 안 간다
+  CHECK(until(drive, [&] {
+    second.publish_state("tcp=0.12,0,0.1");
+    if (second.goals().empty()) drive.press("g");
+    return !second.goals().empty();
+  }));
+  CHECK(first.goals().empty());
+  for (const auto& goal : second.goals()) CHECK(std::abs(goal.target_pose.pose.position.x - 0.3) > 0.05);
 }

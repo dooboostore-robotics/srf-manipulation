@@ -152,6 +152,17 @@ try {
     await sleep(100);
     assert.deepEqual((await asked()).map(([method, app, { x }]) => [method, app, x]), [['moveit/send_goal', B, 0.12]]);
 
+    // an arm that does not have 4 joints turns its tip any way: roll and yaw are chosen too, in the frame of that arm
+    const shows = "['roll', 'yaw', 'x'].map((field) => document.querySelector(`srf-moveit [data-field=${field}]`).getClientRects().length > 0)";
+    assert.deepEqual(await evaluate(shows), [false, false, true]);
+    await evaluate("feed('moveit_state', { data: 'tcp=0.2,0.3,0.1;pitch=20;rpy=10,20,-60;frame=arm_base;grip=5' }); press('srf-moveit [data-press=current]'); press('srf-moveit [data-press=execute]'); 0");
+    await sleep(100);
+    assert.deepEqual(await evaluate(shows), [true, true, true]);
+    const [, , turned] = (await asked()).findLast(([method]) => method === 'moveit/send_goal');
+    assert.deepEqual([turned.roll, turned.pitch, turned.yaw, turned.frame], [10, 20, -60, 'arm_base']);
+    await evaluate("feed('moveit_state', { data: 'tcp=0.12,0,0.2;pitch=0;grip=5' }); 0");
+    assert.deepEqual(await evaluate(shows), [false, false, true]);
+
     // off the page and on it again: the same as before
     const shown = "[...document.querySelectorAll('srf-manipulator input, srf-manipulator button, srf-moveit input, srf-moveit button, srf-moveit select')].map((node) => [node.value, node.checked, node.className, node.disabled, node.textContent])";
     await evaluate("joints(5, 6, 7, 8); press('srf-moveit [data-mode=pitch]'); const speed = document.querySelector('[data-speed]'); speed.value = 60; speed.dispatchEvent(new Event('input', { bubbles: true })); 0");

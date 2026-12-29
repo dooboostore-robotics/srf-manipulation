@@ -275,3 +275,71 @@ SRF_TEST(joint_counts_servo_with_seven) {
   CHECK(distance(tip.translation, to.translation) < 1e-3);
   CHECK(angle(tip.rotation, to.rotation) < 5e-3);
 }
+
+// A row of pan for each tilt, back and forth, the other joints as in pose; then back to where it started
+SRF_TEST(joint_counts_look_around_with_seven) {
+  srf_engine::Context context;
+  srf_engine::Node sim(context, "sim");
+  std::mutex mutex;
+  std::vector<std::vector<double>> went;
+  std::string state;  // before the nodes: they still publish while they end
+  srf_engine::ActionServer<srf_manipulation::PlanGoal, srf_manipulation::PlanFeedback, srf_manipulation::PlanResult> planner(sim, srf_manipulation::PLAN_ACTION, [&](auto& handle) {
+    const auto& to = handle.goal().request.joint_goal;
+    std::lock_guard<std::mutex> lock(mutex);
+    went.emplace_back(to.begin(), to.end());
+    srf_manipulation::PlanResult result;
+    result.trajectory.points.resize(2);
+    result.trajectory.points[0].positions.assign(7, 0.0);
+    result.trajectory.points[1].positions = went.back();
+    result.goal_joints = Joints(to.begin(), to.end());
+    return result;
+  });
+  srf_engine::ActionServer<srf_manipulation::ExecuteGoal, srf_manipulation::ExecuteFeedback, srf_manipulation::ExecuteResult> executor(sim, srf_manipulation::EXECUTE_ACTION, [](auto&) { return srf_manipulation::ExecuteResult{}; });
+  using Values = std::vector<double>;
+  srf_manipulation::MoveGroupNode group(context, "move_group", {{"base_link", std::string("base")}, {"tip_link", std::string("tip")}, {"joint_names", names(7)}, {"gripper_joint", std::string()},
+                                                                {"look_around.tilt_joint", std::string("j6")}, {"look_around.pan", Values{0.5, -0.5}}, {"look_around.tilt", Values{0.2, 0.4}},
+                                                                {"look_around.pose", Values{0, 0.1, 0, 0.3, 0, 0, 0.7}}, {"look_around.settle_time", 0.0}});
+  auto states = sim.subscribe<srf_engine::msgs::String>("moveit_state", [&](const srf_engine::msgs::String& m) {
+    std::lock_guard<std::mutex> lock(mutex);
+    state = m.data;
+  });
+  sim.publish("robot_description", srf_engine::msgs::String{arm(7)}, srf_engine::QOS_LATCHED);
+  srf_engine::msgs::JointState now;
+  now.name = names(7), now.position = {0.2, 0.4, 0.3, 0.7, 0.1, 0.4, 1.0};
+  sim.publish("joint_states", now);
+  const auto says = [&] {  // the pitch alone does not say how this tip is turned
+    const auto want = math::to_rpy(chain_of(7).fk(Joints(now.position.begin(), now.position.end())).rotation);
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto at = state.find(";rpy=");
+    double roll = 0.0, pitch = 0.0, yaw = 0.0;
+    return at != std::string::npos && std::sscanf(state.c_str() + at, ";rpy=%lf,%lf,%lf;", &roll, &pitch, &yaw) == 3 &&
+           std::hypot(roll * M_PI / 180 - want.roll, pitch * M_PI / 180 - want.pitch, yaw * M_PI / 180 - want.yaw) < 1e-3;
+  };
+  CHECK(wait_until(says));
+  now.position.assign(7, 0.0);
+  sim.publish("joint_states", now);
+  CHECK(wait_until(says));
+  const auto call = [&] { return sim.call_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>("move_group/look_around", {true}); };
+  CHECK(call().success);
+  CHECK(wait_until([&] {
+    std::lock_guard<std::mutex> lock(mutex);
+    return went.size() == 5;
+  }));
+  std::lock_guard<std::mutex> lock(mutex);
+  const std::vector<Values> wanted{{0.5, 0.1, 0, 0.3, 0, 0.2, 0.7}, {-0.5, 0.1, 0, 0.3, 0, 0.2, 0.7}, {-0.5, 0.1, 0, 0.3, 0, 0.4, 0.7}, {0.5, 0.1, 0, 0.3, 0, 0.4, 0.7}, Values(7, 0.0)};
+  CHECK(went == wanted);
+}
+
+SRF_TEST(joint_counts_look_around_says_what_is_missing) {
+  using Values = std::vector<double>;
+  const auto answer = [&](std::map<std::string, srf_engine::ParamValue> parameters) {
+    parameters.insert({{"joint_names", names(7)}, {"look_around.pan", Values{0.5}}, {"look_around.tilt", Values{0.2}}});
+    srf_engine::Context context;
+    srf_engine::Node sim(context, "sim");
+    srf_manipulation::MoveGroupNode group(context, "move_group", parameters);
+    return sim.call_service<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>("move_group/look_around", {true}).success;
+  };
+  CHECK(!answer({{"look_around.pose", Values(4, 0.0)}}));                                                  // 7 joints
+  CHECK(!answer({{"look_around.pose", Values(7, 0.0)}, {"look_around.tilt_joint", std::string("j1")}}));   // the pan joint
+  CHECK(!answer({{"look_around.pose", Values(7, 0.0)}, {"look_around.tilt_joint", std::string("no")}}));
+}

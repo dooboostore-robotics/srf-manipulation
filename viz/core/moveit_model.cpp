@@ -9,6 +9,7 @@
 #include "srf_manipulation/msgs.hpp"
 #include "srf_viz/core/bus.hpp"
 #include "srf_viz/core/frames.hpp"
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/core/point_boxes.hpp"
 #include "srf_viz/core/store.hpp"
 #include "srf_engine/qos.hpp"
@@ -68,6 +69,7 @@ MoveitState MoveitModel::state() const {
 }
 
 void MoveitModel::follow_current() {
+  if (const std::string app = bus_.robots().label(bus_.robots().focus()); app != setup_app_) setup_app_ = app, edited_ = false;
   if (edited_) return;
   const auto now = state();
   if (!now.tcp) return;
@@ -75,6 +77,7 @@ void MoveitModel::follow_current() {
   setup_.y = (*now.tcp)[1];
   setup_.z = (*now.tcp)[2];
   setup_.pitch = now.pitch;
+  if (now.rpy) setup_.roll = (*now.rpy)[0], setup_.yaw = (*now.rpy)[2];
 }
 
 void MoveitModel::use_current_pose() {
@@ -116,6 +119,8 @@ core::Task<msgs::String> MoveitModel::set_planner(const std::string& type) {
 }
 
 core::Task<std::string> MoveitModel::send(bool plan_only, const std::string& pose) {
+  follow_current();
+  if (pose.empty() && !state().tcp) return bus_.run([] { return std::string(srf_viz::tr("srf-manipulation.moveit.now_waiting_for_the_tcp")); });  // 팔이 어떻게 도는지 아직 모른다
   const auto to = bus_.robots().target();
   MoveGroupGoal request = goal(plan_only, pose);
   return bus_.run([actions = actions_, request = std::move(request), to] { return actions->move(request, to); });
@@ -142,9 +147,11 @@ MoveGroupGoal MoveitModel::goal(bool plan_only, const std::string& pose) const {
   MoveGroupGoal goal;
   goal.preset = pose;  // 자세 이름이 있으면 목표 칸은 안 쓰인다
   if (pose.empty()) {
-    goal.target_pose.header = msgs::Header{0.0, "base_link"};
+    const auto now = state();
+    const double yaw = now.rpy ? setup_.yaw * kPi / 180.0 : std::atan2(setup_.y, setup_.x);  // 관절 4 개: 화면이 joint1 축에서 잰다
+    goal.target_pose.header = msgs::Header{0.0, now.frame};
     goal.target_pose.pose.position = {setup_.x, setup_.y, setup_.z};
-    goal.target_pose.pose.orientation = srf_engine::math::from_rpy(0.0, setup_.pitch * kPi / 180.0, std::atan2(setup_.y, setup_.x));  // 화면이 joint1 축에서 잰다
+    goal.target_pose.pose.orientation = srf_engine::math::from_rpy(now.rpy ? setup_.roll * kPi / 180.0 : 0.0, setup_.pitch * kPi / 180.0, yaw);
   }
   goal.plan_only = plan_only;
   goal.cartesian = setup_.cartesian;

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -21,6 +22,7 @@
 
 #include "srf_engine/action/action_server.hpp"
 #include "srf_engine/context.hpp"
+#include "srf_engine/math.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/net/net_peer.hpp"
 #include "srf_engine/node.hpp"
@@ -72,7 +74,8 @@ struct Robot {
       msgs::JointState joints;
       joints.name = {"joint1"}, joints.position = {0.0};
       node.publish("joint_states", joints);
-      node.publish("moveit_state", msgs::String{"tcp=0.2,0,0.1;pitch=0;grip=10;points=0;index=0;executing=0;has_plan=0;err=0;touch="});
+      std::lock_guard<std::mutex> lock(mutex);
+      node.publish("moveit_state", msgs::String{state});
     });
   }
   template <class Read>
@@ -89,6 +92,7 @@ struct Robot {
   std::atomic<bool> moving{false};  // 자세로 가는 중: 취소할 때까지 끝나지 않는다
   std::mutex mutex;
   std::string planner;
+  std::string state = "tcp=0.2,0,0.1;pitch=0;grip=10;points=0;index=0;executing=0;has_plan=0;err=0;touch=";
   std::vector<manip::MoveGroupGoal> goals;
   srf_engine::Context context;
   srf_engine::Node node{context, "arm"};
@@ -158,6 +162,36 @@ TEST(qt_planner_box_shows_and_switches_the_planner_of_the_app) {
 
   robot.locked([&] { return robot.planner = "arm/Cartesian"; });  // 다른 화면이 바꿨다
   CHECK(until([&] { return shows("arm/Cartesian", "a line"); }));
+}
+
+// 관절이 7 개인 팔: 비틀기 · 좌우 칸이 나오고, 목표는 그 팔의 틀로 간다
+TEST(qt_moveit_panel_turns_the_tip_of_an_arm_that_turns_any_way) {
+  manip::register_codecs();
+  Robot robot;
+  robot.locked([&] { return robot.state = "tcp=0.2,0.3,0.1;pitch=20;rpy=10,20,-60;frame=arm_base;grip=10;points=0;index=0;executing=0;has_plan=0;err=0;touch="; });
+  auto o = options("viz");
+  o.network.add_server("127.0.0.1", robot.context.peer_network()->port());
+  srf_engine::Context viz(o);
+  srf_viz::qt::VizWindow window(viz);
+  srf_viz::qt::VizPluginRegistry registry;
+  manip::viz::register_qt_plugins(registry, {"moveit"});
+  window.load_plugins(registry, {"moveit"});
+  window.show();
+  auto* yaw = window.findChild<QDoubleSpinBox*>("moveitYaw");
+  CHECK(!yaw->isVisibleTo(&window));  // 관절이 4 개인 팔에는 없다: 말하기 전에도
+  const auto last = [&](double degrees) {
+    return until([&] { return robot.locked([&] {
+      if (robot.goals.empty() || robot.goals.back().target_pose.header.frame_id != "arm_base") return false;
+      const auto want = srf_engine::math::from_rpy(10 * M_PI / 180, 20 * M_PI / 180, degrees * M_PI / 180);
+      const auto& got = robot.goals.back().target_pose.pose.orientation;
+      return std::abs(got.x * want.x + got.y * want.y + got.z * want.z + got.w * want.w) > 1.0 - 1e-6;
+    }); });
+  };
+  CHECK(last(-60));  // 지금 손끝으로 미리 보기
+  CHECK(yaw->isVisibleTo(&window));
+  CHECK(yaw->value() == -60.0);
+  yaw->setValue(45.0);
+  CHECK(last(45));
 }
 
 TEST(qt_planner_box_shows_the_planner_of_the_reference_app) {

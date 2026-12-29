@@ -74,10 +74,12 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
               const double y = params["y"].as_double();
               const double z = params["z"].as_double(0.32);
               const double pitch = params["pitch"].as_double() * 3.14159265358979323846 / 180.0;
-              const double yaw = params["yaw"].as_double(std::atan2(y, x));  // 화면이 URDF 의 joint1 축에서 잰다
-              goal.target_pose.header = srf_engine::msgs::Header{context.now(), "base_link"};
+              const double roll = params["roll"].as_double() * 3.14159265358979323846 / 180.0;  // 관절이 4 개가 아닌 팔만
+              const double yaw = params["yaw"].as_double(std::atan2(y, x) * 180.0 / 3.14159265358979323846) * 3.14159265358979323846 / 180.0;  // 4 개면 화면이 URDF 의 joint1 축에서 잰다
+              const std::string frame = params["frame"].as_string();
+              goal.target_pose.header = srf_engine::msgs::Header{context.now(), frame.empty() ? "base_link" : frame};
               goal.target_pose.pose.position = {x, y, z};
-              goal.target_pose.pose.orientation = srf_engine::math::from_rpy(0.0, pitch, yaw);
+              goal.target_pose.pose.orientation = srf_engine::math::from_rpy(roll, pitch, yaw);
             }
             state->handle = state->client->send_goal(
                 goal, [notify](const MoveGroupFeedback& feedback) {
