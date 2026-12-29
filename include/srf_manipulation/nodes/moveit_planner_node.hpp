@@ -14,6 +14,7 @@
 #include "srf_manipulation/arm_chain.hpp"
 #include "srf_manipulation/msgs.hpp"
 #include "srf_engine/node.hpp"
+#include "srf_engine/plugin/plugin_slot.hpp"
 
 #include "srf_manipulation/kinematics/kinematics_plugins.hpp"
 #include "srf_manipulation/planners/planner_manager.hpp"

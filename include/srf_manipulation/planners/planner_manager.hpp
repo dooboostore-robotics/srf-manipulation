@@ -11,7 +11,8 @@
 
 #include "srf_manipulation/arm_chain.hpp"
 #include "srf_engine/node.hpp"
-#include "srf_engine/plugin.hpp"
+#include "srf_engine/plugin/plugin.hpp"
+#include "srf_engine/plugin/plugin_registry.hpp"
 #include "srf_engine/util/i18n.hpp"
 
 // MoveIt의 PlannerManager 플러그인 흉내.

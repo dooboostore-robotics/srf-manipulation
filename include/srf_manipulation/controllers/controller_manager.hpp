@@ -9,7 +9,8 @@
 #include "srf_engine/action.hpp"
 #include "srf_engine/msgs/control_msgs.hpp"
 #include "srf_engine/node.hpp"
-#include "srf_engine/plugin.hpp"
+#include "srf_engine/plugin/plugin.hpp"
+#include "srf_engine/plugin/plugin_registry.hpp"
 
 // MoveIt의 MoveItControllerManager 플러그인 흉내.
 //   move_group이 만든 궤적을 control 컨트롤러(JTC)의 FollowJointTrajectory 액션으로 보낸다.

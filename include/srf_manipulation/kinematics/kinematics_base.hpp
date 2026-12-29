@@ -9,7 +9,8 @@
 
 #include "srf_manipulation/arm_chain.hpp"
 #include "srf_engine/node.hpp"
-#include "srf_engine/plugin.hpp"
+#include "srf_engine/plugin/plugin.hpp"
+#include "srf_engine/plugin/plugin_registry.hpp"
 
 // MoveIt의 kinematics_base 플러그인 흉내.
 //   move_group은 URDF 체인을 만들고, IK/FK는 이 플러그인에 맡긴다.
