@@ -36,7 +36,7 @@ flowchart TD
 
 ## Obstacles from the 3D map
 
-With `read_esdf_world: true` (default `false`) `moveit_planner` asks `esdf_service_name` (`nvblox_msgs/srv/EsdfAndGradients`, served by `EsdfNode` of srf-point-cloud-reconstruction) for a box around the arm on every plan, and builds a planning scene ([`planning_scene.hpp`](../../include/srf_manipulation/planning_scene.hpp)). In this order a cell is:
+With `read_esdf_world: true` (default `false`) `moveit_planner` asks `esdf_service_name` (`srf_msgs/srv/EsdfAndGradients`, served by `EsdfNode` of srf-point-cloud-reconstruction) for a box around the arm on every plan, and builds a planning scene ([`planning_scene.hpp`](../../include/srf_manipulation/planning_scene.hpp)). In this order a cell is:
 
 1. **free** inside the robot's present body and one cell around it,
 2. **blocked** by an object, or within `collision_padding` of one, also where the robot has passed before,

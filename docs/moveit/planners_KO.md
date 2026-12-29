@@ -36,7 +36,7 @@ flowchart TD
 
 ## 3D 지도의 장애물
 
-`read_esdf_world: true` (기본 `false`) 면 `moveit_planner` 가 계획할 때마다 `esdf_service_name` (`nvblox_msgs/srv/EsdfAndGradients`, srf-point-cloud-reconstruction 의 `EsdfNode` 가 답한다) 에 팔 둘레의 상자를 달라고 해서 planning scene 을 만든다 ([`planning_scene.hpp`](../../include/srf_manipulation/planning_scene.hpp)). 칸은 이 차례로 정해진다.
+`read_esdf_world: true` (기본 `false`) 면 `moveit_planner` 가 계획할 때마다 `esdf_service_name` (`srf_msgs/srv/EsdfAndGradients`, srf-point-cloud-reconstruction 의 `EsdfNode` 가 답한다) 에 팔 둘레의 상자를 달라고 해서 planning scene 을 만든다 ([`planning_scene.hpp`](../../include/srf_manipulation/planning_scene.hpp)). 칸은 이 차례로 정해진다.
 
 1. 로봇의 지금 몸 안과 그 둘레 한 칸은 **비었다**.
 2. 물체이거나 물체에서 `collision_padding` 안이면 **막혔다**. 로봇이 지나온 자리라도 그렇다.

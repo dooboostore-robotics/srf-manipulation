@@ -8,7 +8,7 @@
 
 #include "srf_engine/qos.hpp"
 #include "srf_engine/math.hpp"
-#include "srf_engine/msgs/nvblox_msgs.hpp"
+#include "srf_engine/msgs/srf_msgs.hpp"
 #include "srf_engine/urdf.hpp"
 #include "srf_engine/util/strings.hpp"
 
@@ -436,16 +436,16 @@ void MoveItPlannerNode::on_joint_states(const srf_engine::msgs::JointState& mess
 
 // 지금의 지도 · 몸 · 지나온 곳으로 계획 장면을 만든다. 하나라도 모르면 nullptr 과 까닭
 std::unique_ptr<PlanningScene> MoveItPlannerNode::planning_scene(const srf_manipulation::PlanGoal& goal, std::string& error) {
-  namespace nvblox = srf_engine::msgs::nvblox_msgs;
+  namespace srf_msgs = srf_engine::msgs::srf_msgs;
   const auto &center = grid_center_m_.value(), &size = grid_size_m_.value();
   if (center.size() != 3 || size.size() != 3) return error = "grid_center_m · grid_size_m 이 없다", nullptr;
   try {
     const auto middle = srf_engine::math::apply(tf_buffer_.lookup_transform(world_frame_.value(), base_link_.value()).transform, srf_engine::msgs::Vector3{center[0], center[1], center[2]});
-    nvblox::EsdfAndGradientsRequest request;
+    srf_msgs::EsdfAndGradientsRequest request;
     request.frame_id = world_frame_.value();
     request.aabb_min_m = {middle.x - size[0] / 2, middle.y - size[1] / 2, middle.z - size[2] / 2};
     request.aabb_size_m = {size[0], size[1], size[2]};
-    const auto esdf = call_service<nvblox::EsdfAndGradientsRequest, nvblox::EsdfAndGradientsResponse>(esdf_service_name_.value(), request);
+    const auto esdf = call_service<srf_msgs::EsdfAndGradientsRequest, srf_msgs::EsdfAndGradientsResponse>(esdf_service_name_.value(), request);
     const auto& array = esdf.esdf_and_gradients;
     if (!esdf.success || array.dim.size() != 3) return error = "3D 지도가 아직 없다", nullptr;
     if (now() - esdf.header.stamp > esdf_max_age_.value()) return error = "3D 지도가 오래됐다 — 카메라가 멈췄나 (esdf_max_age)", nullptr;

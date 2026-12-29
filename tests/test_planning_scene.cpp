@@ -7,7 +7,7 @@
 
 #include "srf_engine/action/action_client.hpp"
 #include "srf_engine/context.hpp"
-#include "srf_engine/msgs/nvblox_msgs.hpp"
+#include "srf_engine/msgs/srf_msgs.hpp"
 #include "srf_manipulation/nodes/moveit_planner_node.hpp"
 #include "srf_manipulation/planning_scene.hpp"
 #include "test_framework.hpp"
@@ -137,9 +137,9 @@ struct Rig {  // 지도 서비스 · TF · joint_states 를 흉내낸 계획 노
   double stamp_offset = 0.0;
   std::unique_ptr<srf_manipulation::MoveItPlannerNode> planner;
   explicit Rig(std::map<std::string, srf_engine::ParamValue> more = {}) {
-    namespace nvblox = srf_engine::msgs::nvblox_msgs;
-    world.create_service<nvblox::EsdfAndGradientsRequest, nvblox::EsdfAndGradientsResponse>("esdf/get_esdf_and_gradient", [this](const nvblox::EsdfAndGradientsRequest& request) {
-      nvblox::EsdfAndGradientsResponse out;
+    namespace srf_msgs = srf_engine::msgs::srf_msgs;
+    world.create_service<srf_msgs::EsdfAndGradientsRequest, srf_msgs::EsdfAndGradientsResponse>("esdf/get_esdf_and_gradient", [this](const srf_msgs::EsdfAndGradientsRequest& request) {
+      srf_msgs::EsdfAndGradientsResponse out;
       out.header = {world.now() + stamp_offset, request.frame_id};
       out.origin_m = {-0.5, -0.5, -0.3}, out.voxel_size_m = 0.01F, out.success = true;
       out.esdf_and_gradients.dim = {{"x", 100, 1000000}, {"y", 100, 10000}, {"z", 100, 100}};
