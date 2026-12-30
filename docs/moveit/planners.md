@@ -85,7 +85,7 @@ Simulation on a laptop, 2026-12-24 (`srf-examples/tests/arm-planning`): a Turtle
 - `smallest_piece` drops small floating pieces of the map. It hides false cells of the depth camera, and could hide a real small thing: do not switch it on for a real robot without measuring that.
 - No numbers yet: `swept_free` without `smallest_piece`, and grasping with `allowed_touch_objects`.
 
-An arm fixed to a bench (`srf-examples/tests/manipulator`, simulation, 2026-12-27): 8 benches with different objects, 29 ways, `unseen_space: free`, after looking around from 29 poses. Contact is what MuJoCo saw.
+An arm fixed to a bench (`srf-examples/examples/manipulator`, simulation, 2026-12-27): 8 benches with different objects, 29 ways, `unseen_space: free`, after looking around from 29 poses. Contact is what MuJoCo saw.
 
 | Planner | Reached | Refused | Missed | Touched | Planning, mean | Motion, mean |
 |---|---|---|---|---|---|---|
