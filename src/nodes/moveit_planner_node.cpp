@@ -619,7 +619,7 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
   result.cartesian = planned.trajectory.cartesian;
   result.fallback = planned.trajectory.fallback;
   result.planner_type = selected->type();
-  result.trajectory.header = srf_engine::msgs::Header{now(), base_link_.value()};
+  result.trajectory.header = srf_engine::msgs::Header{0.0, base_link_.value()};  // 0: 보내는 때 시작 (MoveIt 도 그렇다). 계획한 시각을 적으면 제어기가 지난 점을 건너뛴다
   result.trajectory.joint_names = joint_names_.value();
   const bool with_gripper = !gripper_joint_.value().empty();
   if (with_gripper) result.trajectory.joint_names.push_back(gripper_joint_.value());
