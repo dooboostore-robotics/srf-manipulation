@@ -2,8 +2,11 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,7 +15,9 @@
 #include "srf_engine/context.hpp"
 #include "srf_engine/math.hpp"
 #include "srf_engine/msgs.hpp"
+#include "srf_engine/net/message_origin.hpp"
 #include "srf_engine/net/net_protocol.hpp"
+#include "srf_engine/net/origin_state.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_manipulation/codecs.hpp"
 #include "srf_manipulation/move_failure.hpp"
@@ -30,10 +35,17 @@ using srf_viz::web::WebRpc;
 using MoveClient = srf_engine::ActionClient<MoveGroupGoal, MoveGroupFeedback, MoveGroupResult>;
 using MoveHandle = srf_engine::ClientGoalHandle<MoveGroupGoal, MoveGroupFeedback, MoveGroupResult>;
 
+// 지금 부르기의 대상 App ("이름#id 16자리"). 0 = 모른다: App 을 고르지 않았거나 이름만 적었다
+std::uint64_t called_app() {
+  const auto& target = srf_engine::net::detail::publish_target();
+  return target.entries().size() == 1 && target.entries().front().id_digits == 16 ? target.entries().front().id : 0;
+}
+
 struct MoveState {
   explicit MoveState(srf_engine::Context& context) : client(std::make_shared<MoveClient>(context, MOVE_ACTION)) {}
   std::shared_ptr<MoveClient> client;
   std::shared_ptr<MoveHandle> handle;
+  std::uint64_t app = 0;  // handle 을 시킨 App (called_app)
   bool active = false;
   std::chrono::steady_clock::time_point active_since;
   std::mutex mutex;
@@ -42,9 +54,9 @@ struct MoveState {
 // moveit/*: move_action · scrub · 플래너 목록 · 팔 둘레 보기. MoveIt · Manipulator 패널이 같이 쓴다 (둘 다 더하면 뒤엣것이 갈아 끼운다)
 void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
   auto state = std::make_shared<MoveState>(context);
-  rpc.add("moveit/send_goal",
+  rpc.add_action("moveit/send_goal",
           [state, &context](const srf_engine::Json& params,
-                            const WebRpc::Notify& notify) {
+                            const WebRpc::Feedback& feedback) -> WebRpc::Goal {
             std::lock_guard<std::mutex> lock(state->mutex);
             // result 이벤트가 늦게 와도 다음 요청에서 상태를 정리한다.
             if (state->active &&
@@ -57,7 +69,7 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
               srf_engine::Json result = srf_engine::Json::object();
               result["accepted"] = false;
               result["error"] = "busy";
-              return result;
+              return {result, {}};
             }
             MoveGroupGoal goal;
             goal.preset = params["preset"].as_string();
@@ -82,41 +94,40 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
               goal.target_pose.pose.orientation = srf_engine::math::from_rpy(roll, pitch, yaw);
             }
             state->handle = state->client->send_goal(
-                goal, [notify](const MoveGroupFeedback& feedback) {
-                  srf_engine::Json event = srf_engine::Json::object();
-                  event["progress"] = feedback.progress;
-                  event["state"] = feedback.state;
-                  notify("moveit/feedback", event);
+                goal, [feedback](const MoveGroupFeedback& now) {
+                  srf_engine::Json json = srf_engine::Json::object();
+                  json["progress"] = now.progress;
+                  json["state"] = now.state;
+                  feedback(json);
                 });
+            state->app = called_app();  // 보내기가 던지면 handle 은 앞의 목표 그대로다
             srf_engine::Json result = srf_engine::Json::object();
             result["goal_id"] = state->handle->goal_id();
             result["accepted"] = state->handle->status() != srf_engine::GoalStatus::Rejected;
             state->active = state->handle->status() == srf_engine::GoalStatus::Accepted;
             state->active_since = std::chrono::steady_clock::now();
-            return result;
-          });
-
-  // {goal_id} → {done, error}: 끝났는지 · 왜 안 됐는지. 화면이 끝날 때까지 되묻는다 (move_group.ts 의 goalError)
-  rpc.add_query("moveit/get_result",
-          [state](const srf_engine::Json& params, const WebRpc::Notify&) {
-            std::lock_guard<std::mutex> lock(state->mutex);
-            srf_engine::Json result = srf_engine::Json::object();
-            const bool current = state->handle && state->handle->goal_id() == params["goal_id"].as_string();  // 아니면 다음 goal 이 갈아 끼웠다
-            const bool done = !current || state->handle->status() != srf_engine::GoalStatus::Accepted;
-            result["done"] = done;
-            result["error"] = current && done ? move_failure(state->handle->result(0.0)) : std::string();
-            return result;
+            if (!result["accepted"].as_bool()) return {result, {}};
+            return {result, [handle = state->handle]() -> std::optional<srf_engine::Json> {
+              const auto end = handle->result(0.0);
+              if (end.status == srf_engine::GoalStatus::Accepted) return std::nullopt;
+              if (const std::string why = move_failure(end); !why.empty()) throw std::runtime_error(why);
+              return srf_engine::Json::object();
+            }};
           });
 
   rpc.add_stop("moveit/cancel",
           [state](const srf_engine::Json& params, const WebRpc::Notify&) {
             std::lock_guard<std::mutex> lock(state->mutex);
-            std::string goal_id = params["goal_id"].as_string();
-            if (goal_id.empty() && state->handle) {
-              goal_id = state->handle->goal_id();
-            }
+            const std::string goal_id = params["goal_id"].as_string();
             srf_engine::Json result = srf_engine::Json::object();
-            result["ok"] = !goal_id.empty() && state->client->cancel(goal_id);
+            // 번호가 없으면 (새로 고친 화면) 마지막 목표를. 그것이 다른 App 에서 가는 중이면 취소하지 않고 어디인지 알린다: 남의 목표일 수 있다
+            const auto asked = called_app();
+            if (goal_id.empty() && state->handle && state->handle->status() == srf_engine::GoalStatus::Accepted && asked != 0 && state->app != 0 && asked != state->app) {
+              result["ok"] = false;
+              result["app"] = srf_engine::net::app_tag(srf_engine::net::app_name(state->app), state->app, 16);
+              return result;
+            }
+            result["ok"] = goal_id.empty() ? state->handle && state->handle->cancel() : state->client->cancel(goal_id);
             if (result["ok"].as_bool()) {
               state->active = false;
             }

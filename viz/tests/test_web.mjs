@@ -9,7 +9,7 @@ if (!hasChrome()) { console.log('skipped: no Chrome'); process.exit(77); }
 const A = 'robot_a#aaaaaaaaaaaaaaaa', B = 'robot_b#bbbbbbbbbbbbbbbb';
 const TEXTS = { en: { refused: 'torque not changed: motor 2 is hot', off: 'Torque off', on: 'Torque on' }, ko: { refused: '토크를 바꾸지 못했다: motor 2 is hot', off: '토크 꺼짐', on: '토크 켜짐' } };
 const PAGE = `{
-  Object.assign(globalThis, { star: '${A}', sent: [], asked: [], toasts: [], refuse: '', slow: 0 });
+  Object.assign(globalThis, { star: '${A}', sent: [], asked: [], toasts: [], refuse: '', slow: 0, elsewhere: '', over: undefined });
   const { host, state } = srfViz;
   const topics = document.querySelector('#app').simpleApplication.sim(Symbol.for('TopicService'));
   globalThis.feed = (topic, message) => topics.arrived(topic, star, message);
@@ -21,10 +21,13 @@ const PAGE = `{
     asked.push([method, app, params]);
     const said = refuse;
     await new Promise((ok) => setTimeout(ok, slow));
-    return method.startsWith('arm/set_torque') && said ? { success: false, message: said } : method === 'moveit/get_result' ? { done: true, error: '' } : { success: true, ok: true, accepted: true, goal_id: 'goal of ' + app, message: 'done' };
+    if (method === 'moveit/cancel' && elsewhere) return { ok: false, app: elsewhere };
+    return method.startsWith('arm/set_torque') && said ? { success: false, message: said } : { success: true, ok: true, accepted: true, goal_id: 'goal of ' + app, message: 'done' };
   };
   host.reference = () => star;
   host.rpc = (method, params, timeout, app = star) => answer(method, app, params);
+  host.sendGoal = async (action, goal, { app }) => ({ ...await answer(action, app, goal), result: over ? new Promise((ok) => { over = ok; }) : Promise.resolve({}) });
+  host.cancelGoal = (action, params, { app }) => answer(action, app, params);
   host.stopArm = () => answer('arm/stop', star);
   host.resetArm = (target) => answer('arm/reset', star, { target });
   host.toast = (text) => toasts.push(typeof text === 'string' ? text : text.in[document.documentElement.lang] ?? text.in.en);
@@ -47,7 +50,7 @@ try {
     const page = await open(`${server.url}?debug&lang=${lang}`);
     const { evaluate } = page;
     const until = async (is) => { for (let i = 0; i < 100; ++i) { if (await evaluate(is).catch(() => false)) return; await sleep(100); } assert.fail('never: ' + is); };
-    const take = async () => evaluate('sent.splice(0)'), asked = async () => evaluate("asked.splice(0).filter(([method]) => !method.startsWith('moveit/list') && method !== 'moveit/get_result')");
+    const take = async () => evaluate('sent.splice(0)'), asked = async () => evaluate("asked.splice(0).filter(([method]) => !method.startsWith('moveit/list'))");
     /** what still goes out from now on */
     const later = async () => { await evaluate('sent.length = 0; 0'); await sleep(400); return take(); };
     const read = (selector) => evaluate(`(() => { const node = document.querySelector('${selector}'); return (node.querySelector('[lang=${lang}]') ?? node).textContent; })()`);  // the tab may be a hidden one: no innerText
@@ -271,6 +274,18 @@ try {
         await evaluate(`${state} press('srf-manipulation-moveit [data-press=current]'); ${state} 0`);
       }
     }
+
+    // Cancel is for the goal of this panel while it is on its way, then for the last one of any panel (no number). The last one is at another robot: said
+    const cancelled = async () => { await asked(); await evaluate("press('srf-manipulation-moveit [data-press=cancel]'); 0"); await sleep(100); return (await asked()).filter(([method]) => method === 'moveit/cancel').map(([, app, { goal_id }]) => [app, goal_id]); };
+    await evaluate(`over = () => {}; look('${A}'); joints(10, 20, 30, 40); feed('moveit_state', { data: 'tcp=0.2,0.1,0.15;pitch=20;frame=arm_base;grip=5' }); press('srf-manipulation-moveit [data-press=execute]'); 0`);
+    await sleep(300);
+    assert.deepEqual(await cancelled(), [[A, 'goal of ' + A]]);
+    await evaluate('over({}); over = undefined; 0');
+    assert.deepEqual(await cancelled(), [[A, '']]);
+    await evaluate(`elsewhere = '${B}'; 0`);
+    assert.deepEqual(await cancelled(), [[A, '']]);
+    assert.match(await read('srf-manipulation-moveit [data-line=status]'), /robot_b#bbbbbb/);
+    await evaluate("elsewhere = ''; 0");
 
     // off the page and on it again: the same as before
     const shown = "[...document.querySelectorAll('srf-manipulation-manipulator input, srf-manipulation-manipulator button, srf-manipulation-moveit input, srf-manipulation-moveit button, srf-manipulation-moveit select')].map((node) => [node.value, node.checked, node.className, node.disabled, node.textContent])";

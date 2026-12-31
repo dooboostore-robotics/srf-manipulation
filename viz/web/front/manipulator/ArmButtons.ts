@@ -1,5 +1,5 @@
 import { t } from 'srf-viz/i18n';
-import { goalError } from '../move_group.ts';
+import { goalError, progressText } from '../move_group.ts';
 import type { HandControl } from './HandControl.ts';
 import { RESET_TARGETS } from './joints.ts';
 import type { Manipulator } from './Manipulator.ts';
@@ -47,12 +47,12 @@ export class ArmButtons {
     if (!why && now !== control.halts) return;  // stopped, or another robot, before it was sent
     let problem: SrfViz.Said = why && t('srf-manipulation.manipulator.torque_not_changed_2', t(why));
     if (!why) try {
-      const response = await host.rpc('moveit/send_goal', { preset: name, plan_only: false, cartesian: false, grip: -1 }, undefined, app);
-      if (now !== control.halts && response.accepted) void host.rpc('moveit/cancel', { goal_id: response.goal_id }, undefined, app).catch(() => {});  // stopped while it was on its way
+      const response = await host.sendGoal('moveit/send_goal', { preset: name, plan_only: false, cartesian: false, grip: -1 }, { app, feedback: (now) => { if (mine === robot.turn) panel.tell(`${name} → MoveIt: ${progressText(now)}`); } });
+      if (now !== control.halts && response.accepted) void host.cancelGoal('moveit/cancel', { goal_id: response.goal_id }, { app }).catch(() => {});  // stopped while it was on its way
       if (mine !== robot.turn) return;
       control.halt();
       if (response.accepted) panel.tell(`${name} → MoveIt`);
-      const error = response.accepted ? await goalError(host, response.goal_id) : response.error || t('srf-manipulation.common.goal_rejected');
+      const error = response.accepted ? await goalError(response) : response.error || t('srf-manipulation.common.goal_rejected');
       if (error) problem = t((tr) => `${name}: ${tr(error)}`);
     } catch (error) {
       problem = t('srf-manipulation.common.moveit_failed_2', (error as Error).message);

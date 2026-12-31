@@ -1,6 +1,6 @@
 import { t, tr } from 'srf-viz/i18n';
 import type { ManipulatorApi } from '../manipulator/ManipulatorHost.ts';
-import { goalError, setTorque } from '../move_group.ts';
+import { goalError, progressText, setTorque } from '../move_group.ts';
 import type { MoveIt } from './MoveIt.ts';
 import type { MoveItHost } from './MoveItHost.ts';
 import type { Target } from './Target.ts';
@@ -12,7 +12,7 @@ export class Goals {
   ready = false;
   /** where the target is measured: the base of the arm */
   frame = '';
-  private goal = { id: '', app: '' };  // the last one that was taken, for Cancel
+  private goal = { id: '', app: '' };  // the last one that was taken and is not over, for Cancel
   private cancels = 0;
   private previewTimer = 0;
   private scrubTimer = 0;
@@ -53,12 +53,15 @@ export class Goals {
         return;
       }
       if (!here() || before !== this.ended) return;  // another robot, or stopped, before it was sent
-      const response = await host.rpc('moveit/send_goal', params, undefined, app);
-      if (response.accepted) this.goal = { id: response.goal_id, app };
-      if (response.accepted && before !== this.ended) void host.rpc('moveit/cancel', { goal_id: this.goal.id }, undefined, app).catch(() => {});  // cancelled while it was on its way
+      const response = await host.sendGoal('moveit/send_goal', params, { app, feedback: (now) => { if (here()) panel.tell(`MoveIt: ${progressText(now)}`, 'warn'); } });
+      if (response.accepted) {
+        const goal = this.goal = { id: response.goal_id, app };
+        void goalError(response).then(() => { if (this.goal === goal) this.goal = { id: '', app: '' }; });  // then Cancel is for the last goal of any panel
+        if (before !== this.ended) void host.cancelGoal('moveit/cancel', { goal_id: goal.id }, { app }).catch(() => {});  // cancelled while it was on its way
+      }
       if (!here()) return;
       if (!response.accepted) return panel.tell(t((tr) => `MoveIt: ${response.error || tr('srf-manipulation.common.goal_rejected')}`), 'warn');
-      const error = await goalError(host, response.goal_id);
+      const error = await goalError(response);
       if (error && here() && !panel.tells(error.replace(/ \(error_code \d+\)$/, ''))) panel.tell(t('srf-manipulation.common.moveit_failed_2', error), 'bad');  // moveit_status may have said it already
     } catch (error) {
       if (here()) panel.tell(t('srf-manipulation.common.moveit_failed_2', (error as Error).message), 'bad');
@@ -85,8 +88,8 @@ export class Goals {
     const { host, panel, goal } = this;
     ++this.cancels;
     try {
-      const response = await host.rpc('moveit/cancel', { goal_id: goal.id }, undefined, goal.id ? goal.app : host.reference());
-      panel.tell(response.ok ? t('srf-manipulation.moveit.cancelling') : t('srf-manipulation.moveit.there_is_no_goal_to'), response.ok ? 'warn' : 'bad');
+      const response = await host.cancelGoal('moveit/cancel', { goal_id: goal.id }, { app: goal.id ? goal.app : host.reference() });
+      panel.tell(response.ok ? t('srf-manipulation.moveit.cancelling') : response.app ? t('srf-manipulation.moveit.the_goal_is_at_another', host.appLabel(response.app)) : t('srf-manipulation.moveit.there_is_no_goal_to'), response.ok ? 'warn' : 'bad');
     } catch (error) {
       panel.tell(t('srf-manipulation.moveit.not_cancelled', (error as Error).message), 'bad');
     }

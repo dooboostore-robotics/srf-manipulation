@@ -99,7 +99,6 @@ export class MoveItPlugin implements SrfViz.PluginDefinition {
   private listen() {
     const { host, panel } = this;
     onMoveGroup(host, (robot) => panel.poses(robot.poses, robot.readsWorld));
-    host.onEvent('moveit/feedback', (params) => panel.tell(`MoveIt: ${params.state || '-'} ${Math.round((params.progress || 0) * 100)}%`, 'warn'));
     host.onTopic('moveit_status', (message) => {
       const text = message.data || '-';
       const level = /fail|error|reject|abort/i.test(text) ? 'bad' : /ok|done|succeed|ready|완료/i.test(text) ? 'ok' : 'warn';

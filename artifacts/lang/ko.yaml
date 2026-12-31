@@ -128,6 +128,7 @@ translation:
   "srf-manipulation.moveit.tcp_target_base_link": "TCP 목표 (팔 밑동 기준)"
   "srf-manipulation.moveit.the_arm_passes_places_it": "팔이 못 본 곳을 지난다. 둘레를 비우고, 보면서 누르세요"
   "srf-manipulation.moveit.the_arm_will_move_is": "팔이 움직인다. 둘레를 비웠나요?"
+  "srf-manipulation.moveit.the_goal_is_at_another": "취소하지 않았다: 마지막 목표는 %s 에서 가는 중이다. 그 로봇을 먼저 고른다"
   "srf-manipulation.moveit.the_place_is_in_reach": "위치는 닿지만 숙임이 안 된다. 숙임을 낮추거나 목표를 더 가까이 두세요"
   "srf-manipulation.moveit.the_preview_did_not_move": "미리보기를 옮기지 못했다"
   "srf-manipulation.moveit.the_preview_did_not_move_2": "미리보기를 옮기지 못했다: %1"

@@ -6,7 +6,6 @@ export type Plugins = { available?: { type: string; description?: string }[]; cu
 
 export type MoveItHost = {
   onTopic(name: 'moveit_status' | 'moveit_state' | 'moveit/controller_list', callback: (message: SrfViz.Messages[2]) => void): () => void;
-  onEvent(name: 'moveit/feedback', callback: (params: { state?: string; progress?: number }) => void): () => void;
   latest(name: 'moveit_state'): SrfViz.Messages[2] | undefined;
   latest(name: 'moveit_path' | 'moveit_arm'): SrfViz.Messages[9] | undefined;
   latest(name: 'moveit_target_pose'): SrfViz.Messages[12] | undefined;

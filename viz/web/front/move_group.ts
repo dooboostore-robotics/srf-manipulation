@@ -15,13 +15,13 @@ export interface MoveGroup {
   manualController?: string;
 }
 export type Reply = { success: boolean; message?: string };
+export type Progress = { state?: string; progress?: number };
 export type ArmHost = {
   onTopic(name: 'moveit_state', callback: (message: SrfViz.Messages[2]) => void): () => void;
   getParameters(node: string, names: string[]): Promise<{ values: Record<string, unknown> }>;
   /** app = the tag of the App that is asked, without it the reference */
-  rpc(method: 'moveit/get_result', params: { goal_id: string }): Promise<{ done: boolean; error: string }>;
-  rpc(method: 'moveit/send_goal', params: Record<string, unknown>, timeoutMs: undefined, app: string): Promise<{ accepted: boolean; goal_id: string; error?: string }>;
-  rpc(method: 'moveit/cancel', params: { goal_id: string }, timeoutMs: undefined, app: string): Promise<{ ok: boolean }>;
+  sendGoal(action: 'moveit/send_goal', goal: Record<string, unknown>, options: SrfViz.GoalOptions<Progress> & { app: string }): Promise<SrfViz.Goal>;
+  cancelGoal(action: 'moveit/cancel', params: { goal_id: string }, options: { app: string }): Promise<{ ok: boolean; app?: string }>;
   rpc(method: 'arm/set_torque', params: { on: boolean }, timeoutMs: undefined, app: string): Promise<Reply>;
 } & SrfViz.Host;
 /** what the App gives the panels (ManipulatorWebOptions) */
@@ -55,14 +55,11 @@ export function onMoveGroup(host: ArmHost, callback: (robot: MoveGroup) => void)
   });
 }
 
+/** how far a goal is, in words of the robot */
+export const progressText = ({ state, progress }: Progress) => `${state || '-'} ${Math.round((progress || 0) * 100)}%`;
+
 /** waits until an accepted goal is over → why it failed ('' = it went well) */
-export async function goalError(host: ArmHost, goalId: string) {
-  for (;;) {
-    await new Promise((resolve) => host.window.setTimeout(resolve, 300));
-    const { done, error } = await host.rpc('moveit/get_result', { goal_id: goalId });
-    if (done) return error;
-  }
-}
+export const goalError = ({ result }: SrfViz.Goal) => result.then(() => '', (error: Error) => error.message);
 
 /** Torque of the whole arm of one App → why the robot refused ('' = done, or it could not be asked, which a toast says) */
 export async function setTorque(host: ArmHost, on: boolean, app: string): Promise<string> {
