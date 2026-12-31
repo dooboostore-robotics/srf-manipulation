@@ -17,12 +17,12 @@ export interface MoveGroup {
 export type Reply = { success: boolean; message?: string };
 export type Progress = { state?: string; progress?: number };
 export type ArmHost = {
-  onTopic(name: 'moveit_state', callback: (message: SrfViz.Messages[2]) => void): () => void;
+  subscribe(name: 'moveit_state', callback: (message: SrfViz.Messages[2]) => void): () => void;
   getParameters(node: string, names: string[]): Promise<{ values: Record<string, unknown> }>;
   /** app = the tag of the App that is asked, without it the reference */
   sendGoal(action: 'moveit/send_goal', goal: Record<string, unknown>, options: SrfViz.GoalOptions<Progress> & { app: string }): Promise<SrfViz.Goal>;
   cancelGoal(action: 'moveit/cancel', params: { goal_id: string }, options: { app: string }): Promise<{ ok: boolean; app?: string }>;
-  rpc(method: 'arm/set_torque', params: { on: boolean }, timeoutMs: undefined, app: string): Promise<Reply>;
+  callService(name: 'arm/set_torque', request: { on: boolean }, options: { app: string }): Promise<Reply>;
 } & SrfViz.Host;
 /** what the App gives the panels (ManipulatorWebOptions) */
 export type Options = Record<string, string | undefined>;
@@ -30,7 +30,7 @@ export type Options = Record<string, string | undefined>;
 export function onMoveGroup(host: ArmHost, callback: (robot: MoveGroup) => void) {
   let loaded: string | undefined;
   let retryAt = 0;
-  host.onTopic('moveit_state', async () => {
+  host.subscribe('moveit_state', async () => {
     const origin = host.reference();
     if (origin === loaded || Date.now() < retryAt) return;
     retryAt = Date.now() + RETRY_MS;
@@ -64,7 +64,7 @@ export const goalError = ({ result }: SrfViz.Goal) => result.then(() => '', (err
 /** Torque of the whole arm of one App → why the robot refused ('' = done, or it could not be asked, which a toast says) */
 export async function setTorque(host: ArmHost, on: boolean, app: string): Promise<string> {
   try {
-    const { success, message } = await host.rpc('arm/set_torque', { on }, undefined, app);
+    const { success, message } = await host.callService('arm/set_torque', { on }, { app });
     return success === false && message || '';
   } catch (error) {
     host.toast(`arm torque: ${(error as Error).message}`);

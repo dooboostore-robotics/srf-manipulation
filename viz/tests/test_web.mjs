@@ -25,13 +25,13 @@ const PAGE = `{
     return method.startsWith('arm/set_torque') && said ? { success: false, message: said } : { success: true, ok: true, accepted: true, goal_id: 'goal of ' + app, message: 'done' };
   };
   host.reference = () => star;
-  host.rpc = (method, params, timeout, app = star) => answer(method, app, params);
+  host.callService = (method, params, { app = star } = {}) => answer(method, app, params);
   host.sendGoal = async (action, goal, { app }) => ({ ...await answer(action, app, goal), result: over ? new Promise((ok) => { over = ok; }) : Promise.resolve({}) });
   host.cancelGoal = (action, params, { app }) => answer(action, app, params);
   host.stopArm = () => answer('arm/stop', star);
   host.resetArm = (target) => answer('arm/reset', star, { target });
   host.toast = (text) => toasts.push(typeof text === 'string' ? text : text.in[document.documentElement.lang] ?? text.in.en);
-  host.sendJointState = (topic, names, positions) => { sent.push([topic, star, names, positions]); return true; };
+  host.publishJointState = (topic, names, positions) => { sent.push([topic, star, names, positions]); return true; };
   host.getParameters = async (node) => ({ values: node === 'moveit_planner' ? { pose_names: ['home'] } : {} });
 } 0`;
 /** the ways to leave the window; each gives the way back */

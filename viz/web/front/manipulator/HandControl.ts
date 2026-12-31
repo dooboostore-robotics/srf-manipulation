@@ -59,7 +59,7 @@ export class HandControl {
     if (this.moving || !this.group?.manualController) return;
     const { app } = this.robot, tell = (why?: string) => { if (app === this.robot.app) this.panel.tell(t('srf-manipulation.manipulator.controller_not_switched_2', why), 'bad'); };
     try {
-      const { ok, message } = await this.host.rpc('controller/switch', { start: [this.group.manualController], stop: [this.group.trajectoryController], strictness: 1 }, undefined, app);
+      const { ok, message } = await this.host.callService('controller/switch', { start: [this.group.manualController], stop: [this.group.trajectoryController], strictness: 1 }, { app });
       if (!ok) tell(message);
     } catch (error) {
       tell((error as Error).message);
@@ -79,7 +79,7 @@ export class HandControl {
   /** what is known: a joint that is not in joint_states is left out, never sent as 0 */
   private send(topic: string, values: readonly number[]) {
     const known = [...values.keys()].filter((index) => Number.isFinite(values[index]));
-    this.host.sendJointState(topic, known.map((index) => NAMES[index]), known.map((index) => values[index]));
+    this.host.publishJointState(topic, known.map((index) => NAMES[index]), known.map((index) => values[index]));
   }
 
   /** every 50 ms: the next step */

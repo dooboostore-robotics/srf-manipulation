@@ -42,7 +42,7 @@ export class Torque {
       this.show();
     }
     try {
-      const { success, message } = await this.host.rpc('arm/set_torque_joints', { mask: this.on.map((_, k) => (k === index ? (on ? '1' : '0') : '')).join(',') }, undefined, app);
+      const { success, message } = await this.host.callService('arm/set_torque_joints', { mask: this.on.map((_, k) => (k === index ? (on ? '1' : '0') : '')).join(',') }, { app });
       if (success === false && message) this.refuse(message, on, app, [index]);
     } catch (error) {
       if (app === this.robot.app) this.panel.tell(t('srf-manipulation.manipulator.torque_not_changed_2', (error as Error).message), 'bad');

@@ -115,8 +115,8 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
             }};
           });
 
-  rpc.add_stop("moveit/cancel",
-          [state](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_action_cancel("moveit/cancel",
+          [state](const srf_engine::Json& params) {
             std::lock_guard<std::mutex> lock(state->mutex);
             const std::string goal_id = params["goal_id"].as_string();
             srf_engine::Json result = srf_engine::Json::object();
@@ -134,8 +134,8 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
             return result;
           });
 
-  rpc.add("moveit/scrub",
-          [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_service("moveit/scrub",
+          [&context](const srf_engine::Json& params) {
             const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::Bool>(
                 "move_group/scrub",
                 srf_engine::msgs::String{std::to_string(params["index"].as_int())});
@@ -145,19 +145,19 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
           });
 
   // 플래너 목록과 지금 것 · 바꾸기 ({plugin: type}): moveit_planner 의 서비스 JSON 그대로
-  rpc.add_query("moveit/list_plugins", [&context](const srf_engine::Json&, const WebRpc::Notify&) {
+  rpc.add_query_service("moveit/list_plugins", [&context](const srf_engine::Json&) {
     const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::String>("moveit_planner/list_plugins", srf_engine::msgs::String{});
     return srf_engine::Json::parse(response.data).value_or(srf_engine::Json::object());
   });
-  rpc.add("moveit/set_plugin", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_service("moveit/set_plugin", [&context](const srf_engine::Json& params) {
     const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::String>(
         "moveit_planner/set_plugin", srf_engine::msgs::String{params["plugin"].as_string()});
     return srf_engine::Json::parse(response.data).value_or(srf_engine::Json::object());
   });
 
   // {on} — 팔이 못 본 곳을 지난다: 사람이 누를 때만 부른다
-  rpc.add("moveit/look_around",
-          [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_service("moveit/look_around",
+          [&context](const srf_engine::Json& params) {
             const auto response = context.services().call<srf_engine::msgs::SetBoolRequest, srf_engine::msgs::SetBoolResponse>(
                 "move_group/look_around", srf_engine::msgs::SetBoolRequest{params["on"].as_bool()});
             srf_engine::Json result = srf_engine::Json::object();
@@ -169,8 +169,8 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
 
 // arm/*: 로봇 앱이 여는 서비스 (std_srvs · arm/reset). 코어 화면의 host.setArmTorque · stopArm · resetArm 도 이것을 부른다
 void add_arm_rpc(WebRpc& rpc, srf_engine::Context& context) {
-  rpc.add("arm/set_torque",
-          [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_service("arm/set_torque",
+          [&context](const srf_engine::Json& params) {
             const auto response = context.services().call<srf_engine::msgs::SetBoolRequest,
                                                           srf_engine::msgs::SetBoolResponse>(
                 "arm/set_torque", srf_engine::msgs::SetBoolRequest{params["on"].as_bool()});
@@ -180,8 +180,8 @@ void add_arm_rpc(WebRpc& rpc, srf_engine::Context& context) {
             return result;
           });
 
-  rpc.add("arm/set_torque_joints",  // {mask: "1,0,,1,"} — joint1~4 · 그리퍼 (1 켬 · 0 끔 · 빈칸 그대로)
-          [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_service("arm/set_torque_joints",  // {mask: "1,0,,1,"} — joint1~4 · 그리퍼 (1 켬 · 0 끔 · 빈칸 그대로)
+          [&context](const srf_engine::Json& params) {
             const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::TriggerResponse>(
                 "arm/set_torque_joints", srf_engine::msgs::String{params["mask"].as_string()});
             srf_engine::Json result = srf_engine::Json::object();
@@ -190,8 +190,8 @@ void add_arm_rpc(WebRpc& rpc, srf_engine::Context& context) {
             return result;
           });
 
-  rpc.add_stop("arm/stop",
-          [&context](const srf_engine::Json&, const WebRpc::Notify&) {
+  rpc.add_stop_service("arm/stop",
+          [&context](const srf_engine::Json&) {
             const auto response = stop_arm(context);
             srf_engine::Json result = srf_engine::Json::object();
             result["success"] = response.success;
@@ -199,8 +199,8 @@ void add_arm_rpc(WebRpc& rpc, srf_engine::Context& context) {
             return result;
           });
 
-  rpc.add("arm/reset",
-          [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_service("arm/reset",
+          [&context](const srf_engine::Json& params) {
             const auto response = context.services().call<ArmResetRequest,
                                                           ArmResetResponse>(
                 "arm/reset",

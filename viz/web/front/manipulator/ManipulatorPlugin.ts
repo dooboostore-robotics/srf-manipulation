@@ -79,12 +79,12 @@ export class ManipulatorPlugin implements SrfViz.PluginDefinition {
       panel.poses(found.poses);
       panel.limits(found.lower ?? [], found.upper ?? []);
     });
-    host.onTopic('joint_states', (message) => this.hearJoints(message));
-    host.onTopic('hardware/e_stop_level', ({ data }) => {
+    host.subscribe('joint_states', (message) => this.hearJoints(message));
+    host.subscribe('hardware/e_stop_level', ({ data }) => {
       robot.follow();
       this.eStop.hear(data as EStopLevel);
     }, { kind: 2, qos: 'latched' });
-    host.onTopic('arm_status', (message) => {
+    host.subscribe('arm_status', (message) => {
       const text = String(message?.data || ''), error = this.motors.hear(text);
       if (error) panel.tell(`ARM ERR ${error}  |  ${text}`, 'bad');
     });

@@ -99,7 +99,7 @@ export class MoveItPlugin implements SrfViz.PluginDefinition {
   private listen() {
     const { host, panel } = this;
     onMoveGroup(host, (robot) => panel.poses(robot.poses, robot.readsWorld));
-    host.onTopic('moveit_status', (message) => {
+    host.subscribe('moveit_status', (message) => {
       const text = message.data || '-';
       const level = /fail|error|reject|abort/i.test(text) ? 'bad' : /ok|done|succeed|ready|완료/i.test(text) ? 'ok' : 'warn';
       // often the place is close and only the pitch is not: the wrist has 4 degrees of freedom
@@ -108,8 +108,8 @@ export class MoveItPlugin implements SrfViz.PluginDefinition {
     });
     const controllers = (names: string[]) => panel.controllers(names, host.router.getSearchParams().get('controller') || '');
     controllers([]);
-    host.onTopic('moveit/controller_list', (message) => controllers(String(message.data || '').split(',').filter(Boolean)));
-    host.onTopic('moveit_state', (message) => this.hearState(message));
+    host.subscribe('moveit/controller_list', (message) => controllers(String(message.data || '').split(',').filter(Boolean)));
+    host.subscribe('moveit_state', (message) => this.hearState(message));
   }
 
   private hearState(message: SrfViz.Messages[2]) {

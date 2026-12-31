@@ -1,14 +1,14 @@
 import type { ArmHost, Reply } from '../move_group.ts';
 
 export type ManipulatorHost = {
-  onTopic(name: 'joint_states', callback: (message: SrfViz.Messages[7]) => void): () => void;
-  onTopic(name: 'arm_status', callback: (message: SrfViz.Messages[2]) => void): () => void;
-  onTopic(name: 'hardware/e_stop_level', callback: (message: SrfViz.Messages[2]) => void, options: SrfViz.TopicOptions): () => void;
-  rpc(method: 'arm/set_torque_joints', params: { mask: string }, timeoutMs: undefined, app: string): Promise<Reply>;
-  rpc(method: 'controller/switch', params: { start: string[]; stop: (string | undefined)[]; strictness: number }, timeoutMs: undefined, app: string): Promise<{ ok: boolean; message?: string }>;
+  subscribe(name: 'joint_states', callback: (message: SrfViz.Messages[7]) => void): () => void;
+  subscribe(name: 'arm_status', callback: (message: SrfViz.Messages[2]) => void): () => void;
+  subscribe(name: 'hardware/e_stop_level', callback: (message: SrfViz.Messages[2]) => void, options: SrfViz.TopicOptions): () => void;
+  callService(name: 'arm/set_torque_joints', request: { mask: string }, options: { app: string }): Promise<Reply>;
+  callService(name: 'controller/switch', request: { start: string[]; stop: (string | undefined)[]; strictness: number }, options: { app: string }): Promise<{ ok: boolean; message?: string }>;
   stopArm(): Promise<Reply>;
   resetArm(target: string): Promise<Reply>;
-  sendJointState(topic: string, names: string[], positions: number[]): boolean;
+  publishJointState(topic: string, names: string[], positions: number[]): boolean;
   beep(frequency: number, ms: number): Promise<unknown>;
 } & ArmHost;
 

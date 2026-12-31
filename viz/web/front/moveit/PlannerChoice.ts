@@ -21,7 +21,7 @@ export class PlannerChoice {
   async read() {
     const mine = ++this.turn;
     let answer: Plugins = {}, problem = '';
-    try { answer = await this.host.rpc('moveit/list_plugins'); } catch (error) { problem = (error as Error).message; }
+    try { answer = await this.host.callService('moveit/list_plugins'); } catch (error) { problem = (error as Error).message; }
     if (mine !== this.turn) return;
     const { available = [], current = '' } = answer;
     this.panel.planners(available.map((item) => item.type), current, problem ? t('srf-manipulation.moveit.cannot_read', problem) : t(available.find((item) => item.type === current)?.description ?? ''));
@@ -33,7 +33,7 @@ export class PlannerChoice {
     panel.plannersOff();
     host.noteReferenceOnly(t('srf-manipulation.moveit.planner'));
     try {
-      const answer = await host.rpc('moveit/set_plugin', { plugin });
+      const answer = await host.callService('moveit/set_plugin', { plugin });
       if (!answer.ok) throw new Error(answer.error);
       this.changed();
     } catch (error) {

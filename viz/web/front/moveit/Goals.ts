@@ -101,7 +101,7 @@ export class Goals {
     if (on && !host.window.confirm(tr('srf-manipulation.moveit.the_arm_will_move_is'))) return;
     const app = host.reference(), tell = (text: (say: typeof tr) => string, level: string) => { if (app === host.reference()) panel.tell(t((tr) => `${tr('srf-manipulation.moveit.look_around_the_arm')}: ${text(tr)}`), level); };
     try {
-      const response = await host.rpc('moveit/look_around', { on });
+      const response = await host.callService('moveit/look_around', { on });
       tell((tr) => response.message || (on ? tr('srf-manipulation.moveit.started') : tr('srf-manipulation.moveit.stopped')), response.success ? 'warn' : 'bad');
     } catch (error) {
       tell(() => (error as Error).message, 'bad');
@@ -113,7 +113,7 @@ export class Goals {
     const { host, panel } = this;
     host.window.clearTimeout(this.scrubTimer);
     this.scrubTimer = host.window.setTimeout(() => {
-      host.rpc('moveit/scrub', { index }).catch((error: Error) => panel.tell(t('srf-manipulation.moveit.the_preview_did_not_move_3', error.message), 'bad'));
+      host.callService('moveit/scrub', { index }).catch((error: Error) => panel.tell(t('srf-manipulation.moveit.the_preview_did_not_move_3', error.message), 'bad'));
     }, 60);
   }
 }
