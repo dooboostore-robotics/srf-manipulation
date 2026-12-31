@@ -32,7 +32,7 @@ export class MoveItPlugin implements SrfViz.PluginDefinition {
     panel.workspace = !kept.getAll('moveit').includes('-workspace');
     const goals = this.goals = new Goals(host, panel, this.target), planner = new PlannerChoice(host, panel, () => goals.preview());
     const view = new MoveItView(host, panel, this.target, () => goals.preview());
-    this.main = { title: 'MoveIt', factory: view.canvas, connected: () => view.start(), disconnected: () => view.stop() };
+    this.main = { title: 'MoveIt', tools: true, factory: view.canvas, connected: () => view.start(), disconnected: () => view.stop() };
     this.menu = { title: 'MoveIt', factory: panel, connected: () => planner.start(), disconnected: () => planner.stop() };
     this.overlays = [new PlanOverlay(host)];
     this.command(planner);
