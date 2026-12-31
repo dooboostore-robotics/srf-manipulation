@@ -20,7 +20,7 @@ MoveitTuiPlugin::MoveitTuiPlugin() = default;
 MoveitTuiPlugin::~MoveitTuiPlugin() = default;
 
 void MoveitTuiPlugin::install(tui::App& app) {
-  model_ = std::make_unique<MoveitModel>(app.bus(), app.store(), app.frames());
+  model_ = std::make_unique<MoveitModel>(app.topics(), app.services(), app.actions(), app.frames());
   MoveitModel& model = *model_;
 
   auto& map = app.map();

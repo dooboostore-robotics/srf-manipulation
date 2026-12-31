@@ -1,7 +1,7 @@
 #pragma once
 // MoveIt 화면 모델 (MVVM): 보는 앱의 moveit_status · moveit_state · 계획 궤적, 고르는 값 (목표 · 그리퍼 · 직선 · 허용 · 속도),
 // 앱에서 읽은 목록 (플래너와 지금 것 · 자세 이름 · 3D 지도를 읽는지), 명령 (플래너 바꾸기 · 계획 · 실행 · 자세 · 취소 · 정지 · 둘러보기).
-// 지키는 규칙: 둘러보기는 화면이 사람에게 물은 뒤에만 부른다 · 3D 지도를 안 읽는 앱에는 둘러보기를 내지 않는다 · 막히는 일은 Bus 작업 스레드 → Task.
+// 지키는 규칙: 둘러보기는 화면이 사람에게 물은 뒤에만 부른다 · 3D 지도를 안 읽는 앱에는 둘러보기를 내지 않는다 · 답은 Task 로 온다.
 #include <array>
 #include <chrono>
 #include <memory>
@@ -17,14 +17,13 @@
 #include "srf_viz/core/topic_slot.hpp"
 
 namespace srf_viz::core {
-class Bus;
+class ActionService;
 class Frames;
-class Store;
+class ServiceService;
+class TopicService;
 }  // namespace srf_viz::core
 
 namespace srf_manipulation::viz {
-
-class MoveitActions;
 
 // 고르는 값 (화면 칸). 목표는 손끝 (MoveitState::frame, m) 과 pitch (deg). 그리퍼 · 허용 · 속도는 화면 단위
 struct MoveitSetup {
@@ -46,8 +45,7 @@ class MoveitModel {
     bool reads_world = false;        // 3D 지도를 읽는다 → 둘러보기를 낸다
   };
 
-  MoveitModel(srf_viz::core::Bus& bus, srf_viz::core::Store& store, const srf_viz::core::Frames& frames);
-  ~MoveitModel();
+  MoveitModel(srf_viz::core::TopicService& topics, srf_viz::core::ServiceService& services, srf_viz::core::ActionService& actions, const srf_viz::core::Frames& frames);
   MoveitModel(const MoveitModel&) = delete;
   MoveitModel& operator=(const MoveitModel&) = delete;
 
@@ -84,8 +82,9 @@ class MoveitModel {
  private:
   [[nodiscard]] srf_manipulation::MoveGroupGoal goal(bool plan_only, const std::string& pose) const;
 
-  srf_viz::core::Bus& bus_;
-  srf_engine::Context& context_;
+  srf_viz::core::TopicService& topics_;
+  srf_viz::core::ServiceService& services_;
+  srf_viz::core::ActionService& actions_;
   srf_viz::core::TopicSlot<srf_engine::msgs::String>& status_;
   srf_viz::core::TopicSlot<srf_engine::msgs::String>& state_;
   srf_viz::core::TopicSlot<srf_engine::msgs::Path>& arm_;
@@ -94,7 +93,6 @@ class MoveitModel {
   const srf_viz::core::Frames& frames_;
   std::shared_ptr<const srf_engine::msgs::PointCloud2> world_seen_;  // world_points_ 를 푼 메시지
   std::vector<float> world_points_;                                   // x y z …
-  std::shared_ptr<MoveitActions> actions_;  // 작업 스레드 일이 붙잡는다
   MoveitSetup setup_;
   bool edited_ = false;
   std::string setup_app_;  // 목표 칸이 누구의 팔 것인지

@@ -3,15 +3,18 @@
 #include <cmath>
 #include <memory>
 
-#include "core/moveit_actions.hpp"
 #include "srf_engine/math.hpp"
-#include "srf_manipulation/stop_arm.hpp"
+#include "srf_manipulation/codecs.hpp"
+#include "srf_manipulation/move_failure.hpp"
 #include "srf_manipulation/msgs.hpp"
-#include "srf_viz/core/bus.hpp"
+#include "srf_manipulation/stop_arm.hpp"
 #include "srf_viz/core/frames.hpp"
 #include "srf_viz/core/i18n.hpp"
 #include "srf_viz/core/point_boxes.hpp"
-#include "srf_viz/core/store.hpp"
+#include "srf_viz/core/promise.hpp"
+#include "srf_viz/core/services/action_service.hpp"
+#include "srf_viz/core/services/service_service.hpp"
+#include "srf_viz/core/services/topic_service.hpp"
 #include "srf_engine/qos.hpp"
 
 namespace srf_manipulation::viz {
@@ -22,20 +25,22 @@ namespace rcl = srf_engine::msgs::rcl_interfaces;
 
 namespace {
 constexpr auto kRetry = std::chrono::seconds(3);
+constexpr double kMoveTimeoutSec = 300.0;  // 실행까지 포함 — 이보다 길면 답을 기다리지 않는다
 }  // namespace
 
-MoveitModel::MoveitModel(core::Bus& bus, core::Store& store, const core::Frames& frames)
-    : bus_(bus),
-      context_(store.context()),
-      status_(store.topic<msgs::String>("moveit_status", srf_engine::QOS_DEFAULT)),
-      state_(store.topic<msgs::String>("moveit_state", srf_engine::QOS_DEFAULT)),
-      arm_(store.topic<msgs::Path>("moveit_arm", srf_engine::QOS_DEFAULT)),
-      path_(store.topic<msgs::Path>("moveit_path", srf_engine::QOS_DEFAULT)),
-      world_(store.topic<msgs::PointCloud2>("map_surface", srf_engine::QOS_LATCHED)),
-      frames_(frames),
-      actions_(std::make_shared<MoveitActions>(store.context())) {}
-
-MoveitModel::~MoveitModel() = default;
+MoveitModel::MoveitModel(core::TopicService& topics, core::ServiceService& services, core::ActionService& actions, const core::Frames& frames)
+    : topics_(topics),
+      services_(services),
+      actions_(actions),
+      status_(topics.subscribe<msgs::String>("moveit_status", srf_engine::QOS_DEFAULT)),
+      state_(topics.subscribe<msgs::String>("moveit_state", srf_engine::QOS_DEFAULT)),
+      arm_(topics.subscribe<msgs::Path>("moveit_arm", srf_engine::QOS_DEFAULT)),
+      path_(topics.subscribe<msgs::Path>("moveit_path", srf_engine::QOS_DEFAULT)),
+      world_(topics.subscribe<msgs::PointCloud2>("map_surface", srf_engine::QOS_LATCHED)),
+      frames_(frames) {
+  register_codecs();  // 목표 · 취소가 peer 너머 앱으로 간다
+  actions_.open<MoveGroupGoal, MoveGroupFeedback, MoveGroupResult>(MOVE_ACTION);
+}
 
 std::string MoveitModel::status() const {
   const auto latest = status_.latest();
@@ -69,7 +74,7 @@ MoveitState MoveitModel::state() const {
 }
 
 void MoveitModel::follow_current() {
-  if (const std::string app = bus_.robots().label(bus_.robots().focus()); app != setup_app_) setup_app_ = app, edited_ = false;
+  if (const std::string app = topics_.robots().label(topics_.robots().focus()); app != setup_app_) setup_app_ = app, edited_ = false;
   if (edited_) return;
   const auto now = state();
   if (!now.tcp) return;
@@ -86,7 +91,7 @@ void MoveitModel::use_current_pose() {
 }
 
 void MoveitModel::load_catalog() {
-  const std::string app = bus_.robots().label(bus_.robots().focus());
+  const std::string app = topics_.robots().label(topics_.robots().focus());
   if (app != catalog_app_) {  // 다른 앱의 목록을 남기지 않는다
     catalog_ = {};
     catalog_app_ = app;
@@ -98,7 +103,7 @@ void MoveitModel::load_catalog() {
   retry_at_ = std::chrono::steady_clock::now() + kRetry;
   read_planners();
   if (loaded_) return;
-  bus_.call<rcl::GetParametersRequest, rcl::GetParametersResponse>("moveit_planner/get_parameters", rcl::GetParametersRequest{{"pose_names", "read_esdf_world"}})
+  services_.call_service<rcl::GetParametersRequest, rcl::GetParametersResponse>("moveit_planner/get_parameters", rcl::GetParametersRequest{{"pose_names", "read_esdf_world"}})
       .then(lifetime_.guard(), [this, app](const core::Result<rcl::GetParametersResponse>& params) {
         if (app != catalog_app_ || !params || params.value().values.size() < 2) return;  // 계획 노드가 아직 없다 — 3 초 뒤 다시
         catalog_.poses = params.value().values[0].string_array_value;
@@ -108,39 +113,56 @@ void MoveitModel::load_catalog() {
 }
 
 void MoveitModel::read_planners() {
-  bus_.call<msgs::String, msgs::String>("moveit_planner/list_plugins", {}).then(lifetime_.guard(), [this, mine = ++turn_](const core::Result<msgs::String>& answer) {
+  services_.call_service<msgs::String, msgs::String>("moveit_planner/list_plugins", {}).then(lifetime_.guard(), [this, mine = ++turn_](const core::Result<msgs::String>& answer) {
     if (mine == turn_ && answer) catalog_.planner = planner_choice(answer.value().data);
   });
 }
 
 core::Task<msgs::String> MoveitModel::set_planner(const std::string& type) {
   ++turn_;
-  return bus_.call<msgs::String, msgs::String>("moveit_planner/set_plugin", {type});
+  return services_.call_service<msgs::String, msgs::String>("moveit_planner/set_plugin", {type});
 }
 
 core::Task<std::string> MoveitModel::send(bool plan_only, const std::string& pose) {
   follow_current();
-  if (pose.empty() && !state().tcp) return bus_.run([] { return std::string(srf_viz::tr("srf-manipulation.moveit.now_waiting_for_the_tcp")); });  // 팔이 어떻게 도는지 아직 모른다
-  const auto to = bus_.robots().target();
-  MoveGroupGoal request = goal(plan_only, pose);
-  return bus_.run([actions = actions_, request = std::move(request), to] { return actions->move(request, to); });
+  const auto done = std::make_shared<core::Promise<std::string>>(topics_.dispatcher());
+  if (pose.empty() && !state().tcp) {  // 팔이 어떻게 도는지 아직 모른다
+    done->resolve(srf_viz::tr("srf-manipulation.moveit.now_waiting_for_the_tcp"));
+    return done->task();
+  }
+  actions_.send_goal<MoveGroupGoal, MoveGroupFeedback, MoveGroupResult>(MOVE_ACTION, goal(plan_only, pose)).then(lifetime_.guard(), [this, done](const core::Result<core::Goal>& sent) {
+    if (!sent) return done->reject(sent.error());
+    sent.value().result(kMoveTimeoutSec).then(lifetime_.guard(), [done](const core::Result<srf_engine::ActionResult>& end) {  // 받아들이지 않은 목표도 여기서 까닭이 나온다
+      if (!end) done->reject(end.error());
+      else if (end.value().status == srf_engine::GoalStatus::Accepted) done->resolve(srf_viz::tr("srf-manipulation.moveit.no_answer_in_time"));
+      else done->resolve(move_failure(end.value()));
+    });
+  });
+  return done->task();
 }
 
 core::Task<core::Unit> MoveitModel::cancel() {
-  const auto to = bus_.robots().target();
-  return bus_.run([actions = actions_, to] { (void)actions->cancel(to); });
+  const auto done = std::make_shared<core::Promise<core::Unit>>(topics_.dispatcher());
+  actions_.cancel_goal(MOVE_ACTION).then(lifetime_.guard(), [done](const core::Result<bool>& canceled) {  // 가던 것이 없었어도 됐다
+    if (canceled) done->resolve(core::Unit{});
+    else done->reject(canceled.error());
+  });
+  return done->task();
 }
 
 core::Task<msgs::TriggerResponse> MoveitModel::stop() {
-  srf_engine::Context& context = context_;
-  return bus_.run([&context, to = bus_.robots().target()] {
+  return actions_.stop_by({MOVE_ACTION}, [&context = topics_.node().context()](const srf_engine::net::AppFilter& to) {
     const srf_engine::net::detail::PublishTargetScope scope(to);  // 기준 ★ 에게만 (웹 · Qt 와 같다)
     return stop_arm(context);
   });
 }
 
 core::Task<msgs::SetBoolResponse> MoveitModel::look_around(bool on) {
-  return bus_.call<msgs::SetBoolRequest, msgs::SetBoolResponse>("move_group/look_around", msgs::SetBoolRequest{on});
+  constexpr const char* kService = "move_group/look_around";
+  if (!on) return services_.call_service<msgs::SetBoolRequest, msgs::SetBoolResponse>(kService, msgs::SetBoolRequest{on});
+  return actions_.start_by([&context = topics_.node().context()](const srf_engine::net::AppFilter& to) {  // 팔이 움직인다: 멈추기 앞에 넣은 것이 뒤에 나가지 않게
+    return context.services().call<msgs::SetBoolRequest, msgs::SetBoolResponse>(kService, msgs::SetBoolRequest{true}, to);
+  });
 }
 
 MoveGroupGoal MoveitModel::goal(bool plan_only, const std::string& pose) const {

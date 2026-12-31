@@ -6,7 +6,7 @@
 # core/  — Qt · 웹 · 터미널이 같이 쓰는 화면과 상관없는 모델 · 글 규칙 (srf_manipulation::viz_core)
 # tui/   — 터미널 화면 (srf_manipulation::viz_tui)   qt/ — Qt 패널 (srf_manipulation::viz_qt)   web/ — 웹 패널 (srf_manipulation::viz_web)   tests/ — 시험
 if(TARGET srf_viz::core AND TARGET srf_manipulation::srf_manipulation AND NOT TARGET srf_manipulation_viz_core)
-  add_library(srf_manipulation_viz_core STATIC core/moveit_actions.cpp core/moveit_model.cpp)
+  add_library(srf_manipulation_viz_core STATIC core/moveit_model.cpp)
   add_library(srf_manipulation::viz_core ALIAS srf_manipulation_viz_core)
   target_include_directories(srf_manipulation_viz_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(srf_manipulation_viz_core PUBLIC srf_viz::core srf_manipulation::srf_manipulation)
