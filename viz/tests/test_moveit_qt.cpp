@@ -173,7 +173,6 @@ TEST(qt_planner_box_shows_and_switches_the_planner_of_the_app) {
 TEST(qt_moveit_panel_turns_the_tip_of_an_arm_that_turns_any_way) {
   manip::register_codecs();
   Robot robot;
-  robot.locked([&] { return robot.state = "tcp=0.2,0.3,0.1;pitch=20;rpy=10,20,-60;frame=arm_base;grip=10;points=0;index=0;executing=0;has_plan=0;err=0;touch="; });
   auto o = options("viz");
   o.network.add_server("127.0.0.1", robot.context.peer_network()->port());
   srf_engine::Context viz(o);
@@ -184,6 +183,7 @@ TEST(qt_moveit_panel_turns_the_tip_of_an_arm_that_turns_any_way) {
   window.show();
   auto* yaw = window.findChild<QDoubleSpinBox*>("moveitYaw");
   CHECK(!yaw->isVisibleTo(&window));  // 관절이 4 개인 팔에는 없다: 말하기 전에도
+  robot.locked([&] { return robot.state = "tcp=0.2,0.3,0.1;pitch=20;rpy=10,20,-60;frame=arm_base;grip=10;points=0;index=0;executing=0;has_plan=0;err=0;touch="; });
   const auto last = [&](double degrees) {
     return until([&] { return robot.locked([&] {
       if (robot.goals.empty() || robot.goals.back().target_pose.header.frame_id != "arm_base") return false;
