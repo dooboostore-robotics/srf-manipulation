@@ -173,6 +173,7 @@ TEST(qt_planner_box_shows_and_switches_the_planner_of_the_app) {
 TEST(qt_moveit_panel_turns_the_tip_of_an_arm_that_turns_any_way) {
   manip::register_codecs();
   Robot robot;
+  robot.locked([&] { robot.state.clear(); });  // it says nothing of the arm yet: the panel keeps the first position that it hears
   auto o = options("viz");
   o.network.add_server("127.0.0.1", robot.context.peer_network()->port());
   srf_engine::Context viz(o);
