@@ -75,20 +75,20 @@ SRF_TEST(planning_scene_cells_follow_the_measured_order) {
   const auto unseen = space(Cell::kUnseen);
   using U = PlanningScene::Unseen;
   CHECK_EQ(std::string(), why(b, unseen, none, U::kBlocked, start));  // 지금 몸은 못 본 곳에 있어도 된다
-  CHECK(has(why(b, unseen, none, U::kBlocked, side), "못 본 곳"));
-  CHECK(has(why(b, unseen, swept, U::kBlocked, side), "못 본 곳"));   // 진짜 로봇: 지나온 곳도 막힘
+  CHECK(has(why(b, unseen, none, U::kBlocked, side), "not seen yet"));
+  CHECK(has(why(b, unseen, swept, U::kBlocked, side), "not seen yet"));   // 진짜 로봇: 지나온 곳도 막힘
   CHECK_EQ(std::string(), why(b, unseen, swept, U::kSweptFree, side));  // 시뮬: 지나온 곳은 빈 것
   CHECK_EQ(std::string(), why(b, unseen, none, U::kFree, side));        // 기본: 막는 것은 본 물체뿐
   auto cup = unseen;
   const double c = std::cos(0.8), s = std::sin(0.8);
   put(cup, {0.3 * c - 0.02, 0.3 * s - 0.02, 0.15}, {0.3 * c + 0.02, 0.3 * s + 0.02, 0.25}, Cell::kOccupied);
   for (const auto u : {U::kBlocked, U::kSweptFree, U::kFree}) CHECK(!why(b, cup, swept, u, side).empty());
-  CHECK(has(why(b, cup, swept, U::kSweptFree, side), "물체"));  // 지나온 곳이어도 본 물체가 이긴다
-  CHECK(has(why(b, cup, swept, U::kFree, side), "물체"));
+  CHECK(has(why(b, cup, swept, U::kSweptFree, side), "touches an object"));  // 지나온 곳이어도 본 물체가 이긴다
+  CHECK(has(why(b, cup, swept, U::kFree, side), "touches an object"));
   // 여유 1 cm: 팔 아래 8 mm 떨어진 판은 막히고, 여유가 0 이면 지난다
   auto shelf = space(Cell::kFree);
   put(shelf, {-0.5, 0.1, 0.1}, {0.5, 0.5, 0.18}, Cell::kOccupied);
-  CHECK(has(why(b, shelf, none, U::kBlocked, side), "물체"));
+  CHECK(has(why(b, shelf, none, U::kBlocked, side), "touches an object"));
   CHECK_EQ(std::string(), why(b, shelf, none, U::kBlocked, side, 0.0));
 }
 
@@ -96,7 +96,7 @@ SRF_TEST(planning_scene_sees_the_arm_fold_into_its_base) {
   const auto b = body();
   const auto open = space(Cell::kFree);
   CHECK_EQ(std::string(), why(b, open, SweptCells(0.01), PlanningScene::Unseen::kBlocked, {0, 0.6, 0, 0}));
-  CHECK(has(why(b, open, SweptCells(0.01), PlanningScene::Unseen::kBlocked, {0, 1.2, 2.2, 0.3}), "제 몸"));  // 팔꿈치를 접어 손이 받침 속으로
+  CHECK(has(why(b, open, SweptCells(0.01), PlanningScene::Unseen::kBlocked, {0, 1.2, 2.2, 0.3}), "touches itself"));  // 팔꿈치를 접어 손이 받침 속으로
 }
 
 SRF_TEST(planning_scene_keeps_a_gap_to_its_own_body_but_can_start_inside_it) {
@@ -109,11 +109,11 @@ SRF_TEST(planning_scene_keeps_a_gap_to_its_own_body_but_can_start_inside_it) {
   CHECK(t > 0.0 && t < 1.0);
   CHECK(b->self_contacts(b->place({}, at(fold(t))), false).empty());  // 틈 안이지만 아직 안 닿았다
   const auto from = [&](const Q& start) { return PlanningScene(b, open, SweptCells(0.01), {}, at(start), PlanningScene::Unseen::kBlocked, 0.01); };
-  CHECK(has(from(fold(0)).why_invalid(fold(t)), "제 몸"));
+  CHECK(has(from(fold(0)).why_invalid(fold(t)), "touches itself"));
   const auto close = from(fold(t));
   CHECK_EQ(std::string(), close.why_invalid(fold(t)));  // 틈 안에서 시작하면 나올 수 있다
   CHECK_EQ(std::string(), close.why_invalid(fold(0)));
-  CHECK(has(close.why_invalid(fold(1)), "제 몸"));      // 그래도 닿는 것은 안 된다
+  CHECK(has(close.why_invalid(fold(1)), "touches itself"));      // 그래도 닿는 것은 안 된다
   // 그 쌍만 틈을 0 으로 (이름 차례는 거꾸로): 틈 안은 되고 겹치면 안 된다. 다른 쌍의 틈은 그대로
   const auto pair = b->self_contacts(b->place({}, at(fold(t))), true).front();
   const auto with = [](const srf_manipulation::SelfPadding& padding) {
@@ -122,8 +122,8 @@ SRF_TEST(planning_scene_keeps_a_gap_to_its_own_body_but_can_start_inside_it) {
   };
   const auto own = with({0.004, {{{b->link_name(pair.second), b->link_name(pair.first)}, 0.0}}}), other = with({0.004, {{{"l2", "l4"}, 0.0}}});
   CHECK_EQ(std::string(), why(own, open, SweptCells(0.01), PlanningScene::Unseen::kBlocked, fold(t)));
-  CHECK(has(why(own, open, SweptCells(0.01), PlanningScene::Unseen::kBlocked, fold(1)), "제 몸"));
-  CHECK(has(why(other, open, SweptCells(0.01), PlanningScene::Unseen::kBlocked, fold(t)), "제 몸"));
+  CHECK(has(why(own, open, SweptCells(0.01), PlanningScene::Unseen::kBlocked, fold(1)), "touches itself"));
+  CHECK(has(why(other, open, SweptCells(0.01), PlanningScene::Unseen::kBlocked, fold(t)), "touches itself"));
   bool thrown = false;
   try { with({0.004, {{{"l2", "nobody"}, 0.0}}}); } catch (const std::invalid_argument&) { thrown = true; }
   CHECK(thrown);
@@ -182,7 +182,7 @@ SRF_TEST(planner_node_goes_round_a_wall_it_has_seen) {
   const Q over{1.2, 0, 0, 0};
   const auto direct = rig.plan(over, false, "srf_moveit/JointSpacePlanner");  // 지도를 모르는 계획기의 길도 걸러진다
   CHECK_EQ(srf_manipulation::PlanResult::PLANNING_FAILED, direct.error_code);
-  CHECK(has(direct.error_msg, "물체"));
+  CHECK(has(direct.error_msg, "touches an object"));
   const auto round = rig.plan(over);
   CHECK_EQ(std::string(), round.error_msg);
   CHECK_EQ(srf_manipulation::PlanResult::NONE, round.error_code);
@@ -254,9 +254,9 @@ SRF_TEST(planning_scene_lets_only_the_hand_touch_only_the_allowed_box) {
   auto map = space(Cell::kFree);
   put(map, {0.37, -0.03, 0.05}, {0.43, 0.03, 0.15}, Cell::kOccupied);
   const PlanningScene::Box here{{{0.40, 0, 0.10}, {}}, {0.06, 0.06, 0.10}};
-  CHECK(has(at(map, {}, down), "l4 이 물체"));
+  CHECK(has(at(map, {}, down), "l4: it touches an object"));
   CHECK_EQ(std::string(), at(map, {here}, down));
-  CHECK(has(at(map, {can}, down), "물체"));  // 상자가 덮지 못한 아래쪽 칸은 그대로 막는다
+  CHECK(has(at(map, {can}, down), "touches an object"));  // 상자가 덮지 못한 아래쪽 칸은 그대로 막는다
   auto hidden = map;                          // 겉만 보인 물건: 속은 못 본 칸
   put(hidden, {0.38, -0.02, 0.06}, {0.42, 0.02, 0.14}, Cell::kUnseen);
   CHECK_EQ(std::string(), at(hidden, {here}, down));
@@ -267,13 +267,13 @@ SRF_TEST(planning_scene_lets_only_the_hand_touch_only_the_allowed_box) {
   put(crowded, {0.37, 0.02, 0.05}, {0.43, 0.05, 0.15}, Cell::kOccupied);
   const PlanningScene::Box slim{{{0.39, -0.005, 0.10}, {}}, {0.10, 0.05, 0.12}};
   CHECK_EQ(std::string(), at(lone, {slim}, down));
-  CHECK(has(at(crowded, {slim}, down), "l4 이 물체"));
+  CHECK(has(at(crowded, {slim}, down), "l4: it touches an object"));
   // 팔 (l3) 은 허락한 상자에도 못 닿는다
   auto low = space(Cell::kFree);
   put(low, {0.20, -0.03, 0.05}, {0.26, 0.03, 0.15}, Cell::kOccupied);
-  CHECK(has(at(low, {{{{0.23, 0, 0.10}, {}}, {0.08, 0.08, 0.12}}}, {0, 0.4, 0, 0}), "l3 이 물체"));
+  CHECK(has(at(low, {{{{0.23, 0, 0.10}, {}}, {0.08, 0.08, 0.12}}}, {0, 0.4, 0, 0}), "l3: it touches an object"));
   // 돌린 상자: 45 도면 모서리의 칸은 밖이다
-  CHECK(has(at(map, {{{{0.40, 0, 0.10}, srf_engine::math::from_rpy(0, 0, 0.785)}, {0.05, 0.05, 0.12}}}, down), "물체"));
+  CHECK(has(at(map, {{{{0.40, 0, 0.10}, srf_engine::math::from_rpy(0, 0, 0.785)}, {0.05, 0.05, 0.12}}}, down), "touches an object"));
   // 궤적 최적화가 보는 거리장도 손과 팔이 다르다
   const auto model = PlanningScene(b, map, none, {}, b->values({}), U::kBlocked, 0.01, {here}).collision_model();
   const auto cell = static_cast<std::size_t>(90 + 100 * (50 + 100 * 40));
@@ -295,16 +295,16 @@ SRF_TEST(planner_node_touches_the_object_only_for_the_goal_that_allows_it) {
   };
   srf_manipulation::CollisionObject can{"can", {}, {0.08, 0.09, 0.16}};
   can.pose.pose.position = {0.08, 0.365, 0.20};
-  CHECK(has(plan({}).error_msg, "물체"));
+  CHECK(has(plan({}).error_msg, "touches an object"));
   for (const auto* planner : {"", "srf_moveit/TrajOptPlanner"}) {
     const auto touched = plan({can}, planner);
     CHECK_EQ(std::string(), touched.error_msg);
     CHECK(!touched.trajectory.points.empty() && std::abs(touched.trajectory.points.back().positions[0] - 1.35) < 1e-6);
   }
-  CHECK(has(plan({}).error_msg, "물체"));  // 다음 목표에는 남지 않는다
+  CHECK(has(plan({}).error_msg, "touches an object"));  // 다음 목표에는 남지 않는다
   put(rig.map, {-0.01, 0.30, 0.13}, {0.045, 0.40, 0.27}, Cell::kOccupied);  // 옆 물체가 붙었다: 허락한 것은 can 뿐
   put(rig.map, {0.05, 0.25, 0.13}, {0.12, 0.32, 0.27}, Cell::kOccupied);
-  CHECK(has(plan({can}).error_msg, "물체"));
+  CHECK(has(plan({can}).error_msg, "touches an object"));
   auto wrong = can;
   wrong.dimensions = {80, 90, 160};  // mm 로 준 값
   CHECK_EQ(srf_manipulation::PlanResult::INVALID_GOAL, plan({wrong}).error_code);
@@ -324,7 +324,7 @@ SRF_TEST(planner_node_starts_and_stops_reading_the_map_while_running) {
   srf_engine::msgs::JointState joints;
   joints.name = kJoints, joints.position = {0, 0, 0, 0};
   for (int i = 0; i < 20; ++i) rig.world.publish("joint_states", joints, srf_engine::QOS_DEFAULT), std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  CHECK(has(direct().error_msg, "물체"));
+  CHECK(has(direct().error_msg, "touches an object"));
   CHECK_EQ(std::string(), rig.plan(over).error_msg);
   parameters.set("moveit_planner", "read_esdf_world", false);
   CHECK_EQ(std::string(), direct().error_msg);
@@ -339,21 +339,21 @@ SRF_TEST(planner_node_passes_unseen_space_but_not_an_object_it_has_seen) {
   put(rig.map, {0.1, 0.1, -0.3}, {0.5, 0.16, 0.3}, Cell::kOccupied);  // 가는 길의 벽: 목표 자세는 비었다
   const Q over{1.2, 0, 0, 0};
   const auto direct = rig.plan(over, false, "srf_moveit/JointSpacePlanner");
-  CHECK(has(direct.error_msg, "가는 길에서") && has(direct.error_msg, "물체에 닿는다 (base"));  // 어디인지도 말한다
+  CHECK(has(direct.error_msg, "on the way") && has(direct.error_msg, "touches an object (base"));  // 어디인지도 말한다
   CHECK_EQ(std::string(), rig.plan(over).error_msg);  // RRTConnect 는 못 본 곳으로 돌아간다
   rig.map = space(Cell::kUnseen), rig.stamp_offset = -10.0;  // 죽은 지도는 못 본 곳이 아니다
-  CHECK(has(rig.plan(side).error_msg, "오래됐다"));
+  CHECK(has(rig.plan(side).error_msg, "is old"));
 }
 
 SRF_TEST(planner_node_refuses_what_it_does_not_know) {
   const Q side{1.0, 0, 0, 0};
   Rig rig({{"unseen_space", std::string("blocked")}});
   put(rig.map, {-0.5, 0.05, -0.3}, {0.5, 0.5, 0.7}, Cell::kUnseen);
-  CHECK(has(rig.plan(side).error_msg, "다른 각도에서"));
+  CHECK(has(rig.plan(side).error_msg, "from another side"));
   CHECK_EQ(srf_manipulation::PlanResult::NONE, rig.plan(side, true).error_code);  // 둘러보기만 지난다
   rig.map = space(Cell::kFree);
   rig.stamp_offset = -10.0;
-  CHECK(has(rig.plan(side).error_msg, "오래됐다"));
+  CHECK(has(rig.plan(side).error_msg, "is old"));
   Rig blind({{"read_esdf_world", false}});
   CHECK_EQ(srf_manipulation::PlanResult::PLANNING_FAILED, blind.plan(side, true).error_code);  // 지도가 없으면 둘러보지 않는다
   CHECK_EQ(srf_manipulation::PlanResult::NONE, blind.plan(side, false, "srf_moveit/JointSpacePlanner").error_code);  // 끄면 전과 같다

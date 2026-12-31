@@ -1,11 +1,12 @@
 #include "srf_manipulation/kinematics/arm_chain_kinematics.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 
 namespace srf_manipulation {
 
 KinematicsResult ArmChainKinematics::search_position_ik(const KinematicsQuery& query) const {
   KinematicsResult result;
   if (chain_ == nullptr || !chain_->valid()) {
-    result.error = "URDF 체인이 없다";
+    result.error = srf_engine::i18n::english("srf-manipulation.ik.no_urdf_chain");
     return result;
   }
   result.success = chain_->joint_names.size() == 4

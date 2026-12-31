@@ -367,7 +367,7 @@ static void run_moveit_move_group_action_with_plugins(std::vector<srf_engine::Re
     srf_engine::Context alone;  // 로봇이 없다
     const auto unheard = srf_manipulation::stop_arm(alone);
     CHECK(!unheard.success);
-    CHECK(unheard.message.find("멈췄는지 확인 못 했다") != std::string::npos);
+    CHECK(unheard.message.find("not known if the arm stopped") != std::string::npos);
   }
   {
     const auto held = sim.create_service<srf_engine::msgs::TriggerRequest, srf_engine::msgs::TriggerResponse>("arm/stop", [](const srf_engine::msgs::TriggerRequest&) { return srf_engine::msgs::TriggerResponse{true, "현재 자세 유지"}; });
@@ -464,7 +464,7 @@ SRF_TEST(look_around_ends_at_the_stop_event) {
                                                                {"look_around.pose", std::vector<double>(4, 0.0)}, {"look_around.settle_time", 5.0}});
   std::atomic<int> stopped{0};
   sim.subscribe<srf_engine::msgs::String>("moveit_status", [&](const srf_engine::msgs::String& message) {
-    if (message.data.find("둘러보기 멈춤") != std::string::npos) ++stopped;
+    if (message.data.find("Look around stopped") != std::string::npos) ++stopped;
   });
   sim.publish("robot_description", srf_engine::msgs::String{kArmUrdf}, srf_engine::QOS_LATCHED);
   srf_engine::msgs::JointState joints;

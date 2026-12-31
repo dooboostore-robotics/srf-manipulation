@@ -209,7 +209,7 @@ export default (w: Window) => {
       select.replaceChildren(...['', ...this.controllerNames].map((name) => {
         const option = element('option');
         option.value = name;
-        return say(option, name ? name.replace(/^.*\//, '') : t('srf-manipulation.common.default'));
+        return say(option, name ? name.split('/').pop()! : t('srf-manipulation.common.default'));
       }));
       select.value = this.controller;
     }

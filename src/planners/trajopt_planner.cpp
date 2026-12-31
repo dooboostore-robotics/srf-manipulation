@@ -9,6 +9,7 @@
 
 #include "trajopt_backend.hpp"
 #include "trajopt_cost.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 
 namespace srf_manipulation {
 namespace trajopt {
@@ -154,7 +155,7 @@ bool TrajOptPlanner::initialize(srf_engine::Node& node, const std::string& name,
 PlanningResult TrajOptPlanner::plan(const PlanningRequest& request) {
   PlanningResult result;
   if (chain_ == nullptr || !request.why_invalid || request.scene == nullptr) {
-    result.error = chain_ == nullptr ? "URDF 체인이 없다" : "궤적 최적화는 3D 지도가 있어야 한다 (read_esdf_world)";
+    result.error = chain_ == nullptr ? std::string(srf_engine::i18n::english("srf-manipulation.ik.no_urdf_chain")) : std::string(srf_engine::i18n::english("srf-manipulation.planner.trajopt_needs")) + " (read_esdf_world)";
     return result;
   }
   const std::size_t joints = chain_->joint_names.size();
@@ -162,8 +163,8 @@ PlanningResult TrajOptPlanner::plan(const PlanningRequest& request) {
   // shortcut: 비용 식은 도는 관절만 안다. 미는 관절이 있는 팔로 이 계획기가 필요해지면 trajopt_place 와 trajopt_pair 에 넣는다
   if (std::any_of(chain_->segments.begin(), chain_->segments.end(), [](const auto& segment) { return segment.prismatic; })) return result.error = "TrajOptPlanner knows turning joints only, this arm has a sliding one: use srf_moveit/RRTConnectPlanner", result;
   const auto& check = request.why_invalid;
-  if (const auto why = check(request.start); !why.empty()) return result.error = "지금 자세에서 " + why, result;
-  if (const auto why = check(request.goal); !why.empty()) return result.error = "목표 자세에서 " + why, result;
+  if (const auto why = check(request.start); !why.empty()) return result.error = srf_engine::i18n::english("srf-manipulation.planner.at_the_start") + (": " + why), result;
+  if (const auto why = check(request.goal); !why.empty()) return result.error = srf_engine::i18n::english("srf-manipulation.planner.at_the_goal") + (": " + why), result;
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(request.allowed_planning_time));
 
   std::vector<std::vector<Q>> paths{{request.start, request.goal}};
@@ -201,7 +202,7 @@ PlanningResult TrajOptPlanner::plan(const PlanningRequest& request) {
   if (!backend_ && options_.device != "cpu") {
     std::string log;
     backend_ = trajopt::make_opencl_backend(options_.device, joints, log);
-    if (!backend_ && !log.empty()) std::fprintf(stderr, "[trajopt] GPU 를 못 써 cpu 로: %s\n", log.c_str());
+    if (!backend_ && !log.empty()) std::fprintf(stderr, "[trajopt] no GPU can be used, using the cpu: %s\n", log.c_str());
   }
 #endif
   if (!backend_) backend_ = trajopt::make_cpu_backend();
@@ -209,7 +210,7 @@ PlanningResult TrajOptPlanner::plan(const PlanningRequest& request) {
   try {
     backend_->load(model), optimize(*backend_, problem, xs, deadline);
   } catch (const std::exception& error) {
-    std::fprintf(stderr, "[trajopt] %s 실패, cpu 로: %s\n", backend_->name().c_str(), error.what());
+    std::fprintf(stderr, "[trajopt] %s failed, using the cpu: %s\n", backend_->name().c_str(), error.what());
     backend_ = trajopt::make_cpu_backend(), xs = seeds;
     backend_->load(model), optimize(*backend_, problem, xs, deadline);
   }
@@ -233,13 +234,13 @@ PlanningResult TrajOptPlanner::plan(const PlanningRequest& request) {
     }
     if (!why.empty()) continue;
     out.duration = duration;
-    out.note = "궤적 최적화 (" + backend_->name() + ", 씨 " + std::to_string(n) + ")";
+    out.note = std::string(srf_engine::i18n::english("srf-manipulation.planner.trajopt")) + " (" + backend_->name() + ", seeds " + std::to_string(n) + ")";
     result.trajectory = std::move(out);
     result.success = result.checked = true;
     result.error.clear();
     return result;
   }
-  if (!result.success) result.error = "길을 못 찾았다 — " + (options_.rrt_seed ? result.error : "가장 빠른 길에서 " + why);
+  if (!result.success) result.error = std::string(srf_engine::i18n::english("srf-manipulation.planner.no_way")) + ": " + (options_.rrt_seed ? result.error : srf_engine::i18n::english("srf-manipulation.planner.on_the_fastest") + (": " + why));
   return result;
 }
 

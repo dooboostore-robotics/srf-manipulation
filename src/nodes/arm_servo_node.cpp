@@ -40,7 +40,7 @@ ArmServoNode::ArmServoNode(srf_engine::Context& context, std::string name, std::
       joint_states_topic_(declare_parameter<std::string>("joint_states_topic", "joint_states", kReadOnly)),
       gripper_command_topic_(declare_parameter<std::string>("gripper_command_topic", "arm_joint_command", kReadOnly)),  // mux 출력: 그리퍼 마지막 명령값
       command_topic_(declare_parameter<std::string>("command_topic", "arm_joint_command_servo")) {
-  switch_topic(command_topic_.value(), {.parameter = "enable_command", .warning = "팔이 목표를 따라가지 않는다"});
+  switch_topic(command_topic_.value(), {.parameter = "enable_command", .warning = "the arm does not follow the target"});
   apply_limits();
   robot_description_subscription_ = subscribe<srf_engine::msgs::String>(
       "robot_description", [this](const srf_engine::msgs::String& message) { on_robot_description(message); }, srf_engine::QOS_LATCHED);
@@ -153,7 +153,7 @@ void ArmServoNode::on_target(const srf_engine::msgs::String& message) {
   const auto json = srf_engine::Json::parse(message.data);
   if (!json || !json->is_object() || !json->contains("x") || !json->contains("y") || !json->contains("z")) {
     std::lock_guard<std::mutex> lock(mutex_);
-    warn_throttled("ArmServo: target JSON 이 아니다 ({\"x\",\"y\",\"z\",\"pitch\"}): %s", message.data);
+    warn_throttled("ArmServo: not a target JSON ({\"x\",\"y\",\"z\",\"pitch\"}): %s", message.data);
     return;
   }
   const srf_engine::msgs::Vector3 point{(*json)["x"].as_double(), (*json)["y"].as_double(), (*json)["z"].as_double()};
@@ -162,7 +162,7 @@ void ArmServoNode::on_target(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (!measured_) return;  // joint_states 전에는 시작점을 모른다
   if (!chain_) {
-    warn_throttled("ArmServo: %s", "URDF 체인이 아직 없다 (robot_description)");
+    warn_throttled("ArmServo: %s", "there is no URDF chain yet (robot_description)");
     return;
   }
   const auto seed = seed_locked();
@@ -170,7 +170,7 @@ void ArmServoNode::on_target(const srf_engine::msgs::String& message) {
   std::string why;
   if (!(turned ? chain_->ik({point, {(*json)["qx"].as_double(), (*json)["qy"].as_double(), (*json)["qz"].as_double(), (*json)["qw"].as_double()}}, seed, solution, why, true)
                : chain_->ik(point, pitch, seed, solution, why, true))) {
-    warn_throttled("ArmServo: IK 실패 — 그 자리를 지킨다: %s", why);
+    warn_throttled("ArmServo: no IK, holding the place: %s", why);
     set_goal_locked(active_ ? goal_ : seed);  // 하던 목표 (처음이면 지금 자세) 를 지킨다
     return;
   }

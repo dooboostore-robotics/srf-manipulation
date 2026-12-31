@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <random>
+#include "srf_engine/util/i18n/text.hpp"
 
 namespace srf_manipulation {
 namespace {
@@ -43,12 +44,12 @@ Q towards(const Q& a, const Q& b, double t) {
 PlanningResult RRTConnectPlanner::plan(const PlanningRequest& request) {
   PlanningResult result;
   if (chain_ == nullptr || !request.why_invalid) {
-    result.error = chain_ == nullptr ? "URDF 체인이 없다" : "RRTConnect 는 3D 지도가 있어야 한다 (read_esdf_world)";
+    result.error = chain_ == nullptr ? std::string(srf_engine::i18n::english("srf-manipulation.ik.no_urdf_chain")) : std::string(srf_engine::i18n::english("srf-manipulation.planner.rrt_needs")) + " (read_esdf_world)";
     return result;
   }
   const auto& check = request.why_invalid;
-  if (const auto why = check(request.start); !why.empty()) return result.error = "지금 자세에서 " + why, result;
-  if (const auto why = check(request.goal); !why.empty()) return result.error = "목표 자세에서 " + why, result;
+  if (const auto why = check(request.start); !why.empty()) return result.error = srf_engine::i18n::english("srf-manipulation.planner.at_the_start") + (": " + why), result;
+  if (const auto why = check(request.goal); !why.empty()) return result.error = srf_engine::i18n::english("srf-manipulation.planner.at_the_goal") + (": " + why), result;
 
   std::vector<Q> path;
   if (first_invalid(request.start, request.goal, check).empty()) {
@@ -69,7 +70,7 @@ PlanningResult RRTConnectPlanner::plan(const PlanningRequest& request) {
       return static_cast<int>(tree.nodes.size()) - 1;
     };
     for (std::size_t turn = 0; path.empty(); turn = 1 - turn) {
-      if (std::chrono::steady_clock::now() > deadline) return result.error = "시간 안에 돌아갈 길을 못 찾았다 (allowed_planning_time) — 곧게 가면 " + first_invalid(request.start, request.goal, check), result;
+      if (std::chrono::steady_clock::now() > deadline) return result.error = std::string(srf_engine::i18n::english("srf-manipulation.planner.no_way_in_time")) + " (allowed_planning_time): " + srf_engine::i18n::english("srf-manipulation.planner.straight_on") + ": " + first_invalid(request.start, request.goal, check), result;
       Q random(request.start.size());
       for (std::size_t k = 0; k < random.size(); ++k) random[k] = std::uniform_real_distribution<double>(chain_->lower[k], chain_->upper[k])(rng);
       bool reached = false;

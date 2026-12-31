@@ -6,6 +6,7 @@
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/qos.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 
 namespace srf_manipulation {
 
@@ -17,7 +18,7 @@ inline srf_engine::msgs::TriggerResponse stop_arm(srf_engine::Context& context) 
     return context.services().call<srf_engine::msgs::TriggerRequest, srf_engine::msgs::TriggerResponse>("arm/stop", {});
   } catch (const std::exception& error) {
     // stop 은 토픽이라 받은 로봇이 있는지 모른다 (끊겨 있으면 아무 데도 안 간다) → 성공이라 하지 않는다
-    return {false, std::string("멈췄는지 확인 못 했다 (stop 은 보냈다): ") + error.what()};
+    return {false, std::string(srf_engine::i18n::tr("srf-manipulation.failure.stop_not_confirmed")) + ": " + error.what()};
   }
 }
 

@@ -235,7 +235,7 @@ SRF_TEST(trajopt_goes_round_a_wall_within_the_limits) {
       std::printf("       %zu 관절, 시작 %.1f, RRT 씨 %d: %s%s, %.2f s (RRT %.2f s), 계획 %.0f ms\n", joints_of, start[1], rrt_seed, result.trajectory.note.c_str(), result.error.c_str(), result.trajectory.duration, before.trajectory.duration, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
       CHECK(result.success && result.checked);
       if (!result.success) continue;
-      CHECK(result.trajectory.note.find("최적화") != std::string::npos);
+      CHECK(result.trajectory.note.find("optimization") != std::string::npos);
       const auto& points = result.trajectory.points;
       CHECK(points.front().position == request.start && points.back().position == request.goal);
       if (start[1] > -1.0) CHECK(result.trajectory.duration < before.trajectory.duration);  // 두 번째 시작에서는 RRT 가 벽을 1 cm 로 스쳐 더 짧다 (최적화는 3 cm 를 두려 한다)

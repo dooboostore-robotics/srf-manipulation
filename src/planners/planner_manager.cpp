@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "srf_engine/util/i18n/text.hpp"
 
 namespace srf_manipulation {
 
@@ -36,7 +37,7 @@ std::string first_invalid(const Joints& a, const Joints& b, const std::function<
 PlanningResult MoveItPlannerPlugin::run(const PlanningRequest& request, bool cartesian) const {
   PlanningResult result;
   if (chain_ == nullptr) {
-    result.error = "URDF 체인이 없다";
+    result.error = srf_engine::i18n::english("srf-manipulation.ik.no_urdf_chain");
     return result;
   }
   srf_manipulation::PlanOptions options = options_;

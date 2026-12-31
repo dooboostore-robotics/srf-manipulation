@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking** for a program that reads the texts: `moveit_status`, the messages of an action result (`error_msg`) and why a pose is not reachable are in English (were Korean), as the log is. They are keys in `artifacts/lang/` now, and the viewers show them in the language of the reader (needs the srf-engine with `i18n::received`).
 - Terminal: a MoveIt goal is an action of `srf_viz::core::ActionService` (needs the srf-viz with `core/services/`); `MoveitActions` is gone. "Cancel" and "Stop the arm" do not wait for goals or calls before them, and a goal or "look around" that was not sent yet when they were pressed is dropped.
 - Web: the robot in the MoveIt tab is drawn by `Scene3d` of srf-viz (needs the srf-viz with `Scene3d.primitive`). The boxes of the collision shapes have their upper face filled, as in the 3D view (was: two crossed triangles).
 - Web: the panels and the tab are classes, one a file, given as `export default` (`SrfViz.PluginDefinition` of srf-viz). The elements are `<srf-manipulation-moveit>` and `<srf-manipulation-manipulator>` (were `<srf-moveit>`, `<srf-manipulator>`). They look and send as before.

@@ -124,7 +124,7 @@ std::unique_ptr<Backend> make_opencl_backend(const std::string& want, std::size_
     try {
       return std::make_unique<OpenClBackend>(found.device, found.kind + ": " + found.name, joints);
     } catch (const std::exception& error) {
-      log += found.kind + " (" + found.name + ") 실패: " + error.what() + " · ";
+      log += found.kind + " (" + found.name + ") failed: " + error.what() + " · ";
     }
   }
   return nullptr;

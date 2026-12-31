@@ -101,10 +101,11 @@ export class MoveItPlugin implements SrfViz.PluginDefinition {
     onMoveGroup(host, (robot) => panel.poses(robot.poses, robot.readsWorld));
     host.subscribe('moveit_status', (message) => {
       const text = message.data || '-';
-      const level = /fail|error|reject|abort/i.test(text) ? 'bad' : /ok|done|succeed|ready|완료/i.test(text) ? 'ok' : 'warn';
+      const level = /fail|error|reject|abort/i.test(text) ? 'bad' : /\b(ok|done|succeeded|ready)\b/i.test(text) ? 'ok' : 'warn';
       // often the place is close and only the pitch is not: the wrist has 4 degrees of freedom
-      const ik = /IK 도달 불가 \(pos err ([\d.]+) m, pitch err ([\d.]+)°\)/.exec(text);
-      panel.tell(ik && Number(ik[1]) < 0.06 && Number(ik[2]) > 1 ? t((tr) => `${text} · ${tr('srf-manipulation.moveit.the_place_is_in_reach')}`) : text, level);
+      const ik = /IK out of reach \(pos err ([\d.]+) m, pitch err ([\d.]+)°\)/.exec(text);
+      const said = (tr: (words: string) => string) => text.split(/(: | \(|\)|\n| → | \/ )/).map((piece, i) => (i % 2 ? piece : tr(piece))).join('');  // the robot says it in English
+      panel.tell(ik && Number(ik[1]) < 0.06 && Number(ik[2]) > 1 ? t((tr) => `${said(tr)} · ${tr('srf-manipulation.moveit.the_place_is_in_reach')}`) : t(said), level);
     });
     const controllers = (names: string[]) => panel.controllers(names, host.router.getSearchParams().get('controller') || '');
     controllers([]);

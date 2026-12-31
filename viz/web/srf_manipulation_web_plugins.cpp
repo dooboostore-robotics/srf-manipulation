@@ -23,6 +23,7 @@
 #include "srf_manipulation/move_failure.hpp"
 #include "srf_manipulation/msgs.hpp"
 #include "srf_manipulation/stop_arm.hpp"
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/web/context_link.hpp"
 #include "srf_viz/web/web_rpc.hpp"
 
@@ -162,7 +163,7 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
                 "move_group/look_around", srf_engine::msgs::SetBoolRequest{params["on"].as_bool()});
             srf_engine::Json result = srf_engine::Json::object();
             result["success"] = response.success;
-            result["message"] = response.message;
+            result["message"] = srf_viz::i18n::received(response.message);
             return result;
           });
 }
@@ -176,7 +177,7 @@ void add_arm_rpc(WebRpc& rpc, srf_engine::Context& context) {
                 "arm/set_torque", srf_engine::msgs::SetBoolRequest{params["on"].as_bool()});
             srf_engine::Json result = srf_engine::Json::object();
             result["success"] = response.success;
-            result["message"] = response.message;
+            result["message"] = srf_viz::i18n::received(response.message);
             return result;
           });
 
@@ -186,7 +187,7 @@ void add_arm_rpc(WebRpc& rpc, srf_engine::Context& context) {
                 "arm/set_torque_joints", srf_engine::msgs::String{params["mask"].as_string()});
             srf_engine::Json result = srf_engine::Json::object();
             result["success"] = response.success;
-            result["message"] = response.message;
+            result["message"] = srf_viz::i18n::received(response.message);
             return result;
           });
 
@@ -195,7 +196,7 @@ void add_arm_rpc(WebRpc& rpc, srf_engine::Context& context) {
             const auto response = stop_arm(context);
             srf_engine::Json result = srf_engine::Json::object();
             result["success"] = response.success;
-            result["message"] = response.message;
+            result["message"] = srf_viz::i18n::received(response.message);
             return result;
           });
 
@@ -207,7 +208,7 @@ void add_arm_rpc(WebRpc& rpc, srf_engine::Context& context) {
                 ArmResetRequest{params["target"].as_string("all")});
             srf_engine::Json result = srf_engine::Json::object();
             result["success"] = response.success;
-            result["message"] = response.message;
+            result["message"] = srf_viz::i18n::received(response.message);
             return result;
           });
 }

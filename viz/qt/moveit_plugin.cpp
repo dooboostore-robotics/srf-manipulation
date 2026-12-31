@@ -767,7 +767,7 @@ void MoveItPlugin::refresh() {
     if (!move_error_.isEmpty()) {
       status_label_->setText(move_error_);
     } else if (const auto status = host_->model().moveit_status(); status && !status->data.empty()) {
-      status_label_->setText(QString::fromStdString(status->data));
+      status_label_->setText(QString::fromStdString(srf_viz::i18n::received(status->data)));
     }
     status_label_->setStyleSheet(error != 0 || !move_error_.isEmpty() ? "color:#ff7070;" : "");
   }

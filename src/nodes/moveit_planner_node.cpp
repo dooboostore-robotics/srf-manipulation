@@ -10,6 +10,7 @@
 #include "srf_engine/math.hpp"
 #include "srf_engine/msgs/srf_msgs.hpp"
 #include "srf_engine/urdf.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 #include "srf_engine/util/strings.hpp"
 
 namespace srf_manipulation {
@@ -209,7 +210,7 @@ bool MoveItPlannerNode::rebuild_chain(std::string& error) {
     kinematics_ = kinematics_registry_.create(kinematics_plugin_.value());
     prepared_.clear();
     if (!kinematics_) {
-      error = "MoveIt 플러그인을 찾을 수 없다: kinematics=" + kinematics_plugin_.value();
+      error = std::string(srf_engine::i18n::english("srf-manipulation.planner.no_such_moveit_plugin")) + ": kinematics=" + kinematics_plugin_.value();
       return false;
     }
     options_.max_joint_speed = max_joint_speed_.value();
@@ -231,7 +232,7 @@ bool MoveItPlannerNode::rebuild_chain(std::string& error) {
       body_ = std::move(body);
     }
     chain_ready_ = true;
-    logger().info("MoveItPlanner: URDF 체인 준비 (segments=%zu)", chain_.segments.size());
+    logger().info("MoveItPlanner: the URDF chain is ready (segments=%zu)", chain_.segments.size());
     // 미리 해 둔다 (첫 계획이 늦지 않게). 안 돼도 체인은 쓴다: 다른 계획기를 고르면 된다
     try {
       if (auto* planner = planners_.find()) prepare_planner_locked(*planner);
@@ -256,7 +257,7 @@ bool MoveItPlannerNode::solve_ik_locked(const srf_engine::msgs::Vector3& target,
                                     const srf_engine::msgs::Quaternion& orientation, const Joints& seed,
                                     Joints& goal, std::string& error) const {
   if (!kinematics_) {
-    error = "kinematics 플러그인이 없다";
+    error = srf_engine::i18n::english("srf-manipulation.planner.no_kinematics");
     return false;
   }
   KinematicsQuery query;
@@ -285,7 +286,7 @@ bool MoveItPlannerNode::goal_from_request_locked(const srf_manipulation::PlanGoa
     }
     std::string have;
     for (const auto& [name, q] : poses_) have += (have.empty() ? "" : ", ") + name;
-    error = "자세 없음: " + srf_engine::strings::trim(request.preset) + " (있는 것: " + (have.empty() ? "없음" : have) + ")";
+    error = std::string(srf_engine::i18n::english("srf-manipulation.planner.no_such_pose")) + ": " + srf_engine::strings::trim(request.preset) + " (" + srf_engine::i18n::english("srf-manipulation.planner.there_are") + ": " + (have.empty() ? srf_engine::i18n::english("srf-manipulation.planner.none") : have) + ")";
     return false;
   }
   if (!request.joint_goal.empty()) {
@@ -295,7 +296,7 @@ bool MoveItPlannerNode::goal_from_request_locked(const srf_manipulation::PlanGoa
     }
     for (std::size_t i = 0; i < request.joint_goal.size(); ++i) {
       if (!(request.joint_goal[i] >= chain_.lower[i] - 1e-6 && request.joint_goal[i] <= chain_.upper[i] + 1e-6)) {
-        error = "joint_goal이 관절 한계를 벗어난다";
+        error = srf_engine::i18n::english("srf-manipulation.planner.joint_goal_outside");
         return false;
       }
     }
@@ -304,7 +305,7 @@ bool MoveItPlannerNode::goal_from_request_locked(const srf_manipulation::PlanGoa
   }
   const double z = request.target_pose.pose.position.z;
   if (z < min_tcp_z_.value()) {
-    error = "target z가 바닥/작업영역보다 낮다";
+    error = srf_engine::i18n::english("srf-manipulation.planner.z_too_low");
     return false;
   }
   const auto rpy = srf_engine::math::to_rpy(request.target_pose.pose.orientation);
@@ -339,8 +340,8 @@ bool MoveItPlannerNode::goal_from_request_locked(const srf_manipulation::PlanGoa
     }
     char message[192];
     std::snprintf(message, sizeof(message),
-                  "IK 도달 불가 (tool yaw %.0f° ≠ 목표 %.0f° — 베이스/접근 방향 한계)",
-                  chain_.tool_yaw(joints) * 180.0 / kPi, yaw * 180.0 / kPi);
+                  "%s (tool yaw %.0f° ≠ %.0f°: %s)", srf_engine::i18n::english("srf-manipulation.ik.out_of_reach"),
+                  chain_.tool_yaw(joints) * 180.0 / kPi, yaw * 180.0 / kPi, srf_engine::i18n::english("srf-manipulation.ik.limit_of_the_approach"));
     error = message;
     return false;
   }
@@ -394,10 +395,10 @@ bool MoveItPlannerNode::nearest_pitch_hint_locked(const srf_manipulation::PlanGo
   }
   char message[128];
   if (have_mirror) {
-    std::snprintf(message, sizeof(message), "Pitch %.0f° 또는 %.0f°로 조정하면 가능",
+    std::snprintf(message, sizeof(message), "%s: %.0f° / %.0f°", srf_engine::i18n::english("srf-manipulation.ik.other_pitch"),
                   nearest * 180.0 / kPi, mirror * 180.0 / kPi);
   } else {
-    std::snprintf(message, sizeof(message), "Pitch %.0f°로 조정하면 가능",
+    std::snprintf(message, sizeof(message), "%s: %.0f°", srf_engine::i18n::english("srf-manipulation.ik.other_pitch"),
                   nearest * 180.0 / kPi);
   }
   hint = message;
@@ -425,7 +426,7 @@ void MoveItPlannerNode::on_joint_states(const srf_engine::msgs::JointState& mess
     for (std::size_t i = 0; i < values.size(); ++i) joint = std::max(joint, std::abs(values[i] - before[i]));
     if (moved < 0.004 && turned < 0.01 && joint < 0.01) return;
     if (moved > 0.5) {
-      logger().warn("MoveItPlanner: %s 자세가 0.5 m 넘게 뛰었다 — 지나온 곳을 잊는다", world_frame_.value().c_str());
+      logger().warn("MoveItPlanner: the pose of %s jumped by more than 0.5 m, forgetting where it has been", world_frame_.value().c_str());
       swept_->clear();
     }
   }
@@ -438,7 +439,7 @@ void MoveItPlannerNode::on_joint_states(const srf_engine::msgs::JointState& mess
 std::unique_ptr<PlanningScene> MoveItPlannerNode::planning_scene(const srf_manipulation::PlanGoal& goal, std::string& error) {
   namespace srf_msgs = srf_engine::msgs::srf_msgs;
   const auto &center = grid_center_m_.value(), &size = grid_size_m_.value();
-  if (center.size() != 3 || size.size() != 3) return error = "grid_center_m · grid_size_m 이 없다", nullptr;
+  if (center.size() != 3 || size.size() != 3) return error = srf_engine::i18n::english("srf-manipulation.planner.no_grid"), nullptr;
   try {
     const auto middle = srf_engine::math::apply(tf_buffer_.lookup_transform(world_frame_.value(), base_link_.value()).transform, srf_engine::msgs::Vector3{center[0], center[1], center[2]});
     srf_msgs::EsdfAndGradientsRequest request;
@@ -447,14 +448,14 @@ std::unique_ptr<PlanningScene> MoveItPlannerNode::planning_scene(const srf_manip
     request.aabb_size_m = {size[0], size[1], size[2]};
     const auto esdf = call_service<srf_msgs::EsdfAndGradientsRequest, srf_msgs::EsdfAndGradientsResponse>(esdf_service_name_.value(), request);
     const auto& array = esdf.esdf_and_gradients;
-    if (!esdf.success || array.dim.size() != 3) return error = "3D 지도가 아직 없다", nullptr;
-    if (now() - esdf.header.stamp > esdf_max_age_.value()) return error = "3D 지도가 오래됐다 — 카메라가 멈췄나 (esdf_max_age)", nullptr;
+    if (!esdf.success || array.dim.size() != 3) return error = srf_engine::i18n::english("srf-manipulation.planner.no_3d_map_yet"), nullptr;
+    if (now() - esdf.header.stamp > esdf_max_age_.value()) return error = std::string(srf_engine::i18n::english("srf-manipulation.planner.old_3d_map")) + " (esdf_max_age)", nullptr;
     PlanningScene::Map map;
     map.voxel_size = static_cast<double>(esdf.voxel_size_m);
     const std::size_t nx = array.dim[0].size, ny = array.dim[1].size, nz = array.dim[2].size;
     map.size = {static_cast<int>(nx), static_cast<int>(ny), static_cast<int>(nz)};
     map.low = {static_cast<int>(std::lround(esdf.origin_m.x / map.voxel_size)), static_cast<int>(std::lround(esdf.origin_m.y / map.voxel_size)), static_cast<int>(std::lround(esdf.origin_m.z / map.voxel_size))};
-    if (array.data.size() != nx * ny * nz) return error = "3D 지도의 크기가 안 맞는다", nullptr;
+    if (array.data.size() != nx * ny * nz) return error = srf_engine::i18n::english("srf-manipulation.planner.size_of_the_3d_map"), nullptr;
     map.cells.resize(array.data.size());
     std::size_t at = 0;
     for (std::size_t x = 0; x < nx; ++x)
@@ -464,7 +465,7 @@ std::unique_ptr<PlanningScene> MoveItPlannerNode::planning_scene(const srf_manip
           map.cells[x + nx * (y + ny * z)] = d < -100.0F ? PlanningScene::Cell::kUnseen : d <= 0.0F ? PlanningScene::Cell::kOccupied : PlanningScene::Cell::kFree;  // 못 본 칸 = nvblox 의 -1000
         }
     std::lock_guard<std::mutex> lock(scene_mutex_);
-    if (!body_ || joints_now_.empty()) return error = "로봇 몸 · joint_states 를 기다린다", nullptr;
+    if (!body_ || joints_now_.empty()) return error = srf_engine::i18n::english("srf-manipulation.planner.waiting_for_the_body"), nullptr;
     if (std::abs(map.voxel_size - swept_->voxel_size()) > 1e-6) swept_ = std::make_unique<SweptCells>(map.voxel_size), marked_.reset();
     auto values = body_->values(joints_now_);
     body_->set_arm(values, goal.start);
@@ -474,11 +475,11 @@ std::unique_ptr<PlanningScene> MoveItPlannerNode::planning_scene(const srf_manip
       const auto& at = object.pose.pose;
       allowed.push_back({srf_engine::math::compose(tf_buffer_.lookup_transform(world_frame_.value(), frame.empty() ? base_link_.value() : frame).transform, srf_engine::msgs::Transform{{at.position.x, at.position.y, at.position.z}, at.orientation}), {object.dimensions.x, object.dimensions.y, object.dimensions.z}});
     }
-    if (!allowed.empty() && !body_->has_hand()) return error = "allowed_touch_objects: SRDF 에 end_effector 가 없어 무엇이 닿아도 되는지 모른다", nullptr;
+    if (!allowed.empty() && !body_->has_hand()) return error = std::string("allowed_touch_objects: ") + srf_engine::i18n::english("srf-manipulation.planner.no_end_effector"), nullptr;
     const auto unseen = goal.through_unseen || unseen_space_.value() == "free" ? PlanningScene::Unseen::kFree : unseen_space_.value() == "swept_free" ? PlanningScene::Unseen::kSweptFree : PlanningScene::Unseen::kBlocked;
     return std::make_unique<PlanningScene>(body_, map, *swept_, tf_buffer_.lookup_transform(world_frame_.value(), body_->root()).transform, std::move(values), unseen, collision_padding_.value(), allowed);
   } catch (const std::exception& e) {
-    error = std::string("3D 지도를 못 읽었다: ") + e.what();
+    error = std::string(srf_engine::i18n::english("srf-manipulation.planner.cannot_read_the_3d_map")) + ": " + e.what();
     return nullptr;
   }
 }
@@ -491,12 +492,12 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
   const bool read_world = read_esdf_world_.value();  // 도중에 바뀌어도 이 계획은 처음 값으로
   if (!chain_ready_) {
     result.error_code = srf_manipulation::PlanResult::UNKNOWN;
-    result.error_msg = "URDF 체인 대기 중";
+    result.error_msg = srf_engine::i18n::english("srf-manipulation.planner.waiting_for_the_chain");
     return result;
   }
   if (!goal.has_start) {
     result.error_code = srf_manipulation::PlanResult::INVALID_GOAL;
-    result.error_msg = "시작 관절값이 없다";
+    result.error_msg = srf_engine::i18n::english("srf-manipulation.planner.no_start");
     return result;
   }
   if (goal.start.size() != chain_.joint_names.size()) {
@@ -512,7 +513,7 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
     const bool sound = d.x > 0 && d.y > 0 && d.z > 0 && std::max({d.x, d.y, d.z}) <= 0.3 && std::isfinite(p.x + p.y + p.z) && std::abs(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1.0) < 0.01;
     if (sound) continue;
     result.error_code = srf_manipulation::PlanResult::INVALID_GOAL;
-    result.error_msg = "allowed_touch_objects: " + object.id + " 의 상자가 이상하다 (한 변 0 – 0.3 m, 자세는 단위 쿼터니언)";
+    result.error_msg = "allowed_touch_objects: " + object.id + ": " + srf_engine::i18n::english("srf-manipulation.planner.bad_box");
     return result;
   }
   Joints joints;
@@ -530,7 +531,7 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
     }, goal.start, tolerance, why_invalid);
     if (!found) return;
     joints = found->joints, reachable = true, result.error_msg.clear();
-    logger().info("MoveItPlanner: 목표 자세가 막혀 숙인 각을 %+.0f 도 바꿨다 (goal_orientation_tolerance %.0f 도)", found->pitch_change * 180.0 / kPi, tolerance * 180.0 / kPi);
+    logger().info("MoveItPlanner: the pose of the goal is blocked, its pitch is changed by %+.0f° (goal_orientation_tolerance %.0f°)", found->pitch_change * 180.0 / kPi, tolerance * 180.0 / kPi);
   };
   if (!reachable && tolerance > 0.0 && (goal.preview || !read_world)) look_nearby({});
   if (!reachable && (tolerance <= 0.0 || goal.preview || !read_world)) {
@@ -553,13 +554,13 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
     }
   } else if (goal.request.planner_id.empty()) {
     result.error_code = srf_manipulation::PlanResult::UNKNOWN;
-    result.error_msg = "planner 플러그인이 없다";
+    result.error_msg = srf_engine::i18n::english("srf-manipulation.planner.no_planner");
     return result;
   } else {  // 불러 두지 않은 것: 이 goal 에만 만들어 쓴다
     selected_owned = planner_registry_.create(goal.request.planner_id);
     if (!selected_owned) {
       result.error_code = srf_manipulation::PlanResult::INVALID_GOAL;
-      result.error_msg = "planner를 찾을 수 없다: " + goal.request.planner_id;
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.planner.no_such_planner") + (": " + goal.request.planner_id);
       return result;
     }
     selected_owned->initialize(*this, "planner", chain_, options_);
@@ -597,7 +598,7 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
     }
   } else if (goal.through_unseen) {  // 지도 없이 둘러보면 본 물체에서도 못 멈춘다
     result.error_code = srf_manipulation::PlanResult::PLANNING_FAILED;
-    result.error_msg = "둘러보기에는 3D 지도가 있어야 한다 (read_esdf_world)";
+    result.error_msg = std::string(srf_engine::i18n::english("srf-manipulation.planner.look_around_needs")) + " (read_esdf_world)";
     return result;
   }
   auto planned = selected->plan(request);
@@ -612,7 +613,7 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
       const auto why = first_invalid(points[i > 0 ? i - 1 : 0].position, points[i].position, request.why_invalid);
       if (why.empty()) continue;
       result.error_code = srf_manipulation::PlanResult::PLANNING_FAILED;
-      result.error_msg = "가는 길에서 " + why;
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.planner.on_the_way") + (": " + why);
       return result;
     }
   }
@@ -635,7 +636,7 @@ srf_manipulation::PlanResult MoveItPlannerNode::plan(const srf_manipulation::Pla
   }
   if (result.trajectory.points.empty()) {
     result.error_code = srf_manipulation::PlanResult::PLANNING_FAILED;
-    result.error_msg = "빈 궤적";
+    result.error_msg = srf_engine::i18n::english("srf-manipulation.executor.empty_trajectory");
   }
   return result;
 }

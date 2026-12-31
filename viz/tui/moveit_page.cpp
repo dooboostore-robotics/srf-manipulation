@@ -63,7 +63,7 @@ class MoveitPage::Status final : public tui::Component {
     const MoveitSetup& setup = model_.setup();
     const std::string status = model_.status();
     tui::Lines out;
-    out.push_back({.text = status.empty() ? std::string(srf_viz::tr("srf-manipulation.moveit.waiting_for_moveit_state_is")) : status,
+    out.push_back({.text = status.empty() ? std::string(srf_viz::tr("srf-manipulation.moveit.waiting_for_moveit_state_is")) : srf_viz::i18n::received(status),
                    .tone = status.empty() ? core::Tone::Dim : status_tone(status)});
     const std::string tip = state.tcp ? fixed((*state.tcp)[0], 2) + " " + fixed((*state.tcp)[1], 2) + " " + fixed((*state.tcp)[2], 2) + " m" + (state.rpy ? "" : " · " + fixed(state.pitch, 0) + "°") : "-";
     out.push_back({.text = srf_viz::tr("srf-manipulation.moveit.tool_tip"), .value = tip});
@@ -242,7 +242,7 @@ void MoveitPage::look_now(bool on) {
       app_.ui().toast(srf_viz::i18n::text("srf-manipulation.common.moveit_failed_2", result.error().c_str()), core::Tone::Error);
       return;
     }
-    const std::string text = srf_viz::i18n::text("srf-manipulation.moveit.look_around_message", result.value().message.c_str());
+    const std::string text = srf_viz::i18n::text("srf-manipulation.moveit.look_around_message", srf_viz::i18n::received(result.value().message).c_str());
     model_.set_notice(text);
     app_.ui().toast(text, result.value().success ? core::Tone::Info : core::Tone::Error);
   });

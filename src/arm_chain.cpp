@@ -8,6 +8,7 @@
 #include <set>
 
 #include "srf_engine/math.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 
 namespace srf_manipulation {
 
@@ -219,7 +220,7 @@ bool plan_joint(const ArmChain& chain, const Joints& start, const Joints& goal,
   trajectory.duration = duration;
   fill_tcp_path(chain, trajectory);
   if (max_joint_velocity(trajectory.points) > options.max_joint_speed * 1.08) {
-    error = "joint-space 궤적 속도 한계를 맞추지 못했다";
+    error = srf_engine::i18n::english("srf-manipulation.ik.joint_space_speed");
     return false;
   }
   return true;
@@ -258,7 +259,7 @@ bool plan_cartesian(const ArmChain& chain, const Joints& start, const Joints& go
     const int steps = std::max(1, static_cast<int>(std::ceil(duration / sample_time)));
     constexpr int kMaxCartesianSteps = 4000;  // 0.05s 샘플 기준 200초. 넘으면 joint-space fallback.
     if (steps > kMaxCartesianSteps) {
-      error = "Cartesian 경로가 너무 길다 (" + std::to_string(steps) + " steps)";
+      error = std::string(srf_engine::i18n::english("srf-manipulation.ik.cartesian_too_long")) + " (" + std::to_string(steps) + " steps)";
       trajectory.note = error;
       trajectory.points.clear();
       return false;
@@ -281,7 +282,7 @@ bool plan_cartesian(const ArmChain& chain, const Joints& start, const Joints& go
                                : chain.ik({target, srf_engine::math::slerp(start_tip.rotation, goal_tip.rotation, ratio)},
                                           interpolate_joints(start, goal, ratio), solution, ik_error, true);
       if (!solved) {
-        std::string message = "Cartesian 경로 IK 실패 (t=" + std::to_string(time) + "s): " + ik_error;
+        std::string message = std::string(srf_engine::i18n::english("srf-manipulation.ik.cartesian_ik_failed")) + " (t=" + std::to_string(time) + "s): " + ik_error;
         error = message;
         trajectory.note = message;
         trajectory.points.clear();
@@ -311,7 +312,7 @@ bool plan_cartesian(const ArmChain& chain, const Joints& start, const Joints& go
     fill_tcp_path(chain, trajectory);
     return true;
   }
-  error = "Cartesian 궤적의 관절 속도/가속도 한계를 맞추지 못했다";
+  error = srf_engine::i18n::english("srf-manipulation.ik.cartesian_limits");
   trajectory.points.clear();
   return false;
 }
@@ -327,11 +328,11 @@ std::optional<ArmChain> ArmChain::from_urdf(const srf_engine::UrdfRobot& robot, 
     return std::nullopt;
   }
   if (robot.find_link(base_link) == nullptr) {
-    error = "base_link를 URDF에서 찾을 수 없다: " + base_link;
+    error = srf_engine::i18n::english("srf-manipulation.ik.no_base_link") + (": " + base_link);
     return std::nullopt;
   }
   if (robot.find_link(tip_link) == nullptr) {
-    error = "tip_link를 URDF에서 찾을 수 없다: " + tip_link;
+    error = srf_engine::i18n::english("srf-manipulation.ik.no_tip_link") + (": " + tip_link);
     return std::nullopt;
   }
   std::map<std::string, const srf_engine::UrdfJoint*> parent_joint;
@@ -344,18 +345,18 @@ std::optional<ArmChain> ArmChain::from_urdf(const srf_engine::UrdfRobot& robot, 
   while (current != base_link) {
     const auto found = parent_joint.find(current);
     if (found == parent_joint.end()) {
-      error = tip_link + "에서 " + base_link + "로 가는 관절 체인이 없다";
+      error = srf_engine::i18n::english("srf-manipulation.ik.no_chain_between") + (": " + tip_link) + " → " + base_link;
       return std::nullopt;
     }
     if (!visited.insert(current).second) {
-      error = "URDF 관절 체인에 순환이 있다";
+      error = srf_engine::i18n::english("srf-manipulation.ik.chain_in_a_circle");
       return std::nullopt;
     }
     reversed.push_back(found->second);
     current = found->second->parent;
   }
   if (reversed.empty()) {
-    error = "base_link와 tip_link가 같다";
+    error = srf_engine::i18n::english("srf-manipulation.ik.same_links");
     return std::nullopt;
   }
   std::reverse(reversed.begin(), reversed.end());
@@ -382,12 +383,12 @@ std::optional<ArmChain> ArmChain::from_urdf(const srf_engine::UrdfRobot& robot, 
     if (segment.movable) {
       const auto found = std::find(joint_names.begin(), joint_names.end(), joint->name);
       if (found == joint_names.end()) {
-        error = "체인에 설정에 없는 movable 관절이 있다: " + joint->name;
+        error = srf_engine::i18n::english("srf-manipulation.ik.joint_not_in_settings") + (": " + joint->name);
         return std::nullopt;
       }
       const int index = static_cast<int>(std::distance(joint_names.begin(), found));
       if (seen[static_cast<std::size_t>(index)]) {
-        error = "관절이 체인에 두 번 나온다: " + joint->name;
+        error = srf_engine::i18n::english("srf-manipulation.ik.joint_twice") + (": " + joint->name);
         return std::nullopt;
       }
       seen[static_cast<std::size_t>(index)] = true;
@@ -412,11 +413,11 @@ std::optional<ArmChain> ArmChain::from_urdf(const srf_engine::UrdfRobot& robot, 
   }
   for (std::size_t i = 0; i < seen.size(); ++i) {
     if (!seen[i]) {
-      error = "체인에 관절이 없다: " + joint_names[i];
+      error = srf_engine::i18n::english("srf-manipulation.ik.joint_not_in_chain") + (": " + joint_names[i]);
       return std::nullopt;
     }
     if (!limit_seen[i] && (chain.lower[i] == chain.upper[i])) {
-      error = "관절 한계를 읽지 못했다: " + joint_names[i];
+      error = srf_engine::i18n::english("srf-manipulation.ik.no_joint_limits") + (": " + joint_names[i]);
       return std::nullopt;
     }
   }
@@ -658,13 +659,13 @@ int analytic_ik(const ArmChain& chain, const srf_engine::msgs::Vector3& target, 
   if (!q1_inside) {
     char message[160];
     std::snprintf(message, sizeof(message),
-                  "IK 도달 불가 (q1 %.1f° — 베이스 회전 한계 ±%.1f° 밖)",
-                  q1_primary * 180.0 / kPi, chain.upper[0] * 180.0 / kPi);
+                  "%s (q1 %.1f°: %s: ±%.1f°)", srf_engine::i18n::english("srf-manipulation.ik.out_of_reach"),
+                  q1_primary * 180.0 / kPi, srf_engine::i18n::english("srf-manipulation.ik.beyond_the_base"), chain.upper[0] * 180.0 / kPi);
     error = message;
     return 0;
   }
   if (!workspace_ok) {
-    error = "IK 도달 불가 (workspace 밖 — 링크 길이)";
+    error = std::string(srf_engine::i18n::english("srf-manipulation.ik.out_of_reach")) + " (" + srf_engine::i18n::english("srf-manipulation.ik.outside_the_workspace") + ")";
     return 0;
   }
   if (count == 0 && clamped_count == 0) {
@@ -672,9 +673,9 @@ int analytic_ik(const ArmChain& chain, const srf_engine::msgs::Vector3& target, 
     const double limit = closest_upper ? chain.upper[static_cast<std::size_t>(closest_joint)]
                                         : chain.lower[static_cast<std::size_t>(closest_joint)];
     std::snprintf(message, sizeof(message),
-                  "IK 도달 불가 (joint%d %.1f° — 한계 %.1f° %s %.1f°)", closest_joint + 1,
-                  closest_value * 180.0 / kPi, limit * 180.0 / kPi,
-                  closest_upper ? "초과" : "미만", closest_joint_excess * 180.0 / kPi);
+                  "%s (joint%d %.1f°: %s: %.1f° / %.1f°)", srf_engine::i18n::english("srf-manipulation.ik.out_of_reach"), closest_joint + 1,
+                  closest_value * 180.0 / kPi, closest_upper ? srf_engine::i18n::english("srf-manipulation.ik.over_the_limit") : srf_engine::i18n::english("srf-manipulation.ik.under_the_limit"),
+                  limit * 180.0 / kPi, closest_joint_excess * 180.0 / kPi);
     error = message;
     return 0;
   }
@@ -717,13 +718,13 @@ int analytic_ik(const ArmChain& chain, const srf_engine::msgs::Vector3& target, 
     const double limit = closest_upper ? chain.upper[static_cast<std::size_t>(closest_joint)]
                                         : chain.lower[static_cast<std::size_t>(closest_joint)];
     std::snprintf(message, sizeof(message),
-                  "IK 도달 불가 (joint%d %.1f° — 한계 %.1f° %s %.1f°)", closest_joint + 1,
-                  closest_value * 180.0 / kPi, limit * 180.0 / kPi,
-                  closest_upper ? "초과" : "미만", closest_joint_excess * 180.0 / kPi);
+                  "%s (joint%d %.1f°: %s: %.1f° / %.1f°)", srf_engine::i18n::english("srf-manipulation.ik.out_of_reach"), closest_joint + 1,
+                  closest_value * 180.0 / kPi, closest_upper ? srf_engine::i18n::english("srf-manipulation.ik.over_the_limit") : srf_engine::i18n::english("srf-manipulation.ik.under_the_limit"),
+                  limit * 180.0 / kPi, closest_joint_excess * 180.0 / kPi);
     error = message;
     return 0;
   }
-  error = "IK 도달 불가 (analytic: FK 검증 실패 — URDF 기하 불일치)";
+  error = std::string(srf_engine::i18n::english("srf-manipulation.ik.out_of_reach")) + " (analytic: " + srf_engine::i18n::english("srf-manipulation.ik.fk_differs") + ")";
   return 0;
 }
 
@@ -732,7 +733,7 @@ int analytic_ik(const ArmChain& chain, const srf_engine::msgs::Vector3& target, 
 bool ArmChain::ik(const srf_engine::msgs::Vector3& target, double desired_pitch, const Joints& seed_joints,
                   Joints& solution, std::string& error, bool fast) const {
   if (!valid()) {
-    error = "URDF 체인이 준비되지 않았다";
+    error = srf_engine::i18n::english("srf-manipulation.ik.chain_not_ready");
     return false;
   }
   if (joint_names.size() != 4 || seed_joints.size() != 4) {
@@ -742,7 +743,7 @@ bool ArmChain::ik(const srf_engine::msgs::Vector3& target, double desired_pitch,
   const std::array<double, 4> seed{seed_joints[0], seed_joints[1], seed_joints[2], seed_joints[3]};
   if (!std::isfinite(target.x) || !std::isfinite(target.y) || !std::isfinite(target.z) ||
       !std::isfinite(desired_pitch)) {
-    error = "목표가 유한한 값이 아니다";
+    error = srf_engine::i18n::english("srf-manipulation.ik.goal_not_finite");
     return false;
   }
   desired_pitch = std::clamp(desired_pitch, -1.5, 1.5);
@@ -918,7 +919,7 @@ bool ArmChain::ik(const srf_engine::msgs::Vector3& target, double desired_pitch,
 
   if (!found) {
     char message[160];
-    std::snprintf(message, sizeof(message), "IK 도달 불가 (pos err %.3f m, pitch err %.1f°)",
+    std::snprintf(message, sizeof(message), "%s (pos err %.3f m, pitch err %.1f°)", srf_engine::i18n::english("srf-manipulation.ik.out_of_reach"),
                   best_position_error, best_pitch_error * 180.0 / kPi);
     error = message;
     return false;
@@ -1067,7 +1068,7 @@ PoseTry pose_from(const ArmChain& chain, const srf_engine::msgs::Transform& targ
 
 bool ArmChain::ik(const srf_engine::msgs::Transform& target, const Joints& seed, Joints& solution, std::string& error, bool fast) const {
   if (!valid() || seed.size() != joint_names.size()) {
-    error = valid() ? "the seed has " + std::to_string(seed.size()) + " joints, the arm " + std::to_string(joint_names.size()) : "URDF 체인이 준비되지 않았다";
+    error = valid() ? "the seed has " + std::to_string(seed.size()) + " joints, the arm " + std::to_string(joint_names.size()) : srf_engine::i18n::english("srf-manipulation.ik.chain_not_ready");
     return false;
   }
   const auto& p = target.translation;
@@ -1125,7 +1126,7 @@ Joints ArmChain::nearest(const srf_engine::msgs::Transform& target, const Joints
 std::optional<Trajectory> plan_trajectory(const ArmChain& chain, const Joints& start, const Joints& goal, const PlanOptions& options,
                                           std::string& error) {
   if (!chain.valid()) {
-    error = "URDF 체인이 준비되지 않았다";
+    error = srf_engine::i18n::english("srf-manipulation.ik.chain_not_ready");
     return std::nullopt;
   }
   if (start.size() != chain.joint_names.size() || goal.size() != start.size()) {
@@ -1144,11 +1145,11 @@ std::optional<Trajectory> plan_trajectory(const ArmChain& chain, const Joints& s
     return trajectory;
   }
   if (!plan_joint(chain, start, goal, options, trajectory, error)) {
-    error = cartesian_error + " / joint-space도 실패: " + error;
+    error = cartesian_error + " / " + srf_engine::i18n::english("srf-manipulation.ik.joint_space_failed_too") + ": " + error;
     return std::nullopt;
   }
   trajectory.fallback = true;
-  trajectory.note = cartesian_error + " → joint-space로 대체";
+  trajectory.note = cartesian_error + " → " + srf_engine::i18n::english("srf-manipulation.ik.joint_space_instead");
   return trajectory;
 }
 

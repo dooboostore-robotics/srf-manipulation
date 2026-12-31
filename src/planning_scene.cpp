@@ -12,6 +12,7 @@
 #include <stdexcept>
 
 #include "srf_engine/app_config.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 
 namespace srf_manipulation {
 namespace {
@@ -56,7 +57,7 @@ std::vector<Triangle> triangles_of(const srf_engine::UrdfGeometry& g, const std:
   if (g.type == G::Mesh) {
     const auto path = srf_engine::resolve_package_uri(packages, g.filename);
     if (path) out = read_stl(*path);
-    if (out.empty()) warnings += "mesh " + g.filename + (path ? " 를 못 읽었다; " : " 의 패키지가 packages 에 없다; ");
+    if (out.empty()) warnings += "mesh " + g.filename + (path ? " cannot be read; " : " is of a package that is not in packages; ");
     for (auto& t : out)
       for (auto& p : t)
         for (std::size_t k = 0; k < 3; ++k) p[k] *= g.scale[k];
@@ -196,14 +197,14 @@ RobotBody::Matrix matrix(const srf_engine::msgs::Transform& t) {
 
 RobotBody::RobotBody(const srf_engine::UrdfRobot& robot, const std::map<std::string, std::string>& packages, const std::string& srdf, const std::vector<std::string>& arm_joints, std::string& warnings, const SelfPadding& self_padding) {
   const auto cells_of = [](double padding) {
-    if (!(padding >= 0.0 && padding <= 0.05)) throw std::invalid_argument("제 몸의 틈은 0 – 0.05 m 여야 한다");
+    if (!(padding >= 0.0 && padding <= 0.05)) throw std::invalid_argument("the padding of its own body has to be 0 – 0.05 m");
     return static_cast<std::size_t>(std::ceil(padding / kInside - 1e-6));
   };
   std::size_t widest = cells_of(self_padding.all);
   std::map<std::pair<std::string, std::string>, std::size_t> paddings;
   for (const auto& [names, padding] : self_padding.pairs) {
     for (const auto& name : {names.first, names.second})
-      if (robot.find_link(name) == nullptr) throw std::invalid_argument("제 몸의 틈: URDF 에 링크가 없다: " + name);
+      if (robot.find_link(name) == nullptr) throw std::invalid_argument("the padding of its own body: no such link in the URDF: " + name);
     widest = std::max(widest, paddings[std::minmax(names.first, names.second)] = cells_of(padding));
   }
   // 부모가 먼저 오게 늘어놓는다
@@ -226,7 +227,7 @@ RobotBody::RobotBody(const srf_engine::UrdfRobot& robot, const std::map<std::str
   arm_.resize(arm_joints.size());
   for (std::size_t k = 0; k < arm_.size(); ++k) {
     const auto at = std::find(joints_.begin(), joints_.end(), arm_joints[k]);
-    if (at == joints_.end()) throw std::invalid_argument("URDF 에 관절이 없다: " + arm_joints[k]);
+    if (at == joints_.end()) throw std::invalid_argument("no such joint in the URDF: " + arm_joints[k]);
     arm_[k] = static_cast<int>(at - joints_.begin());
   }
 
@@ -529,7 +530,7 @@ std::string PlanningScene::why_invalid(const Joints& q) const {
     const auto& blocked = hand_blocked_.empty() || !body_->is_hand(link) ? blocked_ : hand_blocked_;
     const auto cell = inside ? blocked[index_of(size_, x, y, z)] : static_cast<std::uint8_t>(kUnseen);
     if (cell == kOpen) return true;
-    why = body_->link_name(link) + (!inside ? " 이 지도 상자 밖으로 나간다 (grid_size_m)" : cell == kObject ? " 이 물체에 닿는다" : " 이 못 본 곳을 지난다 — 다른 각도에서 더 봐야 한다");
+    why = body_->link_name(link) + ": " + (!inside ? srf_engine::i18n::english("srf-manipulation.scene.outside_the_map") : cell == kObject ? srf_engine::i18n::english("srf-manipulation.scene.touches_an_object") : srf_engine::i18n::english("srf-manipulation.scene.not_seen"));
     if (inside) {  // 어디인가: 집을 물건 · 바닥 · 다른 물체를 가른다
       const auto at = srf_engine::math::apply(srf_engine::math::inverse(world_from_root_), srf_engine::msgs::Vector3{p[0], p[1], p[2]});
       char where[96];
@@ -544,7 +545,7 @@ std::string PlanningScene::why_invalid(const Joints& q) const {
   if (!why.empty()) return why;
   auto contacts = body_->self_contacts(placed, true, close_, true);
   if (contacts.empty() && close_.size() > allowed_.size()) contacts = body_->self_contacts(placed, false, allowed_, true);
-  return contacts.empty() ? "" : "제 몸에 닿는다 (" + body_->link_name(contacts[0].first) + " ↔ " + body_->link_name(contacts[0].second) + ")";
+  return contacts.empty() ? "" : std::string(srf_engine::i18n::english("srf-manipulation.scene.touches_itself")) + " (" + body_->link_name(contacts[0].first) + " ↔ " + body_->link_name(contacts[0].second) + ")";
 }
 
 }  // namespace srf_manipulation

@@ -14,6 +14,7 @@
 #include "srf_engine/qos.hpp"
 #include "srf_engine/math.hpp"
 #include "srf_engine/urdf.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 #include "srf_engine/util/strings.hpp"
 
 namespace srf_manipulation {
@@ -196,7 +197,7 @@ bool MoveGroupNode::rebuild_chain(std::string& error) {
     apply_limits(*chain, lower_limits_.value(), upper_limits_.value());
     chain_ = std::move(*chain);
     chain_ready_ = true;
-    logger().info("MoveGroup: URDF 체인 준비 (segments=%zu)", chain_.segments.size());
+    logger().info("MoveGroup: the URDF chain is ready (segments=%zu)", chain_.segments.size());
     return true;
   } catch (const std::exception& exception) {
     error = std::string("URDF: ") + exception.what();
@@ -305,7 +306,7 @@ void MoveGroupNode::sync_request_locked(const srf_manipulation::MoveGroupGoal& r
 bool MoveGroupNode::build_plan_goal_locked(const srf_manipulation::MoveGroupGoal& request, bool preview,
                                        srf_manipulation::PlanGoal& goal, std::string& error) const {
   if (!current_) {
-    error = "joint_states가 없다";
+    error = srf_engine::i18n::english("srf-manipulation.move_group.no_joint_states");
     return false;
   }
   goal.request = request;
@@ -334,7 +335,7 @@ srf_manipulation::PlanResult MoveGroupNode::plan_request(const srf_manipulation:
     auto handle = plan_client_->send_goal(goal);
     if (!handle || handle->status() == srf_engine::GoalStatus::Rejected) {
       result.error_code = srf_manipulation::PlanResult::UNKNOWN;
-      result.error_msg = "planner가 goal을 거부했다";
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.planner_refused");
       return result;
     }
     const srf_engine::ActionResult action = handle->result(10.0);
@@ -342,7 +343,7 @@ srf_manipulation::PlanResult MoveGroupNode::plan_request(const srf_manipulation:
       result.error_code = action.status == srf_engine::GoalStatus::Succeeded
                               ? srf_manipulation::PlanResult::UNKNOWN
                               : srf_manipulation::PlanResult::PLANNING_FAILED;
-      result.error_msg = "planner 응답이 없다";
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.no_planner_answer");
       return result;
     }
     auto planned = std::any_cast<srf_manipulation::PlanResult>(action.result);
@@ -357,7 +358,7 @@ srf_manipulation::PlanResult MoveGroupNode::plan_request(const srf_manipulation:
     return planned;
   } catch (const std::exception& exception) {
     result.error_code = srf_manipulation::PlanResult::UNKNOWN;
-    result.error_msg = std::string("planner 호출 실패: ") + exception.what();
+    result.error_msg = std::string(srf_engine::i18n::english("srf-manipulation.move_group.planner_call")) + ": " + exception.what();
     return result;
   }
 }
@@ -382,7 +383,7 @@ void MoveGroupNode::apply_plan_locked(const srf_manipulation::PlanResult& plan) 
     preview_index_ = 0;
     publish_preview_locked(0, false);
     publish_state_locked();
-    publish_status_locked("Preview: IK ok — Plan을 누르면 궤적을 계산한다");
+    publish_status_locked(std::string("Preview: ") + srf_engine::i18n::english("srf-manipulation.move_group.press_plan"));
     return;
   }
   plan_message_ = plan.trajectory;
@@ -409,7 +410,7 @@ void MoveGroupNode::apply_plan_locked(const srf_manipulation::PlanResult& plan) 
   status << trajectory_->duration << " s, "
          << (trajectory_->cartesian ? "Cartesian" : "joint-space");
   if (trajectory_->fallback) {
-    status << "\nCartesian 실패 → joint-space 대체";
+    status << "\n" << srf_engine::i18n::english("srf-manipulation.move_group.no_cartesian");
   }
   if (!plan.planner_type.empty()) {
     status << " [" << plan.planner_type << "]";
@@ -432,7 +433,7 @@ std::string MoveGroupNode::touch_text(const std::vector<srf_manipulation::Collis
     try {
       if (!frame.empty() && frame != base) at = srf_engine::math::compose(tf_buffer_.lookup_transform(base, frame).transform, at);
     } catch (const std::exception& e) {
-      logger().warn("MoveGroup: allowed_touch_objects %s 를 화면에 못 보인다: %s", object.id.c_str(), e.what());
+      logger().warn("MoveGroup: allowed_touch_objects %s cannot be shown: %s", object.id.c_str(), e.what());
       continue;
     }
     const auto &p = at.translation, &d = object.dimensions;
@@ -542,7 +543,7 @@ bool MoveGroupNode::send_execute(const srf_engine::msgs::control::JointTrajector
         srf_manipulation::ExecuteGoal{trajectory, controller},
         [this](const srf_manipulation::ExecuteFeedback& feedback) { on_execute_feedback(feedback); });
     if (!handle || handle->status() == srf_engine::GoalStatus::Rejected) {
-      error = "executor가 goal을 거부했다";
+      error = srf_engine::i18n::english("srf-manipulation.move_group.executor_refused");
       return false;
     }
     std::lock_guard<std::mutex> lock(mutex_);
@@ -551,11 +552,11 @@ bool MoveGroupNode::send_execute(const srf_engine::msgs::control::JointTrajector
     action_owned_ = action_owned;
     execute_progress_ = 0.0;
     preview_index_ = 0;
-    publish_status_locked("Execute 시작");
+    publish_status_locked(srf_engine::i18n::english("srf-manipulation.move_group.execute_started"));
     publish_state_locked();
     return true;
   } catch (const std::exception& exception) {
-    error = std::string("executor 호출 실패: ") + exception.what();
+    error = std::string(srf_engine::i18n::english("srf-manipulation.move_group.executor_call")) + ": " + exception.what();
     return false;
   }
 }
@@ -583,12 +584,12 @@ void MoveGroupNode::finish_execution_locked(const srf_manipulation::ExecuteResul
   execute_handle_.reset();
   busy_.store(false);
   if (result.error_code == srf_manipulation::ExecuteResult::NONE) {
-    publish_status_locked("Execute 완료");
+    publish_status_locked(srf_engine::i18n::english("srf-manipulation.move_group.execute_done"));
   } else if (result.error_code == srf_manipulation::ExecuteResult::CANCELLED) {
-    publish_status_locked("Cancel: 정지, 다시 Plan 필요");
+    publish_status_locked(std::string("Cancel: ") + srf_engine::i18n::english("srf-manipulation.move_group.plan_again"));
   } else {
-    publish_status_locked("Execute 실패: " +
-                          (result.error_msg.empty() ? std::string("controller 오류")
+    publish_status_locked(std::string(srf_engine::i18n::english("srf-manipulation.move_group.execute_failed")) + ": " +
+                          (result.error_msg.empty() ? std::string(srf_engine::i18n::english("srf-manipulation.move_group.controller_error"))
                                                     : result.error_msg));
   }
   publish_state_locked();
@@ -597,7 +598,7 @@ void MoveGroupNode::finish_execution_locked(const srf_manipulation::ExecuteResul
 srf_engine::msgs::SetBoolResponse MoveGroupNode::on_look_around(const srf_engine::msgs::SetBoolRequest& request) {
   if (!request.data) {
     stop_looking_.store(true);
-    return {true, looking_.load() ? "둘러보기를 멈춘다" : "둘러보는 중이 아니다"};
+    return {true, looking_.load() ? srf_engine::i18n::english("srf-manipulation.move_group.look_around_stops") : srf_engine::i18n::english("srf-manipulation.move_group.not_looking_around")};
   }
   const auto pan = look_pan_.value(), tilt = look_tilt_.value(), pose = look_pose_.value();
   const auto& names = joint_names_.value();
@@ -609,7 +610,7 @@ srf_engine::msgs::SetBoolResponse MoveGroupNode::on_look_around(const srf_engine
   const std::size_t pans = index(look_pan_joint_.value(), 0), tilts = index(look_tilt_joint_.value(), names.size() - 1);
   if (pans >= names.size() || tilts >= names.size() || pans == tilts) return {false, "look_around.pan_joint and look_around.tilt_joint are two different joints of joint_names"};
   std::lock_guard<std::mutex> lock(look_mutex_);
-  if (looking_.exchange(true)) return {false, "이미 둘러보는 중이다"};
+  if (looking_.exchange(true)) return {false, srf_engine::i18n::english("srf-manipulation.move_group.already_looking_around")};
   if (look_thread_.joinable()) look_thread_.join();
   std::vector<Joints> views;
   for (std::size_t t = 0; t < tilt.size(); ++t)  // 층마다 왔다 갔다
@@ -621,7 +622,7 @@ srf_engine::msgs::SetBoolResponse MoveGroupNode::on_look_around(const srf_engine
     }
   stop_looking_.store(false);
   look_thread_ = std::thread([this, views = std::move(views)]() mutable { look_around(std::move(views)); });
-  return {true, "둘러보기 시작: " + std::to_string(pan.size() * tilt.size()) + " 자세"};
+  return {true, srf_engine::i18n::english("srf-manipulation.move_group.look_around_started") + (": " + std::to_string(pan.size() * tilt.size())) + " poses"};
 }
 
 void MoveGroupNode::look_around(std::vector<Joints> views) {
@@ -636,7 +637,7 @@ void MoveGroupNode::look_around(std::vector<Joints> views) {
   }
   if (home) views.push_back(*home);  // 끝나면 시작한 자세로
   std::size_t seen = 0, skipped = 0;
-  std::string failed = home ? "" : "joint_states 대기 중";
+  std::string failed = home ? "" : srf_engine::i18n::english("srf-manipulation.move_group.waiting_for_joint_states");
   for (std::size_t i = 0; i < views.size() && failed.empty() && !stop_looking_.load(); ++i) {
     srf_manipulation::MoveGroupGoal goal;
     goal.joint_goal.assign(views[i].begin(), views[i].end());
@@ -648,32 +649,33 @@ void MoveGroupNode::look_around(std::vector<Joints> views) {
       continue;
     }
     if (result.error_code != srf_manipulation::MoveGroupResult::NONE) {
-      failed = result.error_msg.empty() ? "실행 실패" : result.error_msg;
+      failed = result.error_msg.empty() ? srf_engine::i18n::english("srf-manipulation.move_group.not_carried_out") : result.error_msg;
       break;
     }
     ++seen;
     for (double waited = 0.0; waited < look_settle_time_.value() && !stop_looking_.load(); waited += 0.05) std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    if (i % 5 == 0) say("둘러보기 " + std::to_string(i + 1) + " / " + std::to_string(views.size()));
+    if (i % 5 == 0) say(srf_engine::i18n::english("srf-manipulation.move_group.look_around") + (": " + std::to_string(i + 1)) + " / " + std::to_string(views.size()));
   }
-  say((stop_looking_.load() ? "둘러보기 멈춤: " : failed.empty() ? "둘러보기 끝: " : "둘러보기 실패 (" + failed + "): ") + std::to_string(seen) + " 자세, 건너뜀 " + std::to_string(skipped));
+  const std::string end = stop_looking_.load() ? srf_engine::i18n::english("srf-manipulation.move_group.look_around_stopped") : failed.empty() ? srf_engine::i18n::english("srf-manipulation.move_group.look_around_done") : srf_engine::i18n::english("srf-manipulation.move_group.look_around_failed");
+  say(end + (stop_looking_.load() || failed.empty() ? "" : " (" + failed + ")") + ": " + std::to_string(seen) + " poses, skipped " + std::to_string(skipped));
   looking_.store(false);
 }
 
 bool MoveGroupNode::on_scrub(const srf_engine::msgs::String& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (executing_ || busy_.load()) {
-    publish_status_locked("Preview: Execute 중에는 scrub할 수 없다");
+    publish_status_locked(std::string("Preview: ") + srf_engine::i18n::english("srf-manipulation.move_group.no_scrub"));
     return false;
   }
   if (!trajectory_ || trajectory_->points.empty()) {
-    publish_status_locked("Preview: 계획이 없다");
+    publish_status_locked(std::string("Preview: ") + srf_engine::i18n::english("srf-manipulation.move_group.no_plan"));
     return false;
   }
   int index = 0;
   try {
     index = std::stoi(srf_engine::strings::trim(message.data));
   } catch (...) {
-    publish_status_locked("Preview: index를 읽을 수 없다");
+    publish_status_locked(std::string("Preview: ") + srf_engine::i18n::english("srf-manipulation.move_group.bad_index"));
     return false;
   }
   index = std::clamp(index, 0, static_cast<int>(trajectory_->points.size()) - 1);
@@ -709,11 +711,11 @@ void MoveGroupNode::tick() {
       result = std::any_cast<srf_manipulation::ExecuteResult>(action.result);
     } catch (const std::bad_any_cast&) {
       result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
-      result.error_msg = "executor 결과 형식 오류";
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.bad_executor_result");
     }
   } else {
     result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
-    result.error_msg = "executor 응답이 없다";
+    result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.no_executor_answer");
   }
   std::lock_guard<std::mutex> lock(mutex_);
   if (execute_handle_ == finished) {
@@ -753,7 +755,7 @@ srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipula
   srf_manipulation::MoveGroupResult result;
   if (busy_.exchange(true)) {
     result.error_code = srf_manipulation::MoveGroupResult::CONTROLLER_FAILED;
-    result.error_msg = "이미 실행 중이다";
+    result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.already_moving");
     return result;
   }
   cancel_requested_.store(false);
@@ -765,14 +767,14 @@ srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipula
     if (!current_) {
       busy_.store(false);
       result.error_code = srf_manipulation::MoveGroupResult::UNKNOWN;
-      result.error_msg = "joint_states 대기 중";
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.waiting_for_joint_states");
       publish_status_locked("Move: " + result.error_msg);
       return result;
     }
     if (has_arm_error_locked()) {
       busy_.store(false);
       result.error_code = srf_manipulation::MoveGroupResult::INVALID_GOAL;
-      result.error_msg = "ARM ERR — 먼저 Reset (AR)";
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.reset_first");
       publish_status_locked("Move: " + result.error_msg);
       return result;
     }
@@ -790,7 +792,7 @@ srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipula
     preview_path_.clear();
     preview_index_ = 0;
     publish_path_locked("moveit_path", {});
-    publish_status_locked("Move 실패: " + result.error_msg);
+    publish_status_locked(std::string(srf_engine::i18n::english("srf-manipulation.move_group.move_failed")) + ": " + result.error_msg);
     publish_target_pose_locked();
     publish_state_locked();
     return result;
@@ -807,7 +809,7 @@ srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipula
   if (stopped()) {
     busy_.store(false);
     result.error_code = srf_manipulation::MoveGroupResult::CANCELLED;
-    result.error_msg = "취소";
+    result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.canceled");
     return result;
   }
   std::string error;
@@ -816,7 +818,7 @@ srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipula
     result.error_code = srf_manipulation::MoveGroupResult::CONTROLLER_FAILED;
     result.error_msg = error;
     std::lock_guard<std::mutex> lock(mutex_);
-    publish_status_locked("Move 실패: " + error);
+    publish_status_locked(std::string(srf_engine::i18n::english("srf-manipulation.move_group.move_failed")) + ": " + error);
     return result;
   }
   double last_feedback = -1e18;
@@ -863,15 +865,15 @@ srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipula
         execute_result = std::any_cast<srf_manipulation::ExecuteResult>(action.result);
       } catch (const std::bad_any_cast&) {
         execute_result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
-        execute_result.error_msg = "executor 결과 형식 오류";
+        execute_result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.bad_executor_result");
       }
     } else {
       execute_result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
-      execute_result.error_msg = "executor 응답이 없다";
+      execute_result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.no_executor_answer");
     }
   } else {
     execute_result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
-    execute_result.error_msg = "executor goal이 사라졌다";
+    execute_result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.executor_goal_gone");
   }
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -883,7 +885,7 @@ srf_manipulation::MoveGroupResult MoveGroupNode::execute_move(const srf_manipula
       break;
     case srf_manipulation::ExecuteResult::CANCELLED:
       result.error_code = srf_manipulation::MoveGroupResult::CANCELLED;
-      result.error_msg = "취소";
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.canceled");
       break;
     case srf_manipulation::ExecuteResult::INVALID_TRAJECTORY:
       result.error_code = srf_manipulation::MoveGroupResult::INVALID_GOAL;

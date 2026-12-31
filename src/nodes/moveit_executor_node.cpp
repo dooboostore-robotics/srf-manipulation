@@ -9,6 +9,7 @@
 
 #include "srf_engine/msgs/controller_manager_msgs.hpp"
 #include "srf_engine/qos.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 #include "srf_engine/util/strings.hpp"
 
 namespace srf_manipulation {
@@ -33,7 +34,7 @@ MoveItExecutorNode::MoveItExecutorNode(srf_engine::Context& context, std::string
       controller_registry_(std::move(controllers)) {
   controller_manager_ = controller_registry_.create(controller_manager_plugin_.value());
   if (!controller_manager_) {
-    logger().error("MoveItExecutor: controller_manager 플러그인을 찾을 수 없다: %s",
+    logger().error("MoveItExecutor: no such controller_manager plugin: %s",
                    controller_manager_plugin_.value().c_str());
   } else {
     controller_manager_->initialize(*this, "controller_manager", joint_names_.value());
@@ -142,11 +143,11 @@ void MoveItExecutorNode::ensure_trajectory_controller() {
         call_service<srf_engine::msgs::controller_manager_msgs::SwitchControllerRequest, srf_engine::msgs::controller_manager_msgs::SwitchControllerResponse>(
             switch_service_.value(), request);
     if (!response.ok) {
-      logger().warn("MoveItExecutor: %s 활성화 실패: %s", trajectory_controller_.value().c_str(),
+      logger().warn("MoveItExecutor: %s was not activated: %s", trajectory_controller_.value().c_str(),
                     response.message.c_str());
     }
   } catch (const std::exception& error) {
-    logger().warn("MoveItExecutor: controller switch 실패: %s", error.what());
+    logger().warn("MoveItExecutor: switching the controllers failed: %s", error.what());
   }
 }
 
@@ -155,7 +156,7 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
   srf_manipulation::ExecuteResult result;
   if (busy_.exchange(true)) {
     result.error_code = srf_manipulation::ExecuteResult::INVALID_TRAJECTORY;
-    result.error_msg = "이미 실행 중이다";
+    result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.already_moving");
     return result;
   }
   // controller_manager 서비스는 노드 mutex 밖에서 호출한다 (joint_states 발행과 락 순서 역전 방지).
@@ -167,13 +168,13 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
     if (!current_) {
       busy_.store(false);
       result.error_code = srf_manipulation::ExecuteResult::INVALID_TRAJECTORY;
-      result.error_msg = "joint_states가 없다";
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.no_joint_states");
       return result;
     }
     if (arm_error_) {
       busy_.store(false);
       result.error_code = srf_manipulation::ExecuteResult::INVALID_TRAJECTORY;
-      result.error_msg = "ARM ERR — 먼저 Reset (AR)";
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.reset_first");
       return result;
     }
     start = *current_;
@@ -181,7 +182,7 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
   if (trajectory.points.empty()) {
     busy_.store(false);
     result.error_code = srf_manipulation::ExecuteResult::INVALID_TRAJECTORY;
-    result.error_msg = "빈 궤적";
+    result.error_msg = srf_engine::i18n::english("srf-manipulation.executor.empty_trajectory");
     return result;
   }
   const auto& mine = joint_names_.value();
@@ -206,7 +207,7 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
   if (difference > 0.08) {
     busy_.store(false);
     result.error_code = srf_manipulation::ExecuteResult::INVALID_TRAJECTORY;
-    result.error_msg = "현재 자세가 계획 시작과 다르다 (replan)";
+    result.error_msg = srf_engine::i18n::english("srf-manipulation.executor.not_at_the_start");
     return result;
   }
   MoveItControllerManagerPlugin* manager = controller_manager_.get();
@@ -216,7 +217,7 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
     if (!selected_owned) {
       busy_.store(false);
       result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
-      result.error_msg = "controller_manager 플러그인을 찾을 수 없다: " + goal.controller;
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.executor.no_such_controller_manager") + (": " + goal.controller);
       return result;
     }
     selected_owned->initialize(*this, "controller_manager", joint_names_.value());
@@ -225,14 +226,14 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
   if (!manager) {
     busy_.store(false);
     result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
-    result.error_msg = "controller_manager 플러그인이 없다";
+    result.error_msg = srf_engine::i18n::english("srf-manipulation.executor.no_controller_manager");
     return result;
   }
   auto follow = manager->send(trajectory);
   if (!follow || !follow->accepted()) {
     busy_.store(false);
     result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
-    result.error_msg = "controller가 goal을 거부했다";
+    result.error_msg = srf_engine::i18n::english("srf-manipulation.executor.controller_refused");
     return result;
   }
   {
@@ -249,7 +250,7 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
       follow_.reset();
       busy_.store(false);
       result.error_code = srf_manipulation::ExecuteResult::CANCELLED;
-      result.error_msg = "취소";
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.canceled");
       return result;
     }
     bool arm_error = false;
@@ -263,7 +264,7 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
       follow_.reset();
       busy_.store(false);
       result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
-      result.error_msg = "ARM ERR — 움직이다 멈췄다, 먼저 Reset (AR)";
+      result.error_msg = srf_engine::i18n::english("srf-manipulation.executor.stopped_with_an_error");
       return result;
     }
     if (follow->status() != srf_engine::GoalStatus::Accepted) {
@@ -306,10 +307,10 @@ srf_manipulation::ExecuteResult MoveItExecutorNode::execute(const srf_manipulati
   }
   if (code == srf_engine::msgs::control::FollowJointTrajectoryResult::SUCCESSFUL) {
     result.error_code = canceled ? srf_manipulation::ExecuteResult::CANCELLED : srf_manipulation::ExecuteResult::NONE;
-    if (canceled) result.error_msg = "취소";
+    if (canceled) result.error_msg = srf_engine::i18n::english("srf-manipulation.move_group.canceled");
   } else {  // controller 가 꺼져서 취소된 것도 여기다: 까닭이 error_string 에 있다
     result.error_code = srf_manipulation::ExecuteResult::CONTROLLER_FAILED;
-    result.error_msg = message.empty() ? "controller 실패" : message;
+    result.error_msg = message.empty() ? srf_engine::i18n::english("srf-manipulation.executor.controller_failed") : message;
   }
   return result;
 }
