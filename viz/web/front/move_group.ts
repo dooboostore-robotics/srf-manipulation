@@ -1,7 +1,7 @@
-// What the MoveIt of the reference App has (moveit_panel.ts and manipulator_panel.ts use it): names of poses, joint limits, the controller of the hand sliders.
+// What the MoveIt of the reference App has (the plugins of moveit/ and manipulator/ use it): names of poses, joint limits, the controller of the hand sliders.
 //   No name is written in the page. It is asked when moveit_state comes, again every 3 s while there is no answer (no planner node yet), and anew when the reference changes
 import { say, t } from 'srf-viz/i18n';
-import { element } from 'srf-viz/util';
+import { elementOf } from 'srf-viz/util';
 
 const RETRY_MS = 3000;
 
@@ -14,8 +14,6 @@ export interface MoveGroup {
   /** empty: a robot that does not switch controllers (its mux chooses) */
   manualController?: string;
 }
-/** "Stop arm", the E-STOP and torque off of the manipulator panel: a goal of either panel that has not been sent yet is dropped */
-export const stops = { count: 0 };
 export type Reply = { success: boolean; message?: string };
 export type ArmHost = {
   onTopic(name: 'moveit_state', callback: (message: SrfViz.Messages[2]) => void): () => void;
@@ -60,7 +58,7 @@ export function onMoveGroup(host: ArmHost, callback: (robot: MoveGroup) => void)
 /** waits until an accepted goal is over → why it failed ('' = it went well) */
 export async function goalError(host: ArmHost, goalId: string) {
   for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => host.window.setTimeout(resolve, 300));
     const { done, error } = await host.rpc('moveit/get_result', { goal_id: goalId });
     if (done) return error;
   }
@@ -78,8 +76,8 @@ export async function setTorque(host: ArmHost, on: boolean, app: string): Promis
 }
 
 /** a button for each pose of the robot. titles: the names the App gave them, { 'pose.<name>': text } */
-export const poseButtons = (names: readonly string[], titles: Options) => names.map((name, index) => {
-  const button = element('button', index === 0 ? 'primary' : '', t(titles['pose.' + name] || name.toUpperCase()));
+export const poseButtons = (document: Document, names: readonly string[], titles: Options) => names.map((name, index) => {
+  const button = elementOf(document)('button', index === 0 ? 'primary' : '', t(titles['pose.' + name] || name.toUpperCase()));
   button.type = 'button';
   button.dataset.pose = name;
   return say(button, t('srf-manipulation.move_group.pose_moveit', name), 'title');

@@ -1,20 +1,11 @@
-// <srf-manipulator>: the sliders and buttons of the arm, and the recording of its angles. It only says what the hands do: what is sent, and when it stops, is in manipulator_panel.ts
+// <srf-manipulation-manipulator>: the sliders and buttons of the arm, and the recording of its angles. It only says what the hands do: what is sent, and when it stops, is in HandControl.ts and ArmButtons.ts
 import { elementDefine, eventChangeDelegateLight, eventClickDelegateLight, eventFocusinDelegateLight, eventInputDelegateLight, onConnectedAfter, onConnectedBody } from '@dooboostore/simple-web-component';
 import { say, t } from 'srf-viz/i18n';
 import { numberDialog, setLevel } from 'srf-viz/util';
-import { poseButtons, type Options } from './move_group.ts';
-
-export interface Joint {
-  /** rad, the gripper m */
-  value: number;
-  amps?: number;
-  celsius?: number;
-  /** what the motor reports, '' = nothing */
-  fault: SrfViz.Said;
-}
-
-export const RELEASE_TORQUE = '0', HOLD_TORQUE = '1';  // hardware/e_stop_level: srf_engine::hardware::EStop. '' = off
-export type EStopLevel = '' | typeof RELEASE_TORQUE | typeof HOLD_TORQUE;
+import { poseButtons, type Options } from '../move_group.ts';
+import { HOLD_TORQUE, RELEASE_TORQUE, type EStopLevel } from './EStop.ts';
+import { HandRecording } from './HandRecording.ts';
+import { DEG, GRIPPER, NAMES, RESET_TARGETS, type Joint } from './joints.ts';
 
 export interface Manipulator extends HTMLElement {
   /** All of these are set before the element is on the page. jointTorque: a torque button for each joint · armServo: the robot has the servo switch · servo: it is on */
@@ -34,6 +25,8 @@ export interface Manipulator extends HTMLElement {
   follow(on: boolean): void;
   /** a slider of a joint (rad, the gripper m) */
   slide(index: number, value: number): void;
+  /** a slider that is still held sends nothing more: it has to be taken again */
+  letGo(): void;
   speed(radPerSecond: number): void;
   beep(frequency: number, ms: number): void;
 
@@ -49,17 +42,8 @@ export interface Manipulator extends HTMLElement {
   show(joints: readonly (Joint | null)[], measured: readonly number[]): void;
 }
 
-const DEG = 180 / Math.PI;
-export const NAMES = ['joint1', 'joint2', 'joint3', 'joint4', 'gripper_left_joint'];
-export const RESET_TARGETS = ['joint1', 'joint2', 'joint3', 'joint4', 'gripper'];
-const GRIPPER = 4;
-const copy = (from: HTMLInputElement | HTMLTextAreaElement) => {
-  from.select();
-  navigator.clipboard?.writeText(from.value).catch(() => document.execCommand('copy'));
-};
-
 export default (w: Window) => {
-  const tagName = 'srf-manipulator';
+  const tagName = 'srf-manipulation-manipulator';
   if (w.customElements.get(tagName)) return tagName;
 
   @elementDefine(tagName, { window: w })
@@ -89,10 +73,7 @@ export default (w: Window) => {
     private resetOf = 'all';
     private now = '';
     private velocity = '35';
-    private recording: { start: number; last: number; lines: number } | null = null;
-    private countdown: { left: number; timer: number } | null = null;
-    private recorded = '';
-    private recordState: SrfViz.Said = '';
+    private readonly recording = new HandRecording(w, (frequency, ms) => this.beep(frequency, ms), () => { if (this.firstElementChild) this.drawRecording(); });
     private ask!: ReturnType<typeof numberDialog>;
 
     @onConnectedBody
@@ -101,16 +82,16 @@ export default (w: Window) => {
       const joint = (label: SrfViz.Said, index: number) => `<div class="field" data-joint="${index}"><label>${label}</label><input type="range" step="0.1"><div class="value"></div>${button('data-torque', '')}${button('data-reset', 'R')}</div>`;
       return `
         <style>
-          srf-manipulator { display: contents; }
-          srf-manipulator [data-now] { flex: 1; min-width: 0; font: 11px monospace; }
-          srf-manipulator [data-joint] { padding: 6px 0; border-bottom: 1px solid #2c3440; }  /* a line between the joints: they are easily mixed up */
-          srf-manipulator [data-joint] > .value { cursor: pointer; }
-          srf-manipulator [data-joint] > button { flex: none; min-width: 34px; padding: 2px 4px; font-size: 11px; }
-          srf-manipulator [data-joint] > [data-reset] { min-width: 26px; }
-          srf-manipulator [data-recording] { margin-top: 8px; padding-top: 6px; border-top: 1px solid #3a4250; }
-          srf-manipulator [data-recording] > .muted { font-size: 11px; margin-bottom: 4px; }
-          srf-manipulator [data-recording] span.muted { font-size: 11px; align-self: center; }
-          srf-manipulator textarea { width: 100%; box-sizing: border-box; font: 11px monospace; white-space: pre; }
+          srf-manipulation-manipulator { display: contents; }
+          srf-manipulation-manipulator [data-now] { flex: 1; min-width: 0; font: 11px monospace; }
+          srf-manipulation-manipulator [data-joint] { padding: 6px 0; border-bottom: 1px solid #2c3440; }  /* a line between the joints: they are easily mixed up */
+          srf-manipulation-manipulator [data-joint] > .value { cursor: pointer; }
+          srf-manipulation-manipulator [data-joint] > button { flex: none; min-width: 34px; padding: 2px 4px; font-size: 11px; }
+          srf-manipulation-manipulator [data-joint] > [data-reset] { min-width: 26px; }
+          srf-manipulation-manipulator [data-recording] { margin-top: 8px; padding-top: 6px; border-top: 1px solid #3a4250; }
+          srf-manipulation-manipulator [data-recording] > .muted { font-size: 11px; margin-bottom: 4px; }
+          srf-manipulation-manipulator [data-recording] span.muted { font-size: 11px; align-self: center; }
+          srf-manipulation-manipulator textarea { width: 100%; box-sizing: border-box; font: 11px monospace; white-space: pre; }
         </style>
         <div class="field"><label>${t('srf-manipulation.common.arm')}</label><div class="value nowrap" data-status></div></div>
         <div class="btn-row"><input type="text" readonly data-now>${button('data-copy', t('srf-manipulation.manipulator.copy'))}</div>
@@ -198,7 +179,7 @@ export default (w: Window) => {
 
     private drawPoses() {
       for (const old of this.querySelectorAll('[data-pose]')) old.remove();
-      this.find('[data-press=stop]').before(...poseButtons(this.names, this.titles));
+      this.find('[data-press=stop]').before(...poseButtons(w.document, this.names, this.titles));
     }
 
     limits(lower: readonly number[], upper: readonly number[]) {
@@ -233,9 +214,17 @@ export default (w: Window) => {
       });
       // to be copied: degrees · rad (as in the joints of manipulator.json) · gripper. It stays while somebody is in it
       const box = this.querySelector<HTMLInputElement>('[data-now]'), grip = joints[GRIPPER];
-      if (box && document.activeElement === box) return;
+      if (box && w.document.activeElement === box) return;
       this.now = `deg ${measured.map((v) => (v * DEG).toFixed(1)).join(', ')} | rad [${measured.map((v) => v.toFixed(4)).join(', ')}] | grip ${grip ? (grip.value * 1000).toFixed(1) : '-'} mm`;
       if (box) box.value = this.now;
+    }
+
+    letGo() {
+      for (const slider of this.querySelectorAll<HTMLInputElement>('[data-joint] > input')) {  // the hand has one that is not on the page any more
+        const next = slider.cloneNode() as HTMLInputElement;
+        next.value = slider.value;
+        slider.replaceWith(next);
+      }
     }
 
     private index(event: Event) { return Number((event.target as HTMLElement).closest<HTMLElement>('[data-joint]')!.dataset.joint); }
@@ -305,86 +294,38 @@ export default (w: Window) => {
     onNow(event: Event) { (event.target as HTMLInputElement).select(); }
 
     @eventClickDelegateLight('[data-copy]')
-    onCopy() { copy(this.find<HTMLInputElement>('[data-now]')); }
+    onCopy() { this.copy(this.find<HTMLInputElement>('[data-now]')); }
 
-    // Recording: with the torque off the arm is moved by hand, and every 0.1 s its angles go into the box as a line, to be copied into a pose or an action.
-    // At once or after 5 or 10 s, the time to put a hand on the arm. Pressed again while it counts or records: it stops
-    record(measured: readonly number[], grip: number) {
-      const { recording } = this;
-      if (!recording || Date.now() - recording.last < 100) return;
-      recording.last = Date.now();
-      ++recording.lines;
-      const joints = measured.map((value, index) => `j${index + 1} ${(value * DEG).toFixed(1).padStart(6, ' ')}`).join('  ');
-      this.recorded += `${((recording.last - recording.start) / 1000).toFixed(1).padStart(5, ' ')}s  ${joints}  grip ${Number.isFinite(grip) ? (grip * 1000).toFixed(1) : '-'}mm\n`;
-      this.recordState = t((tr) => `● ${tr('srf-manipulation.manipulator.recording_lines', recording.lines)}`);
-      if (this.firstElementChild) this.drawRecording();
-    }
+    record(measured: readonly number[], grip: number) { this.recording.hear(measured, grip); }
 
     private drawRecording() {
-      const box = this.find<HTMLTextAreaElement>('textarea');
-      box.style.display = this.recorded ? '' : 'none';
-      if (box.value !== this.recorded) {
-        box.value = this.recorded;
-        if (this.recording) box.scrollTop = box.scrollHeight;
+      const box = this.find<HTMLTextAreaElement>('textarea'), { text, state, running } = this.recording;
+      box.style.display = text ? '' : 'none';
+      if (box.value !== text) {
+        box.value = text;
+        if (running) box.scrollTop = box.scrollHeight;
       }
-      say(this.find('[data-recording] span.muted'), this.recordState);
+      say(this.find('[data-recording] span.muted'), state);
     }
 
     @eventInputDelegateLight('textarea')
-    onWritten(event: Event) { this.recorded = (event.target as HTMLTextAreaElement).value; }
-
-    private start() {
-      this.countdown = null;
-      this.recording = { start: Date.now(), last: 0, lines: 0 };
-      this.recorded = `# arm ${new Date().toISOString()}: time (s) · joint1~4 (degrees) · gripper (mm)\n`;
-      this.recordState = t((tr) => `● ${tr('srf-manipulation.manipulator.recording_lines', 0)}`);
-      if (this.firstElementChild) this.drawRecording();
-      this.beep(2000, 150);  // the robot says: move it now
-    }
-
-    private wait(left: number) {
-      this.recordState = t('srf-manipulation.manipulator.recording_in_s', left);
-      if (this.firstElementChild) this.drawRecording();
-      this.beep(1000, 80);
-    }
+    onWritten(event: Event) { this.recording.text = (event.target as HTMLTextAreaElement).value; }
 
     @eventClickDelegateLight('[data-record]')
-    onRecord(event: Event) {
-      const seconds = Number((event.target as HTMLElement).closest<HTMLElement>('[data-record]')!.dataset.record);
-      if (this.recording || this.countdown) return this.onRecordStop();
-      if (!seconds) return this.start();
-      const countdown = { left: seconds, timer: window.setInterval(() => {
-        if (--countdown.left > 0) return this.wait(countdown.left);
-        clearInterval(countdown.timer);
-        this.start();
-      }, 1000) };
-      this.countdown = countdown;
-      this.wait(seconds);
-    }
+    onRecord(event: Event) { this.recording.press(Number((event.target as HTMLElement).closest<HTMLElement>('[data-record]')!.dataset.record)); }
 
     @eventClickDelegateLight('[data-record-stop]')
-    onRecordStop() {
-      const { recording, countdown } = this;
-      if (countdown) clearInterval(countdown.timer);
-      if (recording) {
-        this.recorded += `# end: ${recording.lines} lines (${((Date.now() - recording.start) / 1000).toFixed(1)} s)\n`;
-        this.beep(1500, 100);  // twice: it has stopped
-        setTimeout(() => this.beep(1500, 100), 250);
-      }
-      this.recordState = recording ? t('srf-manipulation.manipulator.stopped_lines', recording.lines) : t('srf-manipulation.manipulator.cancelled');
-      this.countdown = this.recording = null;
-      this.drawRecording();
-    }
+    onRecordStop() { this.recording.stop(); }
 
     @eventClickDelegateLight('[data-record-copy]')
-    onRecordCopy() { copy(this.find<HTMLTextAreaElement>('textarea')); }
+    onRecordCopy() { this.copy(this.find<HTMLTextAreaElement>('textarea')); }
 
     @eventClickDelegateLight('[data-record-clear]')
-    onRecordClear() {
-      if (this.recording) return;
-      this.recorded = '';
-      this.recordState = '';
-      this.drawRecording();
+    onRecordClear() { this.recording.clear(); }
+
+    private copy(from: HTMLInputElement | HTMLTextAreaElement) {
+      from.select();
+      w.navigator.clipboard?.writeText(from.value).catch(() => w.document.execCommand('copy'));
     }
   }
 

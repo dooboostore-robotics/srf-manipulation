@@ -1,8 +1,8 @@
-// <srf-moveit>: the target in numbers, the planner and the buttons of the MoveIt panel. It only says what was changed and pressed: what is sent is in moveit_panel.ts
+// <srf-manipulation-moveit>: the target in numbers, the planner and the buttons of the MoveIt panel. It only says what was changed and pressed: what is sent is in Goals.ts
 import { elementDefine, eventChangeDelegateLight, eventClickDelegateLight, eventInputDelegateLight, onConnectedAfter, onConnectedBody } from '@dooboostore/simple-web-component';
-import { say, t } from 'srf-viz/i18n';
-import { element, numberDialog, setLevel } from 'srf-viz/util';
-import { poseButtons, type Options } from './move_group.ts';
+import { say, t, tr } from 'srf-viz/i18n';
+import { elementOf, numberDialog, setLevel } from 'srf-viz/util';
+import { poseButtons, type Options } from '../move_group.ts';
 
 const FIELDS = { x: ['X', 0.0001], y: ['Y', 0.0001], z: ['Z', 0.0001], roll: [t('srf-manipulation.moveit.roll'), 0.01], pitch: [t('srf-manipulation.moveit.pitch'), 0.01], yaw: [t('srf-manipulation.moveit.yaw'), 0.01], tolerance: [t('srf-manipulation.moveit.pitch_3'), 1], grip: [t('srf-manipulation.moveit.grip'), 0.1], speed: [t('srf-manipulation.moveit.speed'), 0.1] } as const;
 export type Field = keyof typeof FIELDS;
@@ -48,12 +48,12 @@ export interface MoveIt extends HTMLElement {
   trajectory(points: number, index: number, off: boolean): void;
   /** the App whose values these are */
   robot: string;
-  readonly visible: boolean;
 }
 
 export default (w: Window) => {
-  const tagName = 'srf-moveit';
+  const tagName = 'srf-manipulation-moveit';
   if (w.customElements.get(tagName)) return tagName;
+  const element = elementOf(w.document);
 
   @elementDefine(tagName, { window: w })
   class MoveItImpl extends w.HTMLElement implements MoveIt {
@@ -90,9 +90,9 @@ export default (w: Window) => {
       const check = (name: string, label: SrfViz.Said) => `<label class="moveit-check"><input type="checkbox" data-check="${name}"><span>${label}</span></label>`;
       return `
         <style>
-          srf-moveit { display: contents; }
-          srf-moveit [data-note] { font-size: 11px; line-height: 1.4; }
-          srf-moveit [data-look] > span { grid-column: 1 / -1; flex-basis: 100%; }  /* a line below the buttons: beside them they would grow with it */
+          srf-manipulation-moveit { display: contents; }
+          srf-manipulation-moveit [data-note] { font-size: 11px; line-height: 1.4; }
+          srf-manipulation-moveit [data-look] > span { grid-column: 1 / -1; flex-basis: 100%; }  /* a line below the buttons: beside them they would grow with it */
         </style>
         ${line('status', t('srf-manipulation.moveit.status'))}
         ${line('arm', t('srf-manipulation.common.arm'))}
@@ -147,8 +147,6 @@ export default (w: Window) => {
       this.find('[data-check=workspace]').parentElement!.style.display = this.turns ? 'none' : '';
     }
 
-    get visible() { return Boolean(this.querySelector<HTMLElement>('.moveit-grid')?.offsetParent); }
-
     set(field: Field, value: string) {
       this.values[field] = value;
       if (!this.firstElementChild) return;
@@ -165,7 +163,7 @@ export default (w: Window) => {
       this.drawLine('status');
     }
 
-    tells(text: string) { return String(this.querySelector('[data-line=status]')?.textContent).includes(text); }
+    tells(text: string) { return tr(this.lines.status[0]).includes(text); }
 
     arm(text: SrfViz.Said, level: string) {
       this.lines.arm = [text, level];
@@ -187,7 +185,11 @@ export default (w: Window) => {
       if (this.firstElementChild) this.drawPlanner();
     }
 
-    private drawTypes() { this.find('[data-planner]').replaceChildren(...this.types.map((type) => new Option(type.replace(/^.*\//, ''), type))); }
+    private drawTypes() { this.find('[data-planner]').replaceChildren(...this.types.map((type) => {
+      const option = element('option', '', type.replace(/^.*\//, ''));
+      option.value = type;
+      return option;
+    })); }
 
     private drawPlanner() {
       const select = this.find<HTMLSelectElement>('[data-planner]');
@@ -219,7 +221,7 @@ export default (w: Window) => {
     }
 
     private drawPoses() {
-      this.find('[data-poses]').replaceChildren(...poseButtons(this.names, this.titles));
+      this.find('[data-poses]').replaceChildren(...poseButtons(w.document, this.names, this.titles));
       this.find('[data-look]').style.display = this.lookAround ? '' : 'none';
       this.drawBusy();
     }

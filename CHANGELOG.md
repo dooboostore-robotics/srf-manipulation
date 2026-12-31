@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Web: the panels and the tab are classes, one a file, given as `export default` (`SrfViz.PluginDefinition` of srf-viz). The elements are `<srf-manipulation-moveit>` and `<srf-manipulation-manipulator>` (were `<srf-moveit>`, `<srf-manipulator>`). They look and send as before.
 - `moveit/plan` gives a trajectory with `header.stamp` 0, as MoveIt: it begins when it is sent. It was the time of planning, and a controller that reads the stamp would skip the beginning.
 - `moveit` (web · Qt): the target is dragged by the handle of srf-viz (ball, arrows, rings, two fingers for the grip; needs the srf-viz with `tip_handle`). The buttons XY · Z · Pitch · Grip of the web and the drags with Shift, Ctrl and Alt are gone. In the web Shift or the right button on an empty place shifts the view.
 - Joint values are `srf_manipulation::Joints` (`std::vector<double>`, converts to and from `std::array`) in `ArmChain`, `TrajectoryPoint`, `PlanningRequest`, `PlanGoal` and `PlanResult`, instead of `std::array<double, 4>`: pass a `Joints` where IK writes its answer, and size a `TrajectoryPoint::position` yourself in your own planner plugin.
@@ -55,6 +56,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Web: a joint slider that is still held when another robot is chosen, or when the arm is stopped (Stop arm, E-STOP, torque off), moves nothing until it is taken again. Before, the next small move of the hand sent the arm of the new robot there. A target that is held when the MoveIt tab is left is let go, and nothing is planned.
 - Web, Qt: the target typed or dragged in the MoveIt panel for one arm is not sent to the next reference app ★: the values are filled anew with where that arm is, and nothing is planned or run before it has said so.
 - Web: "Stop arm", an E-STOP and another reference app also end what the sliders and a pose on its way were doing (was: up to 8 seconds of commands after Stop arm). The sliders wait for the first `joint_states`, and a torque switch-on that is refused is shown with its reason.
 - Qt arm panel: torque, the sliders, the poses and the reset do not hold up the window either. One of them at a time: the other buttons wait, "Stop arm" never does and drops what is left. The sliders move the arm once the controller is switched, to the newest position. Another reference app ends what is still being sent to the one before. The torque comes on again after a reset whatever was pressed meanwhile.
