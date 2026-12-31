@@ -97,7 +97,7 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
           });
 
   // {goal_id} → {done, error}: 끝났는지 · 왜 안 됐는지. 화면이 끝날 때까지 되묻는다 (move_group.ts 의 goalError)
-  rpc.add("moveit/get_result",
+  rpc.add_query("moveit/get_result",
           [state](const srf_engine::Json& params, const WebRpc::Notify&) {
             std::lock_guard<std::mutex> lock(state->mutex);
             srf_engine::Json result = srf_engine::Json::object();
@@ -108,7 +108,7 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
             return result;
           });
 
-  rpc.add("moveit/cancel",
+  rpc.add_stop("moveit/cancel",
           [state](const srf_engine::Json& params, const WebRpc::Notify&) {
             std::lock_guard<std::mutex> lock(state->mutex);
             std::string goal_id = params["goal_id"].as_string();
@@ -134,7 +134,7 @@ void add_move_rpc(WebRpc& rpc, srf_engine::Context& context) {
           });
 
   // 플래너 목록과 지금 것 · 바꾸기 ({plugin: type}): moveit_planner 의 서비스 JSON 그대로
-  rpc.add("moveit/list_plugins", [&context](const srf_engine::Json&, const WebRpc::Notify&) {
+  rpc.add_query("moveit/list_plugins", [&context](const srf_engine::Json&, const WebRpc::Notify&) {
     const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::String>("moveit_planner/list_plugins", srf_engine::msgs::String{});
     return srf_engine::Json::parse(response.data).value_or(srf_engine::Json::object());
   });
@@ -179,7 +179,7 @@ void add_arm_rpc(WebRpc& rpc, srf_engine::Context& context) {
             return result;
           });
 
-  rpc.add("arm/stop",
+  rpc.add_stop("arm/stop",
           [&context](const srf_engine::Json&, const WebRpc::Notify&) {
             const auto response = stop_arm(context);
             srf_engine::Json result = srf_engine::Json::object();
