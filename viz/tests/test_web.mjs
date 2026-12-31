@@ -119,7 +119,7 @@ try {
       await evaluate('joints(-10, -20, -30, -40); slide(1, -15); 0');
       const [, app, names, positions] = (await go(servo ? 'arm_servo/joint_target' : undefined))[0], at = positions.map((value) => Math.round(value * 180 / Math.PI));
       assert.deepEqual([app, at[0], at[2], at[3]], [B, -10, -30, -40], names.join());
-      await evaluate("press('srf-manipulator [data-press=stop]')");
+      await evaluate("press('srf-manipulator [data-press=stop]'); sent.length = 0; 0");  // the last one before the stop is not of the next round
     }
     // also without the event: the reference is looked at each time something is sent
     await evaluate(`joints(10, 20, 30, 40); slide(0, 60); star = '${A}'; 0`);
