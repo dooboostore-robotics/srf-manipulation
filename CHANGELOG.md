@@ -59,6 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Qt: closing the manipulator panel waits for its E-STOP callback that runs (`cancel_and_wait()` of srf-engine). It could use the panel that was gone already.
 - Web, Qt: the target that is held in the MoveIt tab while the window or the browser tab is left is not planned when the hand opens: it is again the one before the drag, also for Execute. Web: a target that is taken again right after it was let go is planned when it is let go at last. Qt: it is planned when it is let go, not while it is dragged.
 - Web: a joint slider that is still held when another robot is chosen, or when the arm is stopped (Stop arm, E-STOP, torque off), moves nothing until it is taken again. Before, the next small move of the hand sent the arm of the new robot there. A target that is held when the MoveIt tab is left is let go, and nothing is planned.
 - Web, Qt: the target typed or dragged in the MoveIt panel for one arm is not sent to the next reference app ★: the values are filled anew with where that arm is, and nothing is planned or run before it has said so.

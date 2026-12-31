@@ -226,7 +226,7 @@ void ManipulatorPlugin::shutdown() {
     return;
   }
   active_ = false;
-  e_stop_states_.cancel();
+  e_stop_states_.cancel_and_wait();  // no node waits for it, and its callback uses this
   if (send_timer_ != nullptr) {
     send_timer_->stop();
   }
