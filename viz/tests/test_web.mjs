@@ -11,7 +11,8 @@ const TEXTS = { en: { refused: 'torque not changed: motor 2 is hot', off: 'Torqu
 const PAGE = `{
   Object.assign(globalThis, { star: '${A}', sent: [], asked: [], toasts: [], refuse: '', slow: 0 });
   const { host, state } = srfViz;
-  globalThis.feed = (topic, message) => { for (const callback of state.subscribers.get(topic)) callback(message, star); };
+  const topics = document.querySelector('#app').simpleApplication.sim(Symbol.for('TopicService'));
+  globalThis.feed = (topic, message) => topics.arrived(topic, star, message);
   globalThis.joints = (...degrees) => feed('joint_states', { names: ['joint1', 'joint2', 'joint3', 'joint4', 'gripper_left_joint'], positions: [...degrees.map((d) => d * Math.PI / 180), 0.01], efforts: [] });
   globalThis.slide = (index, value) => { const slider = document.querySelector(\`srf-manipulator [data-joint="\${index}"] > input\`); slider.value = value; slider.dispatchEvent(new Event('input', { bubbles: true })); };
   globalThis.look = (app) => { star = app; dispatchEvent(new CustomEvent('app-reference', { detail: app })); };
