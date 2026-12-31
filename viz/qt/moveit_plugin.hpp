@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <memory>
 #include <string>
 
@@ -50,9 +51,10 @@ class MoveItPlugin final : public srf_viz::qt::VizPlugin {
   void stop();
   void on_target_dragged(const srf_engine::msgs::Transform& target, bool turned);
   void on_grip_dragged(double open);
-  void dragged();  // the target is another one: a new preview now and then
+  void begin_drag();
   [[nodiscard]] double arm_yaw() const;
   void on_drag_finished();
+  void on_drag_cancelled();
   void show_arm(const MoveitState& state);  // 이 팔의 틀과 칸
   void set_target(const MoveitState& state);
   [[nodiscard]] srf_engine::msgs::Quaternion target_orientation() const;
@@ -101,7 +103,7 @@ class MoveItPlugin final : public srf_viz::qt::VizPlugin {
   bool dragging_ = false;
   bool holding_ = false;                   // 놓았고, 앱의 목표는 아직 놓기 전의 것 (before_drop_) 이다: 손잡이는 칸의 값에 있다
   srf_engine::msgs::Pose before_drop_;
-  double last_drag_publish_ = 0.0;
+  std::array<double, 7> before_drag_{};    // x, y, z, roll, pitch, yaw, grip of the boxes
   QString move_error_;  // 안 된 까닭: 다음 goal 을 보낼 때까지 moveit_status 대신 보인다
   bool free_ = false;                // 손끝이 어느 쪽으로든 돈다
   std::string frame_ = "base_link";  // 목표를 재는 틀

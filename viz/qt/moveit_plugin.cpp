@@ -116,6 +116,8 @@ void MoveItPlugin::initialize(srf_viz::qt::VizHost& host) {
                    [this](double open) { on_grip_dragged(open); });
   QObject::connect(view_, &srf_viz::qt::SceneView::moveit_drag_finished, view_,
                    [this] { on_drag_finished(); });
+  QObject::connect(view_, &srf_viz::qt::SceneView::moveit_drag_cancelled, view_,
+                   [this] { on_drag_cancelled(); });
 
   build_dock();
   register_codecs();  // move_action goals go to the robot over the peer network
@@ -124,7 +126,10 @@ void MoveItPlugin::initialize(srf_viz::qt::VizHost& host) {
   preview_timer_ = new QTimer(&host.window());
   preview_timer_->setSingleShot(true);
   preview_timer_->setInterval(180);
-  QObject::connect(preview_timer_, &QTimer::timeout, preview_timer_, [this] { send_goal(true); });
+  QObject::connect(preview_timer_, &QTimer::timeout, preview_timer_, [this] {
+    if (dragging_) preview_again_ = true;  // the target is on its way: planned when it is let go, as in the web
+    else send_goal(true);
+  });
   scrub_timer_ = new QTimer(&host.window());
   scrub_timer_->setSingleShot(true);
   scrub_timer_->setInterval(60);
@@ -626,11 +631,12 @@ void MoveItPlugin::on_target_dragged(const srf_engine::msgs::Transform& target, 
   if (updating_ || executing_ || x_ == nullptr) {
     return;
   }
+  const bool turn = dragging_ ? turned : pitch_tolerance_->value() == 0.0;  // taken hold of: as it is seen, but with a tolerance the App shows the pitch it chose and not the one that was asked for
+  begin_drag();
   updating_ = true;
   x_->setValue(target.translation.x);
   y_->setValue(target.translation.y);
   z_->setValue(target.translation.z);
-  const bool turn = dragging_ ? turned : pitch_tolerance_->value() == 0.0;  // taken hold of: as it is seen, but with a tolerance the App shows the pitch it chose and not the one that was asked for
   if (!turn) {
   } else if (free_) {
     const srf_engine::math::Rpy now = srf_engine::math::to_rpy(target.rotation);
@@ -642,26 +648,30 @@ void MoveItPlugin::on_target_dragged(const srf_engine::msgs::Transform& target, 
     pitch_->setValue(std::atan2(-ahead.z, ahead.x * std::cos(arm_yaw()) + ahead.y * std::sin(arm_yaw())) * 180.0 / kPi);  // the box keeps it within ±90
   }
   updating_ = false;
-  dragged();
 }
 
 void MoveItPlugin::on_grip_dragged(double open) {
   if (updating_ || executing_ || gripper_ == nullptr) {
     return;
   }
+  begin_drag();
   updating_ = true;
   gripper_->setValue(open * 1000.0);
   updating_ = false;
-  dragged();
 }
 
-void MoveItPlugin::dragged() {
-  dragging_ = true;
-  const double current = steady_seconds();
-  if (current - last_drag_publish_ >= 0.12) {
-    publish_target(true);
-    last_drag_publish_ = current;
-  }
+void MoveItPlugin::begin_drag() {
+  if (std::exchange(dragging_, true)) return;
+  before_drag_ = {x_->value(), y_->value(), z_->value(), roll_->value(), pitch_->value(), yaw_->value(), gripper_->value()};
+}
+
+// 끌기를 그만뒀다: 칸의 값은 끌기 전으로, 계획은 청하지 않는다
+void MoveItPlugin::on_drag_cancelled() {
+  if (!std::exchange(dragging_, false)) return;
+  updating_ = true;
+  const std::array boxes{x_, y_, z_, roll_, pitch_, yaw_, gripper_};
+  for (std::size_t i = 0; i < boxes.size(); ++i) boxes[i]->setValue(before_drag_[i]);
+  updating_ = false;
 }
 
 void MoveItPlugin::on_drag_finished() {
@@ -688,7 +698,7 @@ void MoveItPlugin::refresh() {
     }
     handle_.reset();
   }
-  if (!sending_ && !handle_ && std::exchange(preview_again_, false)) publish_target(true);
+  if (!dragging_ && !sending_ && !handle_ && std::exchange(preview_again_, false)) publish_target(true);
   const auto state_message = host_->model().moveit_state();
   if (!state_message) {
     srf_viz::qt::say(current_label_, "srf-manipulation.moveit.now_waiting_for_the_move");

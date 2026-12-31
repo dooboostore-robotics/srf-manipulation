@@ -70,7 +70,7 @@ export class Goals {
     if (this.target.dragging) return;
     const { window } = this.host;
     window.clearTimeout(this.previewTimer);
-    this.previewTimer = window.setTimeout(() => void this.send(true), 180);
+    this.previewTimer = window.setTimeout(() => { if (!this.target.dragging) void this.send(true); }, 180);  // it may have been taken again: it is planned when that is let go
   }
 
   /** another App: what was about to go to the one before is not for it */

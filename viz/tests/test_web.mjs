@@ -31,6 +31,16 @@ const PAGE = `{
   host.sendJointState = (topic, names, positions) => { sent.push([topic, star, names, positions]); return true; };
   host.getParameters = async (node) => ({ values: node === 'moveit_planner' ? { pose_names: ['home'] } : {} });
 } 0`;
+/** the ways to leave the window; each gives the way back */
+const leaving = {
+  nothing: () => {},
+  'another window': async ({ evaluate }) => void await evaluate("window.dispatchEvent(new Event('blur')); 0"),
+  'another tab': async ({ send }) => {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    await sleep(200);
+    return async () => { await send('Target.closeTarget', { targetId }); await send('Page.bringToFront'); await sleep(200); };
+  },
+};
 const server = await gateway(process.argv[2]);
 try {
   for (const [lang, text] of Object.entries(TEXTS)) {
@@ -185,6 +195,10 @@ try {
     // the handle at the tip: held without moving it changes nothing; an arrow only the place, a ring only the turn, a finger only the grip
     await evaluate(`[...document.querySelectorAll('.view-tab')].find((tab) => tab.textContent.includes('MoveIt')).click();
       globalThis.pointer = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { pointerId: 1, button: 0, clientX: x, clientY: y, bubbles: true }));
+      globalThis.grabbed = () => {  // where the handle can be taken
+        const box = canvas.getBoundingClientRect();
+        for (let y = box.top + 5; y < box.bottom; y += 14) for (let x = box.left + 5; x < box.right; x += 14) if (pointer('pointermove', x, y), canvas.style.cursor === 'grab') return [x, y];
+      };
       globalThis.numbers = () => ['x', 'y', 'z', 'roll', 'pitch', 'yaw', 'grip'].map((field) => Number(document.querySelector('srf-manipulation-moveit').values[field])); 0`);
     for (const rpy of ['10,20,-60', '0,90,0', '-120,-35,170', '']) {
       const state = `feed('moveit_state', { data: 'tcp=0.2,0.1,0.15;pitch=20;${rpy && `rpy=${rpy};`}frame=arm_base;grip=5' });`;
@@ -214,15 +228,48 @@ try {
       })()`);
       assert.deepEqual(Object.keys(moved).filter((kind) => !['000', '100', '010', '001'].includes(kind)), [], JSON.stringify(moved));
       assert.ok(moved['100'] && moved['010'] && moved['001'], JSON.stringify(moved));
-      // held while the tab is left: nothing is planned when the hand opens
+      // held while the tab is left: nothing is planned when the hand opens, and the target is the one from before the drag
       await sleep(300);
       await asked();
+      const dropped = await evaluate('numbers()');
       await evaluate(`pointer('pointerdown', ...last), pointer('pointermove', last[0] + 40, last[1] + 30); srfViz.host.view('map')?.activate(); srfViz.host.view('moveit').activate(); pointer('pointerup', ...last); ${state} 0`);
       await sleep(300);
-      assert.deepEqual([await asked(), await evaluate('numbers().slice(0, 3)')], [[], [0.2, 0.1, 0.15]]);
-      // given up while it was dragged: Execute has the place of the arm again
+      assert.deepEqual([await asked(), await evaluate('numbers()')], [[], dropped]);
+      // given up while it was dragged: the same
       await evaluate(`pointer('pointerdown', ...last), pointer('pointermove', last[0] + 40, last[1] + 30), pointer('pointercancel', ...last); ${state} 0`);
-      assert.deepEqual(await evaluate('numbers().slice(0, 3)'), [0.2, 0.1, 0.15]);
+      assert.deepEqual(await evaluate('numbers()'), dropped);
+      // let go and taken again at once: what is planned is where it is let go at last
+      await sleep(200);
+      await evaluate(`last = grabbed(); pointer('pointerdown', ...last), pointer('pointerup', ...last), pointer('pointerdown', ...last), pointer('pointermove', last[0] + 6, last[1] + 4); 0`);
+      await sleep(300);
+      assert.deepEqual(await asked(), []);
+      await evaluate("pointer('pointerup', last[0] + 6, last[1] + 4); 0");
+      await sleep(300);
+      assert.deepEqual((await asked()).filter(([method]) => method === 'moveit/send_goal').length, 1);
+      await evaluate(`press('srf-manipulation-moveit [data-press=current]'); ${state} 0`);
+      // held with the mouse while the window is left: nothing is planned when the hand opens, and Execute, also before the arm says where it is, has the target from before the drag
+      await evaluate('delete canvas.setPointerCapture; 0');
+      for (const [what, leave, typed] of Object.entries(leaving).flatMap(([what, leave]) => ['', '0.25'].map((typed) => [what, leave, typed]))) {
+        if (typed) await evaluate(`{ const moveit = document.querySelector('srf-manipulation-moveit'); moveit.set('x', '${typed}'); moveit.edited('x'); } 0`);
+        await sleep(300);
+        await asked();
+        const target = await evaluate('numbers()');
+        const [x, y] = await evaluate('grabbed()');
+        await mouse('mousePressed', x, y);
+        await mouse('mouseMoved', x + 40, y + 30);
+        const back = await leave(page);
+        await mouse('mouseReleased', x + 40, y + 30);
+        await sleep(300);
+        assert.deepEqual([(await asked()).map(([method]) => method), await evaluate('String(numbers())') === String(target)], what === 'nothing' ? [['moveit/send_goal'], false] : [[], true], what);
+        if (what !== 'nothing') {
+          await evaluate("press('srf-manipulation-moveit [data-press=execute]'); 0");
+          await sleep(100);
+          const { x, y, z, pitch, grip, plan_only } = (await asked()).find(([method]) => method === 'moveit/send_goal')[2];
+          assert.deepEqual([x, y, z, pitch, grip, plan_only], [...[0, 1, 2, 4, 6].map((i) => target[i]), false], what);
+        }
+        await back?.();
+        await evaluate(`${state} press('srf-manipulation-moveit [data-press=current]'); ${state} 0`);
+      }
     }
 
     // off the page and on it again: the same as before

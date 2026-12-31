@@ -2,7 +2,7 @@ import { tr } from 'srf-viz/i18n';
 import { place, type Matrix } from 'srf-viz/pose';
 import type { Scene3d } from 'srf-viz/scene3d';
 import { TipHandle, type Part } from 'srf-viz/tip_handle';
-import type { MoveIt } from '../MoveIt.ts';
+import type { Field, MoveIt } from '../MoveIt.ts';
 import type { MoveItHost } from '../MoveItHost.ts';
 import type { Target } from '../Target.ts';
 import { armYaw, poseOf, projector, quatToMatrix, type Orientation, type Point } from './geometry.ts';
@@ -27,21 +27,30 @@ export class TargetHandle {
   private shown: Matrix | null = null;
   private drag: { pointer: number; part: Part | null; shift: boolean; x: number; y: number } | null = null;
   private over: Part | null = null;
+  /** the target as it was when the drag began */
+  private before: { values: Partial<Record<Field, string>>; target: Pick<Target, 'follow' | 'hold' | 'holdKey' | 'at'> } | null = null;
 
   /** preview: the target was moved by hand */
   constructor(private readonly host: MoveItHost, private readonly scene: Scene3d, private readonly panel: MoveIt, private readonly target: Target, private readonly preview: () => void) {
-    const { canvas } = scene;
+    const { canvas } = scene, { window } = host, { document } = window;
     this.handle = new TipHandle(scene, { size: 0.11, turns: [1], ahead: 0, across: 1 });
     this.project = projector(scene);
     canvas.addEventListener('pointerdown', (event) => this.down(event));
     canvas.addEventListener('pointermove', (event) => this.move(event));
     canvas.addEventListener('pointerup', (event) => this.up(event));
     canvas.addEventListener('pointercancel', (event) => { if (this.drag?.pointer === event.pointerId) this.giveUp(); });
+    // no pointercancel comes when the window is left: the hand opens later, and nothing is to be planned then
+    window.addEventListener('blur', () => this.giveUp());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.giveUp(); });
   }
 
-  /** given up: the handle goes back to the arm, and what was dragged is not left in the panel for Execute */
+  /** given up: the target is again the one before the drag, also in the panel: Execute sends what is there */
   giveUp() {
-    if (this.drag?.part) this.target.letGo();
+    if (this.before) {
+      for (const [field, value] of Object.entries(this.before.values)) this.panel.set(field as Field, value);
+      Object.assign(this.target, this.before.target);
+    }
+    this.before = null;
     this.drag = this.over = this.shown = null;
     this.target.dragging = false;
   }
@@ -95,7 +104,10 @@ export class TargetHandle {
     const { scene, scene: { canvas }, panel, target } = this;
     if (this.drag) return;
     const [x, y] = scene.inside(event), part = event.button === 0 && this.shown ? this.handle.pick(this.shown, this.grip, x, y, event.pointerType === 'touch') : null;
-    if (part) {  // what is seen is what is dragged, also when another page gave the target
+    if (part) {
+      const { x, y, z, roll, pitch, yaw, grip } = panel.values, { follow, hold, holdKey, at } = target;
+      this.before = { values: { x, y, z, roll, pitch, yaw, grip }, target: { follow, hold, holdKey, at } };
+      // what is seen is what is dragged, also when another page gave the target
       if (!target.follow && !target.hold) {
         this.moveTo(this.shown!);
         if (!Number(panel.values.tolerance)) this.turnTo(this.shown!);  // else the App shows the pitch it chose, not the one that was asked for
@@ -136,6 +148,7 @@ export class TargetHandle {
   private up(event: PointerEvent) {
     const { host, target } = this;
     if (this.drag?.pointer !== event.pointerId) return;
+    this.before = null;
     target.dragging = false;  // 끄는 동안은 preview 가 보내지 않는다: 먼저 내린다
     if (this.drag.part) {
       target.at = performance.now();

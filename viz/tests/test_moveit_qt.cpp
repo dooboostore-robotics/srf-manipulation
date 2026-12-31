@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFocusEvent>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPushButton>
@@ -238,8 +239,9 @@ TEST(qt_moveit_handle_moves_turns_and_opens) {
     mouse(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton);
     return view->cursor().shape() == Qt::OpenHandCursor;
   };
+  QPointF spot;  // on the handle
   const auto any = [&] {
-    for (int y = 4; y < view->height(); y += 12) for (int x = 4; x < view->width(); x += 12) if (under(QPointF(x, y))) return true;
+    for (int y = 4; y < view->height(); y += 12) for (int x = 4; x < view->width(); x += 12) if (under(spot = QPointF(x, y))) return true;
     return false;
   };
   CHECK(until(any));
@@ -273,6 +275,25 @@ TEST(qt_moveit_handle_moves_turns_and_opens) {
       CHECK(values() == after);
     }
     CHECK(moved[0] > 0 && moved[1] > 0 && moved[2] > 0);
+  }
+  // Nothing is planned while it is dragged. The window is left: the target is the one before the drag, and nothing is planned when the hand opens either
+  const auto goals = [&] { return robot.locked([&] { return robot.goals.size(); }); };
+  const auto wait = [](int ms) { until([] { return false; }, ms); };
+  wait(800);  // the last drop is planned
+  const auto before = values();
+  for (const bool leave : {true, false}) {
+    const auto asked = goals();
+    CHECK(until(any));
+    mouse(QEvent::MouseButtonPress, spot, Qt::LeftButton, Qt::LeftButton);
+    for (int i = 1; i < 5; ++i) mouse(QEvent::MouseMove, spot + QPointF(8 * i, 6 * i), Qt::NoButton, Qt::LeftButton), wait(250);
+    CHECK(goals() == asked && values() != before);
+    if (leave) {
+      QFocusEvent away(QEvent::FocusOut, Qt::ActiveWindowFocusReason);
+      QApplication::sendEvent(view, &away);
+    }
+    mouse(QEvent::MouseButtonRelease, spot + QPointF(32, 24), Qt::LeftButton, Qt::NoButton);
+    wait(600);
+    CHECK((values() == before) == leave && goals() == asked + (leave ? 0 : 1));
   }
   if (const char* path = std::getenv("SRF_HANDLE_SHOT")) window.grab().save(path);
 }
