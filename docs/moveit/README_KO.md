@@ -2,7 +2,7 @@
 
 # moveit — 팔의 길 찾기와 실행 (MoveGroup)
 
-> **한 줄로**: MoveIt `move_group` 을 줄인 것이다. `move_action` 으로 "툴 끝을 여기로" 나 "관절을 이 각도로" 를 받으면, URDF 에서 만든 팔 chain 으로 **IK → 궤적 계획 → JointTrajectoryController 에서 실행** 까지 간다.
+> **한 줄로**: MoveIt `move_group` 을 줄인 것이다. `move_action` 으로 "툴 끝을 여기로" 나 "관절을 이 각도로" 를 받으면, URDF 에서 만든 팔 chain 으로 **IK → 궤적 계획 → JointTrajectoryControllerNode 에서 실행** 까지 간다.
 
 ## 언제 쓰나
 
@@ -26,10 +26,9 @@ flowchart LR
   CLIENT["client"] -- "move_action" --> MG["move_group"]
   MG -- "moveit/plan" --> PL["moveit_planner<br/>kinematics + planner 플러그인"]
   MG -- "moveit/execute" --> EX["moveit_executor<br/>controller_manager 플러그인"]
-  EX -- "follow_joint_trajectory" --> JTC["JointTrajectoryController"]
-  EX -- "switch_controller" --> CM["controller_manager"]
+  EX -- "follow_joint_trajectory" --> JTC["JointTrajectoryControllerNode"]
   JTC -- "위치 명령" --> HW["하드웨어 (Control)"]
-  HW --> JSB["JointStateBroadcaster"]
+  HW --> JSB["JointStateBroadcasterNode"]
   JSB -- "joint_states" --> MG & EX
   RD[["robot_description"]] --> MG & PL
   AS[["arm_status"]] --> MG & EX
@@ -99,7 +98,7 @@ kinematics 와 planner 플러그인은 `moveit_planner` 의 것이고, controlle
 
 - [architecture](../architecture_KO.md) — 부분, 스레드, 취소와 실패, 상태 · [messages](../messages_KO.md) — 모든 칸
 - [노드 목록](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README_KO.md)
-- [control](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md) — JointTrajectoryController, JointStateBroadcaster, controller_manager
+- [control](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md) — JointTrajectoryControllerNode, JointStateBroadcasterNode
 - [nav2](https://github.com/dooboostore-robotics/srf-nav/blob/main/docs/nav2/README_KO.md) — 플러그인 구조가 같은 주행 스택
 
 ## 소스 위치

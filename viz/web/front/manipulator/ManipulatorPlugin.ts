@@ -75,7 +75,6 @@ export class ManipulatorPlugin implements SrfViz.PluginDefinition {
     const { host, panel, robot } = this;
     host.references.subscribe(() => robot.follow());
     onMoveGroup(host, (found) => {
-      this.control.group = found;
       panel.poses(found.poses);
       panel.limits(found.lower ?? [], found.upper ?? []);
     });

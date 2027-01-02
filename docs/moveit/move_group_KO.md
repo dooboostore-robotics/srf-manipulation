@@ -112,7 +112,6 @@ stateDiagram-v2
 |---|---|---|
 | move_group | `moveit/plan`, `moveit/execute` | 액션 client 둘 |
 | moveit_executor | `controller_manager.action` (기본 `joint_trajectory_controller/follow_joint_trajectory`) | 액션 client ([controllers.md](controllers_KO.md)) |
-| moveit_executor | `controller_manager.switch_service` | 서비스 client, 실행할 때마다 먼저 부른다 |
 
 planner 는 `moveit/planner_list`, executor 는 `moveit/controller_list` 를 낸다 (`std_msgs/String`, 쉼표로 나눔, latched).
 
@@ -175,9 +174,6 @@ srf-nav 의 서버들과 같은 서비스다 ([srf-engine 플러그인](https://
 | `joint_names` | string[] | `["joint1","joint2","joint3","joint4"]` | 읽기 전용 |
 | `controller_manager.plugin` | string | `"srf_moveit/SimpleControllerManager"` | 읽기 전용 |
 | `controller_manager.action` | string | `"joint_trajectory_controller/follow_joint_trajectory"` | SimpleControllerManager 가 선언한다 (읽기 전용) |
-| `controller_manager.switch_service` | string | `"controller_manager/switch_controller"` | 비면 바꾸지 않는다 |
-| `controller_manager.trajectory_controller` | string | `"joint_trajectory_controller"` | 실행하기 전에 켠다 |
-| `controller_manager.manual_controller` | string | `"arm_command_controller"` | 실행하기 전에 끈다 |
 
 ## 예제
 
@@ -221,7 +217,7 @@ auto move = std::any_cast<srf_manipulation::MoveGroupResult>(result.result);
 // move.error_code == MoveGroupResult::NONE ?
 ```
 
-같은 `Context` 안에 `robot_description` 을 내는 노드 (robot_state_publisher 등) 와, JTC 와 JSB 가 켜진 [controller_manager](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md) 가 있어야 한다.
+같은 `Context` 안에 `robot_description` 을 내는 노드 (robot_state_publisher 등) 와 JTC · JSB [controller](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md) 가 있어야 한다.
 
 ## ROS 2 MoveIt 과 견주면
 
@@ -230,7 +226,7 @@ auto move = std::any_cast<srf_manipulation::MoveGroupResult>(result.result);
 
 ## 주의와 한계
 
-- executor 는 실행할 때마다 먼저 controller 를 바꾼다 (`switch_controller`, 엄격하지 않게). 바꾸기에 실패하면 로그만 남기고, 그때 JTC 가 꺼져 있으면 `CONTROLLER_FAILED` 로 끝난다.
+- executor 는 궤적을 보내기만 한다. 손이나 다른 프로그램도 같은 팔을 움직이면 JTC 에 `command_topic` 을 주고 mux 가 고르게 한다 ([관절은 누가 움직이나](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md#관절은-누가-움직이나)). 뷰어의 관절 슬라이더는 손이 잡으면 가던 동작을 취소한다.
 - `moveit_*` 토픽은 출력뿐이다. 토픽 입력 (목표, preset, Plan, Execute) 을 다루는 코드는 소스에 있지만 **구독하지 않는다**. goal 은 `move_action` 이나 서비스로 준다.
 - 웹과 Qt `manipulator` 패널의 "팔 멈추기" 는 `"stop"` 을 내고 이어서 로봇의 `arm/stop` 을 부른다 (`srf_manipulation::stop_arm`, `stop_arm.hpp`). `arm/stop` 이 답하지 않으면 멈춘 것이 확인되지 않았다고 패널에 빨갛게 뜬다. 이것이 멈추는 것은 `move_group` 이 돌리는 움직임이다. 다른 길 (관절 명령 토픽, 정책) 로 움직이는 팔은 앱의 `arm/stop` 이 멈춰 줘야 멈춘다. `arm/stop` 이 스스로 `"stop"` 을 낸다면 자기 앱에만 내야 한다 (`net::app_id(context().id())`). 아니면 중계하는 뷰어가 다른 로봇에도 넘긴다. 이것은 E-STOP 이 아니다. E-STOP 은 로봇을 통째로 세우고 뷰어의 App 고르는 창에 있다 ([opencr-srf](https://github.com/dooboostore-robotics/opencr-srf/blob/main/README_KO.md#e-stop)).
 - goal 은 한 번에 하나씩 돈다. 실행 중에 온 새 goal 은 거절한다 (끼어들기 없음). 바꾸려면 먼저 취소해야 한다.
@@ -239,7 +235,7 @@ auto move = std::any_cast<srf_manipulation::MoveGroupResult>(result.result);
 ## 함께 볼 문서
 
 - [architecture](../architecture_KO.md) · [messages](../messages_KO.md) · [moveit 개요](README_KO.md) · [kinematics](kinematics_KO.md) · [planners](planners_KO.md) · [controllers](controllers_KO.md)
-- [JointTrajectoryController](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md#내장-controller-builtin_controllers) · [노드 목록](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README_KO.md)
+- [JointTrajectoryControllerNode](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md#내장-controller-builtin_controllers) · [노드 목록](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README_KO.md)
 
 ## 소스 위치
 

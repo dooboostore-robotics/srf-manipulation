@@ -66,6 +66,7 @@ try {
     assert.deepEqual(await later(), []);
     await evaluate("joints(10, 20, 30, 40); feed('moveit_state', { data: 'points=0' }); slide(0, 60); 0");
     assert.deepEqual((await go())[0][2], ['joint1', 'joint2', 'joint3', 'joint4', 'gripper_left_joint']);
+    assert.ok((await evaluate('asked')).some(([method]) => method === 'moveit/cancel'), 'the hand ends what MoveIt does');
 
     // Stop arm, and with it the servo target that would go on for 8 s
     await evaluate("press('srf-manipulation-manipulator [data-press=stop]')");

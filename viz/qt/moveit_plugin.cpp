@@ -99,6 +99,7 @@ bool same_pose(const srf_engine::msgs::Pose& a, const srf_engine::msgs::Pose& b)
 }  // namespace
 
 void MoveItPlugin::initialize(srf_viz::qt::VizHost& host) {
+  host.add_lang(SRF_MANIPULATION_LANG);
   host_ = &host;
   view_ = new srf_viz::qt::SceneView(host.model(), &host.window());
   view_->setObjectName("moveitView");

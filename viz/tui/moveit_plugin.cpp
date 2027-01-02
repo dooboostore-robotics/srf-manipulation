@@ -20,6 +20,7 @@ MoveitTuiPlugin::MoveitTuiPlugin() = default;
 MoveitTuiPlugin::~MoveitTuiPlugin() = default;
 
 void MoveitTuiPlugin::install(tui::App& app) {
+  app.add_lang(SRF_MANIPULATION_LANG);
   model_ = std::make_unique<MoveitModel>(app.topics(), app.services(), app.actions(), app.frames());
   MoveitModel& model = *model_;
 

@@ -1,5 +1,3 @@
-import { t } from 'srf-viz/i18n';
-import type { MoveGroup } from '../move_group.ts';
 import type { EStop } from './EStop.ts';
 import { GRIPPER, NAMES, type Joint } from './joints.ts';
 import type { Manipulator } from './Manipulator.ts';
@@ -7,10 +5,8 @@ import type { ManipulatorHost } from './ManipulatorHost.ts';
 import type { Robot } from './Robot.ts';
 import type { Torque } from './Torque.ts';
 
-/** Where the sliders have the arm go, and what of it is sent */
+/** Where the sliders have the arm go, and what of it is sent. The joint_state_mux of the robot puts the hand above MoveIt */
 export class HandControl {
-  /** what onMoveGroup has read */
-  group: MoveGroup | null = null;
   speed = 0.35;
   readonly measured = [0, 0, 0, 0];
   /** what was sent last, NaN = not known: such a joint is never sent */
@@ -47,23 +43,10 @@ export class HandControl {
     this.robot.follow();
     if (this.eStop.level || Number.isNaN(this.output[index])) return;  // the slider goes back to where the arm is
     if (!this.torque.on[index]) void this.torque.joint(index, true);
-    void this.startManual();
+    if (!this.moving) void this.host.cancelGoal('moveit/cancel', { goal_id: '' }, { app: this.robot.app }).catch(() => {});  // what MoveIt does ends here: else the arm goes on with it when the hand lets go
     this.target[index] = value;
     if (this.panel.servo && index < GRIPPER) this.servoUntil = Date.now() + 8000;
     else this.moving = true;
-  }
-
-  // A robot with a controller of its own for the sliders: they switch to it when they are taken (the executor of MoveIt switches back when it runs).
-  // Without one (no name) it is sent as it is: joint_state_mux puts the hand above MoveIt
-  private async startManual() {
-    if (this.moving || !this.group?.manualController) return;
-    const { app } = this.robot, tell = (why?: string) => { if (app === this.robot.app) this.panel.tell(t('srf-manipulation.manipulator.controller_not_switched_2', why), 'bad'); };
-    try {
-      const { ok, message } = await this.host.callService('controller/switch', { start: [this.group.manualController], stop: [this.group.trajectoryController], strictness: 1 }, { app });
-      if (!ok) tell(message);
-    } catch (error) {
-      tell((error as Error).message);
-    }
   }
 
   /** where the arm is now. false: the sliders lead it */

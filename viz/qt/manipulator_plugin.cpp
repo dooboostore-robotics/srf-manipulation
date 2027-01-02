@@ -44,10 +44,11 @@ constexpr double kPi = 3.14159265358979323846;
 }
 
 ManipulatorPlugin::ManipulatorPlugin()
-    : VizPlugin({"manipulator", srf_viz::i18n::english("srf-manipulation.manipulator.manipulator"), "1.0", {"joint_states", "arm_status"}}) {}
+    : VizPlugin({"manipulator", "srf-manipulation.manipulator.manipulator", "1.0", {"joint_states", "arm_status"}}) {}
 ManipulatorPlugin::~ManipulatorPlugin() { shutdown(); }
 
 void ManipulatorPlugin::initialize(VizHost& host) {
+  host.add_lang(SRF_MANIPULATION_LANG);
   if (active_) {
     return;
   }
@@ -168,7 +169,7 @@ void ManipulatorPlugin::initialize(VizHost& host) {
     follow_robot();
     moving_ = by_hand_ = false;  // 실제 이동은 MoveIt 이 한다 (슬라이더는 joint_states 를 따라간다)
     set_status(QObject::tr("srf-manipulation.manipulator.moveit").arg(QString::fromStdString(pose)));
-    ask({.cancel = true, .torque = true, .manual = false, .pose = pose}, [] {});
+    ask({.cancel = true, .torque = true, .pose = pose}, [] {});
   };
   connect(stop, &QPushButton::clicked, this, [this] {
     follow_robot();
@@ -249,7 +250,7 @@ void ManipulatorPlugin::follow_robot() {
   if (const std::string robot = host_->model().focus_robot(); robot != robot_) {
     robot_ = robot, ++turn_, ++*stops_;  // 앞 로봇에게 보내던 것의 남은 단계도 그만둔다
     initialized_ = false;  // 이 로봇의 관절 값을 읽을 때까지 보내지 않는다: target_ · output_ 은 앞 로봇의 것이다
-    busy_ = by_hand_ = moving_ = manual_mode_ = false;  // move_handle_ 은 쥐고 있는다: 앞 로봇이 가던 자세에도 팔 멈추기가 닿게
+    busy_ = by_hand_ = moving_ = false;  // move_handle_ 은 쥐고 있는다: 앞 로봇이 가던 자세에도 팔 멈추기가 닿게
     move_error_.clear();
   }
 }
@@ -258,9 +259,9 @@ void ManipulatorPlugin::follow_robot() {
 // 팔 멈추기만 언제나 되고, 누르면 남은 것은 하지 않는다. done 은 그 사이 멈추지도 · 다른 로봇을 보지도 않았을 때만
 void ManipulatorPlugin::ask(Request request, std::function<void()> done) {
   struct Answer {
-    std::optional<bool> torque, manual;
+    std::optional<bool> torque;
     MoveHandle pose;
-    std::string reset, torque_error, manual_error, pose_error;
+    std::string reset, torque_error, pose_error;
   };
   busy_ = true;
   move_error_.clear();
@@ -293,10 +294,6 @@ void ManipulatorPlugin::ask(Request request, std::function<void()> done) {
         answer.torque_error = srf_engine::i18n::local_message(error);
       }
     }
-    if (request.manual && go_on()) {
-      const std::vector<std::string> hand{"arm_command_controller"}, moveit{"joint_trajectory_controller"};
-      if (model.switch_controller(*request.manual ? hand : moveit, *request.manual ? moveit : hand, 1, answer.manual_error)) answer.manual = request.manual, answer.manual_error.clear();
-    }
     if (!request.pose.empty() && go_on()) {
       if (handle) (void)handle->result(1.0);  // 취소한 앞의 것이 끝난 다음에
       srf_manipulation::MoveGroupGoal goal;
@@ -318,7 +315,6 @@ void ManipulatorPlugin::ask(Request request, std::function<void()> done) {
     busy_ = false;
     if (!answer) by_hand_ = false;
     if (answer && answer->torque) torque_on_ = *answer->torque;
-    if (answer && answer->manual) manual_mode_ = *answer->manual;
     if (!torque_on_) moving_ = false;
     if (!torque_on_ && answer && !answer->torque_error.empty()) by_hand_ = false;  // 다시 묻지도, 토크 없이 목표를 보내지도 않는다
     if (answer && answer->pose) move_handle_ = answer->pose;
@@ -327,7 +323,6 @@ void ManipulatorPlugin::ask(Request request, std::function<void()> done) {
       else if (!answer) set_status(QObject::tr("srf-manipulation.manipulator.reset_ar_failed").arg(QString::fromStdString(error)));
       else if (!answer->pose_error.empty()) move_error_ = QObject::tr("srf-manipulation.common.moveit_failed").arg(QString::fromStdString(answer->pose_error));
       else if (!answer->torque_error.empty()) move_error_ = QObject::tr("srf-manipulation.manipulator.torque_not_changed").arg(QString::fromStdString(answer->torque_error));  // 다음에 누를 때까지 보인다
-      else if (!answer->manual_error.empty()) set_status(QObject::tr("srf-manipulation.manipulator.controller_not_switched").arg(QString::fromStdString(answer->manual_error)));
       if (answer) reset_answer_ = QString::fromStdString(answer->reset), done();
     } else if (reset && answer && !answer->torque_error.empty()) {  // reset 뒤의 토크는 멈춰도 켠다: 못 켰으면 팔이 늘어져 있다
       move_error_ = QObject::tr("srf-manipulation.manipulator.torque_not_changed").arg(QString::fromStdString(answer->torque_error));
@@ -337,10 +332,10 @@ void ManipulatorPlugin::ask(Request request, std::function<void()> done) {
   });
 }
 
-// 슬라이더: 팔을 손으로 움직일 채비 (MoveIt 취소 · 토크 · 컨트롤러) 가 되어 있으면 바로, 아니면 채비를 한 번 한 뒤에 가장 새 목표로
+// 슬라이더: 팔을 손으로 움직일 채비 (MoveIt 취소 · 토크) 가 되어 있으면 바로, 아니면 채비를 한 번 한 뒤에 가장 새 목표로
 void ManipulatorPlugin::move_by_hand() {
   if (e_stop_on()) return forget_motion();
-  if (!busy_ && torque_on_ && manual_mode_ && !(move_handle_ && move_handle_->status() == srf_engine::GoalStatus::Accepted)) {
+  if (!busy_ && torque_on_ && !(move_handle_ && move_handle_->status() == srf_engine::GoalStatus::Accepted)) {
     moving_ = true, by_hand_ = false;
     return;
   }
@@ -348,8 +343,7 @@ void ManipulatorPlugin::move_by_hand() {
   if (busy_) return;
   Request request{.cancel = true};
   if (!torque_on_) request.torque = true;
-  if (!manual_mode_) request.manual = true;
-  ask(request, [this] {  // 컨트롤러를 못 바꿔도 보낸다: controller_manager 없이 arm_joint_command 를 바로 받는 로봇이 있다
+  ask(request, [this] {
     if (by_hand_) moving_ = true;
     by_hand_ = false;
   });

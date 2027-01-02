@@ -108,7 +108,6 @@ The result's `trajectory` holds the planned `JointTrajectory`. All message field
 |---|---|---|
 | move_group | `moveit/plan`, `moveit/execute` | action clients |
 | moveit_executor | `controller_manager.action` (default `joint_trajectory_controller/follow_joint_trajectory`) | action client ([controllers.md](controllers.md)) |
-| moveit_executor | `controller_manager.switch_service` | service client, called before every execution |
 
 The planner publishes `moveit/planner_list` and the executor `moveit/controller_list` (`std_msgs/String`, comma-separated, latched).
 
@@ -171,9 +170,6 @@ Same services as srf-nav's servers ([srf-engine plugins](https://github.com/doob
 | `joint_names` | string[] | `["joint1","joint2","joint3","joint4"]` | read-only |
 | `controller_manager.plugin` | string | `"srf_moveit/SimpleControllerManager"` | read-only |
 | `controller_manager.action` | string | `"joint_trajectory_controller/follow_joint_trajectory"` | Declared by SimpleControllerManager (read-only) |
-| `controller_manager.switch_service` | string | `"controller_manager/switch_controller"` | Empty = do not switch |
-| `controller_manager.trajectory_controller` | string | `"joint_trajectory_controller"` | Started before execution |
-| `controller_manager.manual_controller` | string | `"arm_command_controller"` | Stopped before execution |
 
 ## Example
 
@@ -217,7 +213,7 @@ auto move = std::any_cast<srf_manipulation::MoveGroupResult>(result.result);
 // move.error_code == MoveGroupResult::NONE ?
 ```
 
-The same `Context` must contain a node that publishes `robot_description` (robot_state_publisher, etc.) and a [controller_manager](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md) with JTC and JSB active.
+The same `Context` must contain a node that publishes `robot_description` (robot_state_publisher, etc.) and the JTC and JSB [controllers](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md).
 
 ## Compared with ROS 2 MoveIt
 
@@ -226,7 +222,7 @@ The same `Context` must contain a node that publishes `robot_description` (robot
 
 ## Caveats and limitations
 
-- The executor switches controllers (`switch_controller`, non-strict) before every execution; a failed switch is only logged, and an inactive JTC then ends in `CONTROLLER_FAILED`.
+- The executor only sends the trajectory. When a hand or another program moves the same arm, give the JTC a `command_topic` and let a mux pick ([who moves a joint](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md#who-moves-a-joint)). The joint sliders of the viewers cancel the motion when a hand takes them.
 - `moveit_*` topics are output only. The handlers for topic input (target, preset, Plan, Execute) are in the source but **not subscribed**. Give goals through `move_action` or the services.
 - The stop arm button ("팔 멈추기") of the web and Qt `manipulator` panels publishes `"stop"` and then calls the robot's `arm/stop` (`srf_manipulation::stop_arm`, `stop_arm.hpp`). Without an answer from `arm/stop` the panel shows in red that the stop is not confirmed. It stops what `move_group` runs: an arm driven some other way (a joint command topic, a policy) stops only if the app's `arm/stop` stops it. An `arm/stop` that publishes `"stop"` itself should publish it to its own app only (`net::app_id(context().id())`), or a relaying viewer passes it on to the other robots. It is not the E-STOP: that one stops the whole robot and is in the window of the viewers that chooses the apps ([opencr-srf](https://github.com/dooboostore-robotics/opencr-srf#e-stop)).
 - Goals run one at a time. A new goal during execution is rejected (no preemption); cancel first to change it.
@@ -235,7 +231,7 @@ The same `Context` must contain a node that publishes `robot_description` (robot
 ## Related docs
 
 - [architecture](../architecture.md) · [messages](../messages.md) · [moveit overview](README.md) · [kinematics](kinematics.md) · [planners](planners.md) · [controllers](controllers.md)
-- [JointTrajectoryController](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md#built-in-controllers-builtin_controllers) · [Node list](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README.md)
+- [JointTrajectoryControllerNode](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md#built-in-controllers-builtin_controllers) · [Node list](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README.md)
 
 ## Source locations
 

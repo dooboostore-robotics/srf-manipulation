@@ -1,4 +1,4 @@
-// What the MoveIt of the reference App has (the plugins of moveit/ and manipulator/ use it): names of poses, joint limits, the controller of the hand sliders.
+// What the MoveIt of the reference App has (the plugins of moveit/ and manipulator/ use it): names of poses, joint limits.
 //   No name is written in the page. It is asked when moveit_state comes, again every 3 s while there is no answer (no planner node yet), and anew when the reference changes
 import { say, t } from 'srf-viz/i18n';
 import { elementOf } from 'srf-viz/util';
@@ -10,9 +10,6 @@ export interface MoveGroup {
   lower?: number[];
   upper?: number[];
   readsWorld: boolean;
-  trajectoryController?: string;
-  /** empty: a robot that does not switch controllers (its mux chooses) */
-  manualController?: string;
 }
 export type Reply = { success: boolean; message?: string };
 export type Progress = { state?: string; progress?: number };
@@ -35,10 +32,7 @@ export function onMoveGroup(host: ArmHost, callback: (robot: MoveGroup) => void)
     if (origin === loaded || Date.now() < retryAt) return;
     retryAt = Date.now() + RETRY_MS;
     try {
-      const [planner, executor] = await Promise.all([
-        host.getParameters('moveit_planner', ['pose_names', 'lower_limits', 'upper_limits', 'read_esdf_world']),
-        host.getParameters('moveit_executor', ['controller_manager.trajectory_controller', 'controller_manager.manual_controller']),
-      ]);
+      const planner = await host.getParameters('moveit_planner', ['pose_names', 'lower_limits', 'upper_limits', 'read_esdf_world']);
       if (origin !== host.reference()) return;
       loaded = origin;
       callback({
@@ -46,8 +40,6 @@ export function onMoveGroup(host: ArmHost, callback: (robot: MoveGroup) => void)
         lower: planner.values.lower_limits as number[] | undefined,
         upper: planner.values.upper_limits as number[] | undefined,
         readsWorld: planner.values.read_esdf_world === true,
-        trajectoryController: executor.values['controller_manager.trajectory_controller'] as string | undefined,
-        manualController: executor.values['controller_manager.manual_controller'] as string | undefined,
       });
     } catch (error) {
       console.debug('move_group', (error as Error).message);

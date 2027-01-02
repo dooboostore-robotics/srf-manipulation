@@ -184,7 +184,7 @@ SRF_TEST(joint_counts_nodes_with_seven) {
     sent = handle.goal().trajectory;
     return srf_engine::msgs::control::FollowJointTrajectoryResult{};
   });
-  const std::map<std::string, srf_engine::ParamValue> parameters{{"base_link", std::string("base")}, {"tip_link", std::string("tip")}, {"joint_names", names(7)}, {"gripper_joint", std::string()}, {"min_tcp_z", -1.0}, {"controller_manager.action", std::string("arm/follow_joint_trajectory")}, {"controller_manager.switch_service", std::string()}};
+  const std::map<std::string, srf_engine::ParamValue> parameters{{"base_link", std::string("base")}, {"tip_link", std::string("tip")}, {"joint_names", names(7)}, {"gripper_joint", std::string()}, {"min_tcp_z", -1.0}, {"controller_manager.action", std::string("arm/follow_joint_trajectory")}};
   srf_manipulation::MoveItPlannerNode planner(context, "moveit_planner", parameters);
   srf_manipulation::MoveItExecutorNode executor(context, "moveit_executor", parameters);
   srf_manipulation::MoveGroupNode group(context, "move_group", parameters);

@@ -6,7 +6,7 @@
 
 ## 언제 쓰나
 
-- MoveGroup 이 계획한 궤적이 [JointTrajectoryController](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md#내장-controller-builtin_controllers) 에서 돌 때 (저절로).
+- MoveGroup 이 계획한 궤적이 [JointTrajectoryControllerNode](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md#내장-controller-builtin_controllers) 에서 돌 때 (저절로).
 - 궤적을 다른 곳 (시뮬레이터로 바로, 다른 액션 이름, controller 여럿으로 나눠서) 에 보내려면 이 플러그인을 갈아 끼운다.
 
 ## 흐름 그림
@@ -71,7 +71,7 @@ srf_manipulation::MoveItExecutorNode executor(context, "moveit_executor",
      {"controller_manager.action", std::string("arm_controller/follow_joint_trajectory")}});
 ```
 
-controller_manager 쪽 JTC 의 이름이 `arm_controller` 이고 `action_name` 이 기본값 (`follow_joint_trajectory`) 이면, 액션 이름은 `arm_controller/follow_joint_trajectory` 이다.
+JTC 의 이름이 `arm_controller` 이고 `action_name` 이 기본값 (`follow_joint_trajectory`) 이면, 액션 이름은 `arm_controller/follow_joint_trajectory` 이다.
 
 ## ROS 2 MoveIt 과 견주면
 
@@ -86,7 +86,7 @@ controller_manager 쪽 JTC 의 이름이 `arm_controller` 이고 `action_name` �
 ## 함께 볼 문서
 
 - [moveit 개요](README_KO.md) · [move_group](move_group_KO.md)
-- [JointTrajectoryController](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md#내장-controller-builtin_controllers) · [control 개요](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md)
+- [JointTrajectoryControllerNode](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md#내장-controller-builtin_controllers) · [control 개요](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control_KO.md)
 - [노드 목록](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README_KO.md)
 
 ## 소스 위치

@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking**: `MoveItExecutor` does not switch controllers any more; the parameters `controller_manager.switch_service`, `controller_manager.trajectory_controller` and `controller_manager.manual_controller` are gone, and so is the manual mode of the `manipulator` panels. A hand that takes a joint slider cancels the motion and publishes to `command_topic`; who moves the arm is picked by `JointStateMuxNode` of srf-mux. Needs the srf-control without a controller manager.
+
 ### Added
 
 - Web: Cancel in a page that was loaded again cancels the last goal, also that of a pose button, when the reference ★ is the App that took it. When it is at another App nothing is cancelled and the panel says where it is.
@@ -36,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The texts of the viewer plugins are in `configs/lang/` (were in `artifacts/lang/`). A plugin gives the folder to the viewer (`add_lang` of srf-viz), so they are read at start and not built in.
 - **Breaking** for a program that reads the texts: `moveit_status`, the messages of an action result (`error_msg`) and why a pose is not reachable are in English (were Korean), as the log is. They are keys in `artifacts/lang/` now, and the viewers show them in the language of the reader (needs the srf-engine with `i18n::received`).
 - Terminal: a MoveIt goal is an action of `srf_viz::core::ActionService` (needs the srf-viz with `core/services/`); `MoveitActions` is gone. "Cancel" and "Stop the arm" do not wait for goals or calls before them, and a goal or "look around" that was not sent yet when they were pressed is dropped.
 - Web: the robot in the MoveIt tab is drawn by `Scene3d` of srf-viz (needs the srf-viz with `Scene3d.primitive`). The boxes of the collision shapes have their upper face filled, as in the 3D view (was: two crossed triangles).

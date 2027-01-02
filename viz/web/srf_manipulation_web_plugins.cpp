@@ -227,6 +227,7 @@ void add_topics(srf_viz::web::VizWebHost& host) {
 void configure_panel(srf_viz::web::VizWebHost& host) {
   register_codecs();
   host.add_www(SRF_MANIPULATION_VIZ_WEB_WWW);
+  host.add_lang(SRF_MANIPULATION_LANG);
   add_topics(host);
   add_move_rpc(host.rpc(), host.context());
   add_arm_rpc(host.rpc(), host.context());

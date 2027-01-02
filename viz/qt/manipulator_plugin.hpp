@@ -28,7 +28,7 @@ class QTimer;
 namespace srf_manipulation::viz {
 
 // 매니퓰레이터 수동 제어 플러그인: 관절 슬라이더, 그리퍼, Torque/자세/팔 멈추기/Reset.
-// arm_joint_command는 control forward_command_controller가 활성일 때 하드웨어로 간다.
+// arm_joint_command 는 srf-control 의 ForwardCommandControllerNode 가 듣는다.
 class ManipulatorPlugin final : public QObject, public srf_viz::qt::VizPlugin {
   Q_OBJECT
 
@@ -47,7 +47,7 @@ class ManipulatorPlugin final : public QObject, public srf_viz::qt::VizPlugin {
   struct Request {  // 로봇에게 부를 것. 빈 것은 건너뛴다
     bool cancel = false;  // 가던 MoveIt 목표
     std::string reset{};
-    std::optional<bool> torque{}, manual{};  // manual: 슬라이더 (true) · MoveIt (false) 의 컨트롤러로
+    std::optional<bool> torque{};
     std::string pose{};
   };
   void ask(Request request, std::function<void()> done);
@@ -99,7 +99,6 @@ class ManipulatorPlugin final : public QObject, public srf_viz::qt::VizPlugin {
   std::atomic<bool> holds_{false};          // 걸렸지만 토크는 쥐고 있다 (E-PAUSE)
   [[nodiscard]] bool e_stop_on() const;
   srf_engine::Subscription<srf_engine::msgs::String> e_stop_states_;
-  bool manual_mode_ = false;
   std::array<double, 5> target_{};
   std::array<double, 5> output_{};
   bool moving_ = false;

@@ -14,7 +14,6 @@
 
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
-#include "srf_engine/msgs/controller_manager_msgs.hpp"
 #include "srf_engine/net/net_peer.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_engine/qos.hpp"
@@ -125,18 +124,12 @@ TEST(qt_torque_cannot_be_switched_while_the_robot_is_stopped) {
 
 // 로봇이 답하지 않는 동안에도 창이 멎지 않는다. 슬라이더는 채비를 한 번만 하고 그 뒤에 가장 새 목표로, 멈추기는 바로 나가고 남은 것을 하지 않는다
 TEST(qt_arm_buttons_do_not_hold_up_the_window) {
-  namespace cm = msgs::controller_manager_msgs;
   Fixture f;
-  std::atomic<bool> silent{true};
-  std::atomic<int> switches{0}, torques{0}, stops{0}, commands{0};
+  std::atomic<bool> silent{false};
+  std::atomic<int> torques{0}, stops{0}, commands{0};
   std::atomic<double> joint1{0.0};
   srf_engine::Node stopper{f.robot, "stopper"};  // 노드 하나는 콜백을 하나씩 한다: 막힌 서비스가 토픽까지 막지 않게
   const auto wait = [&] { while (silent) std::this_thread::sleep_for(std::chrono::milliseconds(5)); };
-  f.node.create_service<cm::SwitchControllerRequest, cm::SwitchControllerResponse>("controller_manager/switch_controller", [&](const cm::SwitchControllerRequest&) {
-    ++switches;
-    wait();
-    return cm::SwitchControllerResponse{true, ""};
-  });
   f.node.create_service<msgs::SetBoolRequest, msgs::SetBoolResponse>("arm/set_torque", [&](const msgs::SetBoolRequest&) {
     ++torques;
     wait();
@@ -158,18 +151,21 @@ TEST(qt_arm_buttons_do_not_hold_up_the_window) {
     worst = std::max(worst, pressed.ms());
   };
   auto* slider = f.window.findChildren<QSlider*>().at(0);
+  f.button("Torque on")->click();  // 토크를 끈다: 슬라이더의 채비는 토크를 켜는 것이다
+  CHECK(f.until([&] { return torques == 1 && f.button("Torque off") != nullptr && f.button("Torque off")->isEnabled(); }));
+  silent = true;
   for (int degrees = 1; degrees <= 20; ++degrees) timed([&] { slider->setValue(degrees); QApplication::processEvents(); });
-  CHECK(f.until([&] { return switches == 1; }));
+  CHECK(f.until([&] { return torques == 2; }));
   for (int degrees = 21; degrees <= 30; ++degrees) timed([&] { slider->setValue(degrees); QApplication::processEvents(); });
-  CHECK(!f.until([&] { return switches > 1 || commands > 0; }, 400));  // 컨트롤러를 바꾸기 전에는 보내지 않는다
+  CHECK(!f.until([&] { return torques > 2 || commands > 0; }, 400));  // 토크가 켜지기 전에는 보내지 않는다
   CHECK(slider->value() == 30);                                       // joint_states 가 되돌리지 않는다
   silent = false;
   CHECK(f.until([&] { return joint1 > 0.5; }));  // 30° = 0.52 rad
-  CHECK(switches.load() == 1);
+  CHECK(torques.load() == 2);
 
-  silent = true;  // 자세 (토크 → 컨트롤러 → 목표) 대신 토크: 답 없는 중에 멈춘다
+  silent = true;  // 자세 (토크 → 목표) 대신 토크: 답 없는 중에 멈춘다
   timed([&] { f.button("Torque on")->click(); });
-  CHECK(f.until([&] { return torques == 1; }));
+  CHECK(f.until([&] { return torques == 3; }));
   timed([&] { slider->setValue(60); });
   const int before = commands;
   timed([&] { f.button("Stop arm")->click(); });

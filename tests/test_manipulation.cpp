@@ -23,7 +23,9 @@
 #include "srf_engine/node.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/util/json.hpp"
-#include "srf_control/nodes/controller_manager_node.hpp"
+#include "srf_control/nodes/joint_state_broadcaster_node.hpp"
+#include "srf_control/nodes/joint_trajectory_controller_node.hpp"
+#include "srf_engine/device/device_manager.hpp"
 #include "srf_tf/tf_topics.hpp"
 #include "srf_engine/urdf.hpp"
 
@@ -224,26 +226,16 @@ static void run_moveit_move_group_action_with_plugins(std::vector<srf_engine::Re
   srf_engine::Context::Options options;
   options.remappings = std::move(remappings);
   srf_engine::Context context(options);
-  MockArmSystem* hardware = nullptr;
-  srf_engine::device::ControlRegistry hardware_registry;
-  hardware_registry.add("test/MockArmSystem", [&hardware] {
-    auto system = std::make_unique<MockArmSystem>();
-    hardware = system.get();
-    return system;
-  });
-  srf_control::ControllerManagerNode manager(
-      context, "controller_manager",
-      {{"update_rate", 50.0},
-       {"hardware.plugin", std::string("test/MockArmSystem")},
-       {"controller_plugins",
-        std::vector<std::string>{"joint_state_broadcaster", "joint_trajectory_controller"}},
-       {"joint_state_broadcaster.type",
-        std::string("joint_state_broadcaster/JointStateBroadcaster")},
-       {"joint_trajectory_controller.type",
-        std::string("joint_trajectory_controller/JointTrajectoryController")},
-       {"joint_trajectory_controller.joints",
-        std::vector<std::string>{"joint1", "joint2", "joint3", "joint4", "gripper_left_joint"}}},
-      hardware_registry);
+  MockArmSystem system;
+  MockArmSystem* hardware = &system;
+  CHECK(context.devices().add(system, "arm", 0.02, 0.02));
+  srf_control::JointStateBroadcasterNode states(context, system);
+  auto trajectories = std::make_unique<srf_control::JointTrajectoryControllerNode>(context, system, "joint_trajectory_controller", std::map<std::string, ParamValue>{{"joints", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4", "gripper_left_joint"}}});
+  CHECK(context.devices().start());
+  struct Stop {  // 컨트롤러가 없어지기 전에
+    srf_engine::Context& context;
+    ~Stop() { context.devices().stop(); }
+  } stop{context};
 
   srf_manipulation::KinematicsRegistry kinematics;
   kinematics.add("test/FakeKinematics", [] { return std::make_unique<FakeKinematics>(); });
@@ -391,15 +383,17 @@ static void run_moveit_move_group_action_with_plugins(std::vector<srf_engine::Re
     CHECK(std::abs(joint4() - from) < 0.05);
     if (!cancelled) break;
   }
-  // 다른 쪽이 controller 의 goal 을 취소했다: 성공이 아니라 취소. 움직이는 중에 controller 가 꺼진 것은 취소가 아니라 실패다
+  // 다른 쪽이 controller 의 goal 을 취소했다: 성공이 아니라 취소
   srf_engine::ActionClient<srf_engine::msgs::control::FollowJointTrajectoryGoal, srf_engine::msgs::control::FollowJointTrajectoryFeedback, srf_engine::msgs::control::FollowJointTrajectoryResult>
       controller(context, "joint_trajectory_controller/follow_joint_trajectory");
   CHECK_EQ(srf_manipulation::MoveGroupResult::CANCELLED, stop_moving([&](auto&) { CHECK(controller.cancel_all_goals()); }).error_code);
-  CHECK_EQ(srf_manipulation::MoveGroupResult::CONTROLLER_FAILED, stop_moving([&](auto&) { CHECK(manager.switch_controller({}, {"joint_trajectory_controller"}, 1)); }).error_code);
   // 모터 오류
   const auto error = stop_moving([&](auto&) { sim.publish("arm_status", srf_engine::msgs::String{"err=0,0,1,0,0;"}); });
   CHECK_EQ(srf_manipulation::MoveGroupResult::CONTROLLER_FAILED, error.error_code);
   CHECK(error.error_msg.find("ARM ERR") != std::string::npos);
+  sim.publish("arm_status", srf_engine::msgs::String{"err=0,0,0,0,0;"});
+  // 움직이는 중에 controller 가 없어진 것은 취소가 아니라 실패다
+  CHECK_EQ(srf_manipulation::MoveGroupResult::CONTROLLER_FAILED, stop_moving([&](auto&) { trajectories.reset(); }).error_code);
   FakePlanner::seconds.store(0.2);
 }
 

@@ -2,7 +2,7 @@ English · [한국어](README_KO.md)
 
 # moveit — arm motion planning and execution (MoveGroup)
 
-> **Summary**: A scaled-down MoveIt `move_group`. Given "move the tool tip here" or "move the joints to these angles" over `move_action`, it uses an arm chain built from the URDF to go all the way from **IK → trajectory planning → execution on JointTrajectoryController**.
+> **Summary**: A scaled-down MoveIt `move_group`. Given "move the tool tip here" or "move the joints to these angles" over `move_action`, it uses an arm chain built from the URDF to go all the way from **IK → trajectory planning → execution on JointTrajectoryControllerNode**.
 
 ## When to use
 
@@ -26,10 +26,9 @@ flowchart LR
   CLIENT["client"] -- "move_action" --> MG["move_group"]
   MG -- "moveit/plan" --> PL["moveit_planner<br/>kinematics + planner plugins"]
   MG -- "moveit/execute" --> EX["moveit_executor<br/>controller_manager plugin"]
-  EX -- "follow_joint_trajectory" --> JTC["JointTrajectoryController"]
-  EX -- "switch_controller" --> CM["controller_manager"]
+  EX -- "follow_joint_trajectory" --> JTC["JointTrajectoryControllerNode"]
   JTC -- "position command" --> HW["hardware (Control)"]
-  HW --> JSB["JointStateBroadcaster"]
+  HW --> JSB["JointStateBroadcasterNode"]
   JSB -- "joint_states" --> MG & EX
   RD[["robot_description"]] --> MG & PL
   AS[["arm_status"]] --> MG & EX
@@ -99,7 +98,7 @@ The kinematics and planner plugins belong to `moveit_planner`, the controller-ma
 
 - [architecture](../architecture.md) — parts, threads, cancel and failure, states · [messages](../messages.md) — every field
 - [Node list](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README.md)
-- [control](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md) — JointTrajectoryController, JointStateBroadcaster, controller_manager
+- [control](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md) — JointTrajectoryControllerNode, JointStateBroadcasterNode
 - [nav2](https://github.com/dooboostore-robotics/srf-nav/blob/main/docs/nav2/README.md) — the driving stack, with the same plugin structure
 
 ## Source locations

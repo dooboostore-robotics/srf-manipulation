@@ -53,8 +53,6 @@ translation:
   "srf-manipulation.manipulator.clear": "비우기"
   "srf-manipulation.manipulator.click_to_type_the_angle": "클릭해서 각도(도)를 숫자로 넣기"
   "srf-manipulation.manipulator.click_to_type_the_opening": "클릭해서 벌림(mm)을 숫자로 넣기"
-  "srf-manipulation.manipulator.controller_not_switched": "컨트롤러를 바꾸지 못했다: %1"
-  "srf-manipulation.manipulator.controller_not_switched_2": "컨트롤러를 바꾸지 못했다: %s"
   "srf-manipulation.manipulator.copy": "복사"
   "srf-manipulation.manipulator.electric_shock": "전기 충격"
   "srf-manipulation.manipulator.encoder": "엔코더"

@@ -6,7 +6,7 @@ English · [한국어](controllers_KO.md)
 
 ## When to use
 
-- When a trajectory planned by MoveGroup runs on [JointTrajectoryController](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md#built-in-controllers-builtin_controllers) (automatic).
+- When a trajectory planned by MoveGroup runs on [JointTrajectoryControllerNode](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md#built-in-controllers-builtin_controllers) (automatic).
 - To send trajectories somewhere else (directly to a simulator, a different action name, split across several controllers), replace this plugin.
 
 ## Flow diagram
@@ -71,7 +71,7 @@ srf_manipulation::MoveItExecutorNode executor(context, "moveit_executor",
      {"controller_manager.action", std::string("arm_controller/follow_joint_trajectory")}});
 ```
 
-If the JTC on the controller_manager side is named `arm_controller` and its `action_name` is the default (`follow_joint_trajectory`), the action name is `arm_controller/follow_joint_trajectory`.
+If the JTC is named `arm_controller` and its `action_name` is the default (`follow_joint_trajectory`), the action name is `arm_controller/follow_joint_trajectory`.
 
 ## Compared with ROS 2 MoveIt
 
@@ -86,7 +86,7 @@ If the JTC on the controller_manager side is named `arm_controller` and its `act
 ## Related docs
 
 - [moveit overview](README.md) · [move_group](move_group.md)
-- [JointTrajectoryController](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md#built-in-controllers-builtin_controllers) · [control overview](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md)
+- [JointTrajectoryControllerNode](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md#built-in-controllers-builtin_controllers) · [control overview](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md)
 - [Node list](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/README.md)
 
 ## Source locations

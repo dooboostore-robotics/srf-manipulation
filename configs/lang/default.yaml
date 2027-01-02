@@ -53,8 +53,6 @@ translation:
   "srf-manipulation.manipulator.clear": "Clear"
   "srf-manipulation.manipulator.click_to_type_the_angle": "Click to type the angle (degrees)"
   "srf-manipulation.manipulator.click_to_type_the_opening": "Click to type the opening (mm)"
-  "srf-manipulation.manipulator.controller_not_switched": "controller not switched: %1"
-  "srf-manipulation.manipulator.controller_not_switched_2": "controller not switched: %s"
   "srf-manipulation.manipulator.copy": "Copy"
   "srf-manipulation.manipulator.electric_shock": "electric shock"
   "srf-manipulation.manipulator.encoder": "encoder"

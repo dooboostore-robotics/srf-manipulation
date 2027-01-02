@@ -46,7 +46,7 @@ Build it with the `CMakeLists.txt` of [Use it in your project](#7-use-it-in-your
 
 ## What is inside
 
-Arm planning and control for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2–style C++ robotics framework: a scaled-down **MoveIt `move_group`** (IK → trajectory planning → execution on a JointTrajectoryController), an **arm servo** that follows a moving target without replanning, and the **URDF arm chain** (FK, IK, trajectory timing) they share.
+Arm planning and control for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2–style C++ robotics framework: a scaled-down **MoveIt `move_group`** (IK → trajectory planning → execution on a JointTrajectoryControllerNode), an **arm servo** that follows a moving target without replanning, and the **URDF arm chain** (FK, IK, trajectory timing) they share.
 
 ### How many joints
 
@@ -60,7 +60,7 @@ The joints are the ones in `joint_names`, their limits those of the URDF. What a
 
 Two arms are two groups: one set of nodes for each arm, with its own names. In the `moveit` panels of the viewers (web · Qt · terminal) you choose roll and yaw too when the arm does not have 4 joints; the drawing of the reachable space is for 4 joints only, and so are the `manipulator` panels. Tested with arms of 5, 6 and 7 joints made up for the tests, not on a real arm.
 
-Everything is in the `srf_manipulation` namespace under `srf_manipulation/` (CMake target `srf_manipulation::srf_manipulation`) — the path is the library is the namespace; class, message and action names stay MoveIt's on purpose. The messages are `srf_manipulation/msgs.hpp`, and `srf_manipulation::register_codecs()` (`srf_manipulation/codecs.hpp`) registers the wire codecs of `move_action`, `arm/reset` and `query_planner_interface` with srf-engine's peer network (`tests/test_moveit_codecs.cpp` pins the bytes; the goal has no version, so rebuild every app that sends or receives it when it changes). `MoveGroupNode` and the viewer plugin call it themselves; call it yourself in a process that only sends `move_action` goals or `arm/reset` calls to another process (e.g. a web gateway). Execution goes through srf-control's [controller manager](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md) (JointTrajectoryController, JointStateBroadcaster).
+Everything is in the `srf_manipulation` namespace under `srf_manipulation/` (CMake target `srf_manipulation::srf_manipulation`) — the path is the library is the namespace; class, message and action names stay MoveIt's on purpose. The messages are `srf_manipulation/msgs.hpp`, and `srf_manipulation::register_codecs()` (`srf_manipulation/codecs.hpp`) registers the wire codecs of `move_action`, `arm/reset` and `query_planner_interface` with srf-engine's peer network (`tests/test_moveit_codecs.cpp` pins the bytes; the goal has no version, so rebuild every app that sends or receives it when it changes). `MoveGroupNode` and the viewer plugin call it themselves; call it yourself in a process that only sends `move_action` goals or `arm/reset` calls to another process (e.g. a web gateway). Execution goes through srf-control's [controller manager](https://github.com/dooboostore-robotics/srf-control/blob/main/docs/control.md) (JointTrajectoryControllerNode, JointStateBroadcasterNode).
 
 ## Flow
 

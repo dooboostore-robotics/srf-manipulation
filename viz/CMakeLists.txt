@@ -5,6 +5,8 @@
 #
 # core/  — Qt · 웹 · 터미널이 같이 쓰는 화면과 상관없는 모델 · 글 규칙 (srf_manipulation::viz_core)
 # tui/   — 터미널 화면 (srf_manipulation::viz_tui)   qt/ — Qt 패널 (srf_manipulation::viz_qt)   web/ — 웹 패널 (srf_manipulation::viz_web)   tests/ — 시험
+add_compile_definitions(SRF_MANIPULATION_LANG="${CMAKE_CURRENT_SOURCE_DIR}/../configs/lang")  # 글: 플러그인이 host.add_lang 으로 건넨다
+
 if(TARGET srf_viz::core AND TARGET srf_manipulation::srf_manipulation AND NOT TARGET srf_manipulation_viz_core)
   add_library(srf_manipulation_viz_core STATIC core/moveit_model.cpp)
   add_library(srf_manipulation::viz_core ALIAS srf_manipulation_viz_core)
@@ -71,5 +73,3 @@ if(SRF_MANIPULATION_BUILD_TESTS AND TARGET srf_manipulation_viz_qt AND NOT TARGE
   target_compile_options(srf_manipulation_viz_moveit_qt_tests PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME srf_manipulation_viz_moveit_qt_tests COMMAND srf_manipulation_viz_moveit_qt_tests)
 endif()
-
-srf_engine_translations(srf_manipulation_viz_core srf_manipulation_viz_tui srf_manipulation_viz_qt srf_manipulation_viz_web)  # ../artifacts/lang
